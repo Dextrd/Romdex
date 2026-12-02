@@ -34,6 +34,13 @@ same system.
   join a game released under different names, unless you turn **Retool's clone lists** off. A newer DAT from
   DAT-o-MATIC dropped into the DAT folder wins over it.
 
+NES, Atari 7800 and Lynx ROMs come with a copier header in front of the game, and each tool writes its own. Romdex
+matches them by what's past the header, whatever header they have, which takes a **headerless** DAT. A headered DAT
+only matches ROMs with the very header it gives them, so both plugins leave headered DATs out unless you turn
+**Leave out headered DATs** off, and their health shows *degraded*, naming them, while one is left out or in use. Get
+the headerless DAT in its place. libretro's DATs list each such game both ways, with its header and without; the
+headerless entry is taken, under the headered file's name, as emulators know it.
+
 Redump's DATs don't say which of their entries are one game under other names, such as *Crash Twinsanity* and its
 Japanese release, *Crash Bandicoot 5*. Retool's clone lists do, and Romdex makes each such game one title. The DAT
 folder reads them too: put a list, such as `Sony - PlayStation 2 (Redump).json`, beside its DAT.

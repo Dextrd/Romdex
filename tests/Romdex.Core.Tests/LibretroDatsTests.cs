@@ -117,6 +117,24 @@ public sealed class LibretroDatsTests : IDisposable
         Assert.All(schema.GetProperty("default").EnumerateArray(), d => Assert.Contains(d.GetString()!, LibretroDatsFactory.Offered));
     }
 
+    [Fact]
+    public async Task Its_NES_DAT_gives_each_game_without_its_header()
+    {
+        // libretro lists each NES game twice: with its iNES header, and as a .unh file without.
+        _site.Dats["Nintendo - Nintendo Entertainment System"] = Dat("Nintendo - Nintendo Entertainment System", "2026.11.14", """
+            game ( name "Legend of Zelda, The (USA) (Rev 1)" region "USA" rom ( name "Legend of Zelda, The (USA) (Rev 1).nes" size 131088 crc E47960E0 ) )
+            game ( name "Legend of Zelda, The (USA) (Rev 1)" region "USA" rom ( name "Legend of Zelda, The (USA) (Rev 1).unh" size 131072 crc EAF7ED72 ) )
+            """);
+        var libretro = Create(["Nintendo - Nintendo Entertainment System"]);
+        await libretro.FetchAsync(default);
+
+        Assert.Equal("2026.11.14 (headerless)", Assert.Single(await libretro.ListSystemsAsync(default)).Version);
+        var zelda = Assert.Single(Assert.Single((await libretro.GetSystemAsync("Nintendo - Nintendo Entertainment System", default))!.Dumps).Files);
+        Assert.Equal(("Legend of Zelda, The (USA) (Rev 1).nes", 131072L, "eaf7ed72"), (zelda.Name, zelda.Size, zelda.Crc32));
+        Assert.Equal(HealthStatus.Healthy, (await libretro.CheckHealthAsync(default)).Status);
+        Assert.True(new LibretroDatsFactory().Manifest.SettingsSchema!.Value.GetProperty("properties").GetProperty("leaveOutHeadered").GetProperty("default").GetBoolean());
+    }
+
     private LibretroDats Create(string[] systems, int days = 7, string? cloneLists = null)
     {
         if (days == 0)

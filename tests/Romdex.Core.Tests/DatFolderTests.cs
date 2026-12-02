@@ -174,5 +174,80 @@ public sealed class DatFolderTests : IDisposable
         Assert.Equal(HealthStatus.Unhealthy, health.Status);
     }
 
+    // A DAT listing games both ways, as libretro's do: headered first, then headerless, under one name.
+    private const string BothWays = """
+        clrmamepro (
+        	name "Nintendo - Nintendo Entertainment System"
+        	version "2026.11.14"
+        )
+        game ( name "Pixel Quest (USA) (Rev 1)" rom ( name "Pixel Quest (USA) (Rev 1).nes" size 131088 crc E47960E0 sha1 4671517D72D09799403F6C672CD2B395933E926E ) )
+        game ( name "Pixel Quest (USA) (Rev 1)" rom ( name "Pixel Quest (USA) (Rev 1).unh" size 131072 crc EAF7ED72 sha1 BE2F5DC8C5BA8EC1A344A71F9FB204750AF24FE7 ) )
+        game ( name "Lone Homebrew (World)" rom ( name "Lone Homebrew (World).unh" size 40960 crc 00000005 ) )
+        game ( name "Star Racer (USA)" rom ( name "Star Racer (USA).bin" size 16384 crc 00000006 ) )
+        game ( name "Star Racer (USA)" rom ( name "Star Racer (USA).a78" size 16512 crc 00000007 ) )
+        """;
+
+    private static string Headered(string name, params (string File, long Size)[] roms) => $"""
+        clrmamepro (
+        	name "{name}"
+        	version "2026.10.01"
+        )
+        {string.Join("\n", roms.Select(r => $"game ( name \"{Path.GetFileNameWithoutExtension(r.File)}\" rom ( name \"{r.File}\" size {r.Size} crc 00000001 ) )"))}
+        """;
+
+    [Fact]
+    public async Task A_game_listed_both_ways_takes_its_headerless_entry_under_the_headered_name()
+    {
+        File.WriteAllText(Path.Combine(_folder, "nes.dat"), BothWays);
+        var plugin = Create();
+
+        var system = Assert.Single(await plugin.ListSystemsAsync(default));
+        // Marked, so a catalogue imported before is imported again, but as new as it was.
+        Assert.Equal("2026.11.14 (headerless)", system.Version);
+        Assert.Equal(Dats.DateOf(system with { Version = "2026.11.14" }), Dats.DateOf(system));
+        var dumps = (await plugin.GetSystemAsync(system.Id, default))!.Dumps;
+        Assert.Equal(["Pixel Quest (USA) (Rev 1)", "Lone Homebrew (World)", "Star Racer (USA)"], dumps.Select(d => d.Name));
+        var quest = Assert.Single(dumps[0].Files);
+        Assert.Equal(("Pixel Quest (USA) (Rev 1).nes", 131072L, "eaf7ed72"), (quest.Name, quest.Size, quest.Crc32?.ToLowerInvariant()));
+        Assert.Equal("Lone Homebrew (World).nes", Assert.Single(dumps[1].Files).Name);
+        // 7800's headerless twin is a .bin, which comes first here; the .a78 named entry has its checksums.
+        var racer = Assert.Single(dumps[2].Files);
+        Assert.Equal(("Star Racer (USA).a78", 16384L), (racer.Name, racer.Size));
+        Assert.Equal(HealthStatus.Healthy, (await plugin.CheckHealthAsync(default)).Status);
+    }
+
+    [Fact]
+    public async Task A_headered_DAT_is_left_out_and_health_says_so_unless_its_allowed()
+    {
+        File.WriteAllText(Path.Combine(_folder, "named.dat"), Headered("Nintendo - Nintendo Entertainment System (Headered)", ("Pixel Quest (USA).nes", 131088)));
+        // Not named headered, but its ROMs are a header over a whole kilobyte.
+        File.WriteAllText(Path.Combine(_folder, "lynx.dat"), Headered("Atari - Lynx", ("Kite (USA).lnx", 131136), ("Bird (USA).lnx", 262208)));
+        File.WriteAllText(Path.Combine(_folder, "gb.dat"), Headered("Nintendo - Game Boy", ("Pond (USA).gb", 32768)));
+
+        var leaving = Create();
+        Assert.Equal(["Nintendo - Game Boy"], (await leaving.ListSystemsAsync(default)).Select(s => s.Name));
+        Assert.Null(await leaving.GetSystemAsync("Atari - Lynx", default));
+        var health = await leaving.CheckHealthAsync(default);
+        Assert.Equal(HealthStatus.Degraded, health.Status);
+        Assert.Contains("1 system in", health.Message);
+        Assert.Contains("Left out as headered: Atari - Lynx, Nintendo - Nintendo Entertainment System (Headered).", health.Message);
+
+        var keeping = new DatFolder(_folder, leaveOutHeadered: false);
+        Assert.Equal(3, (await keeping.ListSystemsAsync(default)).Count);
+        Assert.NotNull(await keeping.GetSystemAsync("Atari - Lynx", default));
+        health = await keeping.CheckHealthAsync(default);
+        Assert.Equal(HealthStatus.Degraded, health.Status);
+        Assert.Contains("Headered: Atari - Lynx, Nintendo - Nintendo Entertainment System (Headered). Only ROMs with the very header", health.Message);
+    }
+
+    [Fact]
+    public void The_setting_leaves_headered_DATs_out_unless_turned_off()
+    {
+        Assert.True(DatFolderFactory.LeavesOutHeadered(System.Text.Json.JsonSerializer.SerializeToElement(new { folder = "/dats" })));
+        Assert.False(DatFolderFactory.LeavesOutHeadered(System.Text.Json.JsonSerializer.SerializeToElement(new { leaveOutHeadered = false })));
+        var schema = new DatFolderFactory().Manifest.SettingsSchema!.Value.GetProperty("properties");
+        Assert.True(schema.GetProperty("leaveOutHeadered").GetProperty("default").GetBoolean());
+    }
+
     private IIndexPlugin Create() => new DatFolder(_folder);
 }

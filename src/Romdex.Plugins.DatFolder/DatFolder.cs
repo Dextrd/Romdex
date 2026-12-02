@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Text.Json;
 using Romdex.Contracts.Plugins;
@@ -13,6 +14,23 @@ public sealed class DatFolderFactory : IPluginFactory
     /// <summary>The setting that names the folder.</summary>
     public const string FolderSetting = "folder";
 
+    /// <summary>The setting that leaves out DATs of headered entries alone; on unless it's turned off.</summary>
+    public const string LeaveOutHeaderedSetting = "leaveOutHeadered";
+
+    /// <summary>The setting's schema, which the libretro DATs plugin offers too.</summary>
+    public const string LeaveOutHeaderedSchema = """
+        "leaveOutHeadered": {
+          "type": "boolean",
+          "default": true,
+          "title": "Leave out headered DATs",
+          "description": "Romdex matches NES, Atari 7800 and Lynx ROMs by what's past their header, whatever header they have, which takes a DAT that lists them without one. A headered DAT only matches ROMs with the very header it gives them, so it's left out: get the headerless one instead. Where a DAT lists games both ways, as libretro's do, the headerless entries are taken either way."
+        }
+        """;
+
+    /// <summary>Whether the settings leave out headered DATs: unless they say not to.</summary>
+    public static bool LeavesOutHeadered(JsonElement settings) =>
+        !settings.TryGetProperty(LeaveOutHeaderedSetting, out var value) || value.ValueKind != JsonValueKind.False;
+
     public PluginManifest Manifest { get; } = new()
     {
         Id = PluginId,
@@ -24,7 +42,7 @@ public sealed class DatFolderFactory : IPluginFactory
                       + "redump.info and drop them in; a newer DAT for a system replaces the older one. Retool's clone lists beside them, "
                       + "such as Sony - PlayStation 2 (Redump).json, make one title of a game released under different names.",
         Access = new PluginAccess { Files = ["DAT folder (read)"] },
-        SettingsSchema = JsonDocument.Parse("""
+        SettingsSchema = JsonDocument.Parse($$"""
             {
               "type": "object",
               "required": ["folder"],
@@ -34,14 +52,16 @@ public sealed class DatFolderFactory : IPluginFactory
                   "default": "/dats",
                   "title": "Folder",
                   "description": "Where the DATs are, as the Romdex server sees it. Subfolders are read too."
-                }
+                },
+                {{LeaveOutHeaderedSchema}}
               }
             }
             """).RootElement,
     };
 
     public IPlugin Create(PluginContext context) => new DatFolder(
-        context.Settings.TryGetProperty(FolderSetting, out var folder) && folder.GetString() is { Length: > 0 } path ? path : "/dats");
+        context.Settings.TryGetProperty(FolderSetting, out var folder) && folder.GetString() is { Length: > 0 } path ? path : "/dats",
+        LeavesOutHeadered(context.Settings));
 }
 
 /// <summary>
@@ -49,9 +69,12 @@ public sealed class DatFolderFactory : IPluginFactory
 /// headers are read to list systems, so listing stays quick however big the DATs are. A Retool clone list in the folder
 /// (<see cref="Retool"/>) is applied to the DAT it's named for.
 /// </summary>
-public sealed class DatFolder(string folder) : IIndexPlugin
+public sealed class DatFolder(string folder, bool leaveOutHeadered = true) : IIndexPlugin
 {
     private static readonly string[] Extensions = [".dat", ".xml", ".zip"];
+
+    // What reading a DAT through says about its headers, for each version of each file, so it's read once.
+    private static readonly ConcurrentDictionary<(string File, DateTime Written, long Length), (bool Taken, bool Headered)> HeaderLooks = new();
 
     public Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken)
     {
@@ -68,15 +91,63 @@ public sealed class DatFolder(string folder) : IIndexPlugin
         }
         var (systems, unreadable) = read;
         var skipped = unreadable.Count == 0 ? "" : $" {Count(unreadable.Count, "file")} couldn't be read as DATs: {string.Join(", ", unreadable.Take(3))}{(unreadable.Count > 3 ? "…" : "")}.";
+        var headered = HeaderedNote(null, cancellationToken);
+        var listed = systems.Count - (leaveOutHeadered ? HeaderedSystems(null, cancellationToken).Count : 0);
         return Task.FromResult(systems.Count == 0
             ? new HealthReport(HealthStatus.Degraded, $"No DATs in {folder} yet. Drop No-Intro or Redump DATs in.{skipped}")
-            : new HealthReport(unreadable.Count == 0 ? HealthStatus.Healthy : HealthStatus.Degraded, $"{Count(systems.Count, "system")} in {folder}{Grouped(systems.Values.Count(s => s.Clones is not null))}.{skipped}"));
+            : new HealthReport(unreadable.Count == 0 && headered is null ? HealthStatus.Healthy : HealthStatus.Degraded,
+                $"{Count(listed, "system")} in {folder}{Grouped(systems.Values.Count(s => s.Clones is not null))}.{skipped}{(headered is null ? "" : " " + headered)}"));
+    }
+
+    /// <summary>The headered DATs read, of the systems named (all when null), by their DAT's name.</summary>
+    public IReadOnlyList<string> HeaderedSystems(IReadOnlyCollection<string>? only, CancellationToken ct) =>
+        Read(ct).Systems.Values
+            .Where(s => only is null || only.Contains(s.System.Name, StringComparer.OrdinalIgnoreCase))
+            .Where(s => Look(s.System, s.File, ct).Headered).Select(s => s.System.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>What health says of headered DATs, of the systems named (all when null); null when there are none.</summary>
+    public string? HeaderedNote(IReadOnlyCollection<string>? only, CancellationToken ct)
+    {
+        var headered = HeaderedSystems(only, ct);
+        if (headered.Count == 0)
+            return null;
+        var names = string.Join(", ", headered);
+        var them = headered.Count == 1 ? "it" : "them";
+        return leaveOutHeadered
+            ? $"Left out as headered: {names}. Get the headerless DAT for {them}, which matches ROMs whatever their header, or turn off Leave out headered DATs."
+            : $"Headered: {names}. Only ROMs with the very header the DAT gives them match {them}; the headerless DAT matches ROMs whatever their header.";
     }
 
     public Task<IReadOnlyList<IndexSystem>> ListSystemsAsync(CancellationToken cancellationToken)
     {
         var (systems, _) = Read(cancellationToken);
-        return Task.FromResult<IReadOnlyList<IndexSystem>>(systems.Values.Select(s => s.System).OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList());
+        var listed = new List<IndexSystem>();
+        foreach (var (system, file, _) in systems.Values)
+        {
+            var (taken, headered) = Look(system, file, cancellationToken);
+            if (!(headered && leaveOutHeadered))
+                listed.Add(taken ? Marked(system) : system);
+        }
+        return Task.FromResult<IReadOnlyList<IndexSystem>>(listed.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    // A DAT whose headerless entries are taken says so in its version, keeping its date, so a catalogue imported from
+    // it before they were is imported again.
+    private static IndexSystem Marked(IndexSystem system) =>
+        system with { Version = $"{system.Version} {Headers.Mark}", Date = Dats.DateOf(system) };
+
+    // Whether the DAT's headerless entries are taken, and whether it's headered, reading it through only for systems
+    // that may have headers, once for each version of the file.
+    private static (bool Taken, bool Headered) Look(IndexSystem system, string file, CancellationToken ct)
+    {
+        if (!Headers.MayHave(system.Name))
+            return (false, false);
+        var info = new FileInfo(file);
+        return HeaderLooks.GetOrAdd((file, info.LastWriteTimeUtc, info.Length), _ =>
+        {
+            var result = Headers.Prefer(system.Name, ReadDat(file, s => Dats.ReadDumps(s, ct)));
+            return (result.Taken, result.Headered);
+        });
     }
 
     public Task<IndexSystemDetail?> GetSystemAsync(string systemId, CancellationToken cancellationToken)
@@ -85,9 +156,19 @@ public sealed class DatFolder(string folder) : IIndexPlugin
         if (!systems.TryGetValue(systemId, out var found))
             return Task.FromResult<IndexSystemDetail?>(null);
         var dumps = ReadDat(found.File, s => Dats.ReadDumps(s, cancellationToken));
+        var system = found.System;
+        if (Headers.MayHave(system.Name))
+        {
+            var headers = Headers.Prefer(system.Name, dumps);
+            if (headers.Headered && leaveOutHeadered)
+                return Task.FromResult<IndexSystemDetail?>(null);
+            dumps = headers.Dumps;
+            if (headers.Taken)
+                system = Marked(system);
+        }
         if (found.Clones is { } clones)
             dumps = Retool.Apply(dumps, clones);
-        return Task.FromResult<IndexSystemDetail?>(new IndexSystemDetail(found.System, dumps));
+        return Task.FromResult<IndexSystemDetail?>(new IndexSystemDetail(system, dumps));
     }
 
     // Every DAT's header, the newest for each system, with its clone list if there is one, and the files that weren't DATs.

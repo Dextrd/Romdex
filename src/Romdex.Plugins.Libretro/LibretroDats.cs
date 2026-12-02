@@ -66,6 +66,7 @@ public sealed class LibretroDatsFactory : IPluginFactory
                   "maximum": 90,
                   "title": "Check every (days)"
                 },
+                {{DatFolderFactory.LeaveOutHeaderedSchema}},
                 "baseUrl": {
                   "type": "string",
                   "default": "{{DefaultUrl}}",
@@ -91,7 +92,8 @@ public sealed class LibretroDatsFactory : IPluginFactory
         var days = settings.TryGetProperty("everyDays", out var d) && d.TryGetInt32(out var n) ? Math.Clamp(n, 1, 90) : 7;
         var url = settings.TryGetProperty("baseUrl", out var u) && u.GetString() is { Length: > 0 } s ? s.TrimEnd('/') : DefaultUrl;
         var cloneLists = !settings.TryGetProperty("cloneLists", out var c) || c.ValueKind != JsonValueKind.False ? CloneListsUrl : null;
-        return new LibretroDats(context.HttpClient, context.DataDirectory, url, systems, TimeSpan.FromDays(days), cloneLists);
+        return new LibretroDats(context.HttpClient, context.DataDirectory, url, systems, TimeSpan.FromDays(days), cloneLists,
+            DatFolderFactory.LeavesOutHeadered(settings));
     }
 }
 
@@ -101,10 +103,13 @@ public sealed class LibretroDatsFactory : IPluginFactory
 /// newer version. libretro leaves out No-Intro's parent and clone links, so a game's regions are grouped by name, and
 /// Retool's clone list for each, where there is one, is kept beside it for the DAT folder to apply.
 /// </summary>
-public sealed class LibretroDats(HttpClient http, string folder, string baseUrl, IReadOnlyList<string> systems, TimeSpan every, string? cloneLists = null)
+public sealed class LibretroDats(HttpClient http, string folder, string baseUrl, IReadOnlyList<string> systems, TimeSpan every, string? cloneLists = null,
+    bool leaveOutHeadered = true)
     : IIndexPlugin, IDatFetcher
 {
-    private readonly DatFolder.DatFolder _dats = new(folder);
+    // Read like a DAT folder, which takes the headerless entries of games listed both ways, as libretro's NES, Atari
+    // 7800 and Lynx DATs list them.
+    private readonly DatFolder.DatFolder _dats = new(folder, leaveOutHeadered);
     private string StatePath => Path.Combine(folder, "state.json");
 
     public async Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken)
@@ -123,6 +128,8 @@ public sealed class LibretroDats(HttpClient http, string folder, string baseUrl,
                 ? new HealthReport(HealthStatus.Healthy, $"libretro answers. Its DATs for {Count(systems.Count)} are fetched with the next catalogue update.")
                 : new HealthReport(HealthStatus.Unhealthy, $"libretro answered {(int)response.StatusCode} for {systems[0]}.");
         }
+        if (_dats.HeaderedNote(systems, cancellationToken) is { } headered)
+            return new HealthReport(HealthStatus.Degraded, $"{Count(have)}, last checked {state.FetchedAt:d MMM yyyy}. {headered}");
         return new HealthReport(HealthStatus.Healthy, $"{Count(have)}, last checked {state.FetchedAt:d MMM yyyy}.");
     }
 
