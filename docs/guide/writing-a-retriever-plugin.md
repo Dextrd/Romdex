@@ -14,7 +14,9 @@ Romdex's own retrievers are short examples to start from, each in a repository o
 - [`romdex-retriever-inbox`](https://github.com/dextrd/romdex-retriever-inbox) (Python) lists and searches a folder;
 - [`romdex-retriever-dumps`](https://github.com/dextrd/romdex-retriever-dumps) lists what dumping tools write;
 - [`romdex-retriever-prowlarr`](https://github.com/dextrd/romdex-retriever-prowlarr) searches Prowlarr and downloads
-  with qBittorrent, with a check of its own.
+  with qBittorrent, with a check of its own;
+- [`romdex-retriever-archive`](https://github.com/dextrd/romdex-retriever-archive) searches an index of archive.org
+  items it keeps itself, refreshed on a schedule or by a check.
 
 You're responsible for what your plugin fetches.
 

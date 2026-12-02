@@ -87,11 +87,12 @@ in the compose file you run Romdex with, and what else it needs; then `docker co
 | [Inbox folder](https://github.com/dextrd/romdex-retriever-inbox) | What you drop into a folder, one dump per file or folder. It also finds games in it when you search, by checksum or by name. | A folder |
 | [Dumping tools](https://github.com/dextrd/romdex-retriever-dumps) | Finished dumps from disc rippers' and cartridge dumpers' output folders, with their logs. A disc is taken once every track is there. | Your tools' output folder |
 | [Prowlarr](https://github.com/dextrd/romdex-retriever-prowlarr) | What your torrent indexers offer, with your qBittorrent: just the files of the dump you asked for, even from a whole set | Your own Prowlarr and qBittorrent |
+| [Internet Archive](https://github.com/dextrd/romdex-retriever-archive) | What's in the archive.org items you list, found by the checksums and names in their file lists; each item that has the dump is tried in turn | The items to look in; an archive.org login only for items that ask for one |
 
 Once it's running, add it under **Add**, where each is a template with its **plugin address** filled in, and fill in
 its settings. That's the address of the retriever's own container, such as `http://retriever-prowlarr:8080`, not of
 the service it uses: Prowlarr's or qBittorrent's address goes in the retriever's settings once it's added. Each
-retriever has its own releases: `latest` follows them, or name a version such as `1` to choose when it changes.
+retriever has its own releases: `latest` follows them, or name a version such as `0.1` to choose when it changes.
 
 You're responsible for the retrievers you run, and for what they fetch.
 
