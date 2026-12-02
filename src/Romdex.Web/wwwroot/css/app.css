@@ -595,6 +595,7 @@ code { font-size: .85em; background: var(--bg); padding: .05rem .3rem; border-ra
 .panel-title h2 { margin: 0; font-size: 1.05rem; }
 .panel-title p { margin: .25rem 0 0; }
 .panel-empty { padding: 1rem 1.1rem; }
+.catalogue-status { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; border-top: 1px solid var(--border); }
 .plugin-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: .75rem; padding: .9rem 1.1rem 1.1rem; }
 .plugin-card {
     display: grid; grid-template-rows: auto auto 1fr auto; gap: .3rem; min-width: 0; height: 9.5rem; box-sizing: border-box;

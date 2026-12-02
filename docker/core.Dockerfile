@@ -11,6 +11,7 @@ COPY src/Romdex.Plugins.Hasheous/Romdex.Plugins.Hasheous.csproj src/Romdex.Plugi
 COPY src/Romdex.Plugins.Wikipedia/Romdex.Plugins.Wikipedia.csproj src/Romdex.Plugins.Wikipedia/
 COPY src/Romdex.Plugins.Libretro/Romdex.Plugins.Libretro.csproj src/Romdex.Plugins.Libretro/
 COPY src/Romdex.Plugins.TheGamesDb/Romdex.Plugins.TheGamesDb.csproj src/Romdex.Plugins.TheGamesDb/
+COPY src/Romdex.Plugins.Igdb/Romdex.Plugins.Igdb.csproj src/Romdex.Plugins.Igdb/
 COPY src/Romdex.Plugins.ScreenScraper/Romdex.Plugins.ScreenScraper.csproj src/Romdex.Plugins.ScreenScraper/
 COPY src/Romdex.Plugins.Romm/Romdex.Plugins.Romm.csproj src/Romdex.Plugins.Romm/
 COPY src/Romdex.Plugins.EmulatorJs/Romdex.Plugins.EmulatorJs.csproj src/Romdex.Plugins.EmulatorJs/

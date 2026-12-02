@@ -92,6 +92,12 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
     public DbSet<Request> Requests => Set<Request>();
     public DbSet<WishlistEntry> WishlistEntries => Set<WishlistEntry>();
     public DbSet<Mark> Marks => Set<Mark>();
+    public DbSet<Platform> Platforms => Set<Platform>();
+    public DbSet<PlatformSource> PlatformSources => Set<PlatformSource>();
+    public DbSet<Game> Games => Set<Game>();
+    public DbSet<Edition> Editions => Set<Edition>();
+    public DbSet<EditionRelease> EditionReleases => Set<EditionRelease>();
+    public DbSet<GameExternalId> GameExternalIds => Set<GameExternalId>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -253,6 +259,39 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
             e.HasKey(d => new { d.DownloadId, d.DumpId });
             e.HasOne(d => d.Item).WithMany(i => i.Dumps).HasForeignKey(d => d.DownloadId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(d => d.Dump).WithMany().HasForeignKey(d => d.DumpId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Platform>(e => e.HasIndex(p => p.Key).IsUnique());
+        modelBuilder.Entity<PlatformSource>(e =>
+        {
+            e.HasKey(s => new { s.Scheme, s.SourceId });
+            e.HasOne(s => s.Platform).WithMany(p => p.Sources).HasForeignKey(s => s.PlatformId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => s.PlatformId);
+        });
+        modelBuilder.Entity<Game>(e =>
+        {
+            e.HasIndex(g => new { g.Scheme, g.SourceId }).IsUnique();
+            e.HasIndex(g => g.ParentGameId);
+            e.HasOne<Game>().WithMany().HasForeignKey(g => g.ParentGameId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Game>().WithMany().HasForeignKey(g => g.VersionOfGameId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<Edition>(e =>
+        {
+            e.HasIndex(x => new { x.GameId, x.PlatformId }).IsUnique();
+            e.HasIndex(x => x.PlatformId);
+            e.HasOne(x => x.Game).WithMany(g => g.Editions).HasForeignKey(x => x.GameId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Platform).WithMany().HasForeignKey(x => x.PlatformId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<EditionRelease>(e =>
+        {
+            e.HasIndex(r => r.EditionId);
+            e.HasOne<Edition>().WithMany(x => x.Releases).HasForeignKey(r => r.EditionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<GameExternalId>(e =>
+        {
+            e.HasKey(x => new { x.GameId, x.Scheme });
+            e.HasIndex(x => new { x.Scheme, x.Value });
+            e.HasOne<Game>().WithMany(g => g.ExternalIds).HasForeignKey(x => x.GameId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Store enums as their names so the database stays readable and reordering members is safe.

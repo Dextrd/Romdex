@@ -1,0 +1,180 @@
+namespace Romdex.Contracts.Plugins.Catalogue;
+
+/// <summary>
+/// Catalogue plugin contract (version 1.0): what games exist, on which platforms, released where and when and under what
+/// names. One entry for each game, however many platforms, regions and dumps it has. Whether some bytes are a good dump
+/// of one isn't a catalogue's job: that's a verifier's, an <see cref="Index.IIndexPlugin"/>'s. Nor are covers and
+/// reviews: see <see cref="Metadata.IMetadataPlugin"/>. Caching and rate limiting live in the core, so implementations
+/// should ask their source directly and not keep answers on their own.
+/// </summary>
+/// <remarks>
+/// Methods return <c>null</c> when something doesn't exist and throw for anything else, such as an upstream error;
+/// <see cref="CatalogueUnavailableException"/> says to try again later. IDs, of platforms and games alike, are the
+/// source's own, as strings. Two plugins with the same <see cref="Scheme"/>, such as one that asks IGDB directly and one
+/// that asks it through a proxy, must give the same IDs, so either can take over from the other.
+/// </remarks>
+public interface ICataloguePlugin : IPlugin
+{
+    /// <summary>The scheme of the source's IDs, lowercased, such as <c>igdb</c>: the same for every plugin of one source.</summary>
+    string Scheme { get; }
+
+    /// <summary>Every platform the source has games for.</summary>
+    Task<IReadOnlyList<CataloguePlatform>> ListPlatformsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// One page of the games with a release on a platform, in an order that stays the same between pages, with how to
+    /// ask for the next.
+    /// </summary>
+    /// <param name="platformId">A <see cref="CataloguePlatform.Id"/>.</param>
+    /// <param name="changedSince">Only games that changed after this, for a refresh; null for all of them.</param>
+    /// <param name="cursor">The <see cref="CataloguePage.Next"/> of the page before; null for the first page.</param>
+    /// <param name="cancellationToken">Stops the request.</param>
+    Task<CataloguePage> ListGamesAsync(string platformId, DateTimeOffset? changedSince, string? cursor, CancellationToken cancellationToken);
+
+    /// <summary>One game, by its ID. Null when the source doesn't have it.</summary>
+    Task<CatalogueGame?> GetGameAsync(string gameId, CancellationToken cancellationToken);
+
+    /// <summary>Games whose name, or one of their other names, is like the text, the likeliest first.</summary>
+    /// <param name="text">What to look for, such as a name as a DAT gives it.</param>
+    /// <param name="platformId">Only games with a release on this platform; null for any.</param>
+    /// <param name="limit">The most to return.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, string? platformId, int limit, CancellationToken cancellationToken);
+}
+
+/// <summary>A platform as the source has it, such as <c>PlayStation 2</c>.</summary>
+/// <param name="Id">The source's ID for it.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Abbreviation">How the source writes it for short, such as <c>PS2</c>.</param>
+/// <param name="AlsoKnownAs">Its other names, such as <c>Famicom</c> for the NES.</param>
+public sealed record CataloguePlatform(string Id, string Name, string? Abbreviation = null, IReadOnlyList<string>? AlsoKnownAs = null);
+
+/// <summary>One page of a platform's games.</summary>
+/// <param name="Games">The games on it.</param>
+/// <param name="Next">What to pass to get the next page; null on the last.</param>
+public sealed record CataloguePage(IReadOnlyList<CatalogueGame> Games, string? Next);
+
+/// <summary>A game: one work, across every platform and region it came out on.</summary>
+/// <param name="Id">The source's ID for it.</param>
+/// <param name="Name">The name people know it by.</param>
+/// <param name="Kind">What sort of game it is: a game proper, a DLC, a bundle and so on.</param>
+/// <param name="Releases">Where and when it came out, on each platform. A platform it's known to be on without a date still has one, without one.</param>
+/// <param name="OtherNames">Its other names, such as what it's called in Japan, which DATs often go by.</param>
+/// <param name="ParentId">The game it belongs to, for a DLC, expansion, update or other part of another game; null otherwise.</param>
+/// <param name="VersionOfId">The game it's a version of, for an edition such as a Game of the Year edition; null otherwise.</param>
+/// <param name="Ids">Its IDs, by scheme, lowercased: the source's own and any it knows elsewhere, such as an IGDB slug.</param>
+/// <param name="Changed">When the source last changed it, if it says.</param>
+public sealed record CatalogueGame(
+    string Id,
+    string Name,
+    CatalogueGameKind Kind,
+    IReadOnlyList<CatalogueRelease> Releases,
+    IReadOnlyList<CatalogueName>? OtherNames = null,
+    string? ParentId = null,
+    string? VersionOfId = null,
+    IReadOnlyDictionary<string, string>? Ids = null,
+    DateTimeOffset? Changed = null);
+
+/// <summary>Another name a game has.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Note">What it is, as the source says, such as <c>Japanese title</c> or <c>Acronym</c>.</param>
+public sealed record CatalogueName(string Name, string? Note = null);
+
+/// <summary>A game coming out on one platform, in one region.</summary>
+/// <param name="PlatformId">A <see cref="CataloguePlatform.Id"/>.</param>
+/// <param name="Region">Where, as one of <see cref="CatalogueRegions"/>; null when the source doesn't say.</param>
+/// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>, as precisely as the source knows; null when it doesn't.</param>
+/// <param name="Status">Whether it came out, or only as far as a beta, or was cancelled.</param>
+public sealed record CatalogueRelease(string PlatformId, string? Region = null, string? Date = null,
+    CatalogueReleaseStatus Status = CatalogueReleaseStatus.Released);
+
+/// <summary>What sort of game an entry is.</summary>
+public enum CatalogueGameKind
+{
+    /// <summary>A game proper.</summary>
+    Game,
+    /// <summary>Downloadable content for another game.</summary>
+    Dlc,
+    /// <summary>An expansion that needs the game.</summary>
+    Expansion,
+    /// <summary>An expansion that plays on its own.</summary>
+    StandaloneExpansion,
+    /// <summary>Several games sold as one.</summary>
+    Bundle,
+    /// <summary>A game made again.</summary>
+    Remake,
+    /// <summary>A game brought up to date.</summary>
+    Remaster,
+    /// <summary>A game with more in it than it first had, sold again.</summary>
+    ExpandedGame,
+    /// <summary>A game brought to another platform as a game of its own.</summary>
+    Port,
+    /// <summary>A game made from another, by its players.</summary>
+    Mod,
+    /// <summary>One episode of an episodic game.</summary>
+    Episode,
+    /// <summary>A season of an episodic game.</summary>
+    Season,
+    /// <summary>A pack of add-ons.</summary>
+    Pack,
+    /// <summary>An update to a game.</summary>
+    Update,
+    /// <summary>A game made from another's code.</summary>
+    Fork,
+    /// <summary>Anything else.</summary>
+    Other,
+}
+
+/// <summary>Whether a release came out.</summary>
+public enum CatalogueReleaseStatus
+{
+    /// <summary>It came out.</summary>
+    Released,
+    /// <summary>Only as early access.</summary>
+    EarlyAccess,
+    /// <summary>Only as an alpha or beta.</summary>
+    Prerelease,
+    /// <summary>It was to come out, but didn't.</summary>
+    Cancelled,
+    /// <summary>It's to come out.</summary>
+    Upcoming,
+    /// <summary>It came out, and was taken off sale since.</summary>
+    Delisted,
+}
+
+/// <summary>
+/// The regions a release can be in. Coarser than the DATs', which name countries: Romdex puts each of its own regions
+/// under one of these, such as France under Europe.
+/// </summary>
+public static class CatalogueRegions
+{
+    /// <summary>Everywhere at once.</summary>
+    public const string Worldwide = "worldwide";
+    /// <summary>The USA and Canada.</summary>
+    public const string NorthAmerica = "north-america";
+    /// <summary>Europe.</summary>
+    public const string Europe = "europe";
+    /// <summary>Japan.</summary>
+    public const string Japan = "japan";
+    /// <summary>Asia outside Japan, Korea and China.</summary>
+    public const string Asia = "asia";
+    /// <summary>Australia.</summary>
+    public const string Australia = "australia";
+    /// <summary>New Zealand.</summary>
+    public const string NewZealand = "new-zealand";
+    /// <summary>South Korea.</summary>
+    public const string Korea = "korea";
+    /// <summary>China.</summary>
+    public const string China = "china";
+    /// <summary>Brazil.</summary>
+    public const string Brazil = "brazil";
+
+    /// <summary>Every region, in this order.</summary>
+    public static readonly IReadOnlyList<string> All = [Worldwide, NorthAmerica, Europe, Japan, Asia, Australia, NewZealand, Korea, China, Brazil];
+}
+
+/// <summary>
+/// Thrown by a catalogue plugin when its source can't answer right now: overloaded, rate-limiting, down or unreachable.
+/// The core treats it as "try again later", and keeps the catalogue it has.
+/// </summary>
+public sealed class CatalogueUnavailableException(string message, Exception? innerException = null) : Exception(message, innerException);

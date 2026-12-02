@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Romdex.Contracts.Plugins;
+using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Contracts.Plugins.Connectors;
 using Romdex.Contracts.Plugins.Index;
 using Romdex.Contracts.Plugins.Metadata;
@@ -112,6 +113,22 @@ public sealed class IndexPlugins(RomdexDbContext db, PluginHost host)
             });
         }
         await db.SaveChangesAsync();
+    }
+}
+
+/// <summary>
+/// The catalogue of games in use: the first catalogue plugin that's on, in the user's order. One at a time, as two
+/// sources' games would be the same games twice.
+/// </summary>
+public sealed class CataloguePlugins(RomdexDbContext db, PluginHost host)
+{
+    public async Task<(PluginInstance Instance, ICataloguePlugin Plugin)?> GetActiveAsync(CancellationToken cancellationToken)
+    {
+        var instance = await db.PluginInstances
+            .Where(p => p.Type == PluginType.Catalogue && p.Enabled)
+            .OrderBy(p => p.Priority)
+            .FirstOrDefaultAsync(cancellationToken);
+        return instance is null ? null : (instance, host.Get<ICataloguePlugin>(instance));
     }
 }
 

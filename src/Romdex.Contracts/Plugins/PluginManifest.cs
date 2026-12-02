@@ -8,8 +8,9 @@ namespace Romdex.Contracts.Plugins;
 public enum PluginType
 {
     /// <summary>
-    /// The catalogue: which systems and dumps exist, from preservation DATs such as No-Intro's and Redump's. What these
-    /// list is what Romdex matches files against, so it decides what is owned, missing or bad.
+    /// Verifiers: preservation DATs such as No-Intro's and Redump's, which say which bytes are a good dump. What these
+    /// list is what Romdex matches files against. Shown as Verifiers; they're the catalogue too, until a catalogue
+    /// plugin takes that over.
     /// </summary>
     Index,
 
@@ -27,6 +28,12 @@ public enum PluginType
 
     /// <summary>Plays games the library has, in the browser, such as with EmulatorJS.</summary>
     Player,
+
+    /// <summary>
+    /// The catalogue: what games exist, on which platforms, released where and when, one entry each, such as from
+    /// IGDB. It decides what's owned and missing; verifiers say which copies are good dumps.
+    /// </summary>
+    Catalogue,
 }
 
 /// <summary>

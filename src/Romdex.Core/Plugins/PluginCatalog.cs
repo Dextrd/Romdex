@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Romdex.Contracts.Plugins;
 using Romdex.Plugins.DatFolder;
 using Romdex.Plugins.Hasheous;
+using Romdex.Plugins.Igdb;
 using Romdex.Plugins.Libretro;
 using Romdex.Plugins.ScreenScraper;
 using Romdex.Plugins.TheGamesDb;
@@ -22,13 +23,13 @@ namespace Romdex.Core.Plugins;
 public sealed record DiscoveredPlugin(PluginManifest Manifest, IPluginFactory? Factory, string Source, string? Rejection);
 
 /// <summary>
-/// Finds in-process plugins (index plugins and connectors) at startup: the ones built into the core, plus every
+/// Finds in-process plugins (catalogues, verifiers, metadata, connectors and players) at startup: the ones built into the core, plus every
 /// assembly in a subfolder of the plugins folder. Plugins built for a contract the core doesn't support are listed
 /// with the reason, but never instantiated.
 /// </summary>
 public sealed class PluginCatalog
 {
-    private static readonly Assembly[] BuiltIn = [typeof(DatFolderFactory).Assembly, typeof(RedumpFactory).Assembly, typeof(HasheousFactory).Assembly, typeof(WikipediaFactory).Assembly, typeof(LibretroThumbnailsFactory).Assembly, typeof(TheGamesDbFactory).Assembly, typeof(ScreenScraperFactory).Assembly, typeof(RommFactory).Assembly, typeof(EmulatorJsFactory).Assembly];
+    private static readonly Assembly[] BuiltIn = [typeof(DatFolderFactory).Assembly, typeof(RedumpFactory).Assembly, typeof(HasheousFactory).Assembly, typeof(WikipediaFactory).Assembly, typeof(LibretroThumbnailsFactory).Assembly, typeof(TheGamesDbFactory).Assembly, typeof(ScreenScraperFactory).Assembly, typeof(RommFactory).Assembly, typeof(EmulatorJsFactory).Assembly, typeof(IgdbFactory).Assembly];
 
     private readonly Dictionary<string, DiscoveredPlugin> _plugins = new(StringComparer.Ordinal);
 

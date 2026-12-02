@@ -224,6 +224,18 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
+    /// <summary>The catalogue of games: how much of it Romdex has, platform by platform.</summary>
+    public async Task<CatalogueOfGames> GetCatalogueOfGamesAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<CatalogueOfGames>($"{Api}/catalogue/games", RomdexJson.Options, ct))!;
+
+    /// <summary>Syncs the catalogue of games from the catalogue plugin, as a task.</summary>
+    public async Task<TaskInfo> SyncCatalogueAsync(CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"{Api}/catalogue/sync", null, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
+    }
+
     // ---- Library ----
 
     public async Task<LibraryStatus> GetLibraryStatusAsync(CancellationToken ct = default) =>

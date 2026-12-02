@@ -385,6 +385,110 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("DumpFiles");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.Edition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("GameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlatformId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PlatformId");
+
+                    b.HasIndex("GameId", "PlatformId")
+                        .IsUnique();
+
+                    b.ToTable("Editions");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.EditionRelease", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Date")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EditionId");
+
+                    b.ToTable("EditionReleases");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.Game", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ChangedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OtherNamesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ParentGameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParentSourceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scheme")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("SyncedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("VersionOfGameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VersionOfSourceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentGameId");
+
+                    b.HasIndex("VersionOfGameId");
+
+                    b.HasIndex("Scheme", "SourceId")
+                        .IsUnique();
+
+                    b.ToTable("Games");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.GameAbout", b =>
                 {
                     b.Property<Guid>("TitleId")
@@ -409,6 +513,25 @@ namespace Romdex.Core.Data.Migrations
                     b.HasKey("TitleId");
 
                     b.ToTable("GameAbout");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.GameExternalId", b =>
+                {
+                    b.Property<Guid>("GameId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scheme")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("GameId", "Scheme");
+
+                    b.HasIndex("Scheme", "Value");
+
+                    b.ToTable("GameExternalIds");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.KeptIncomplete", b =>
@@ -648,6 +771,56 @@ namespace Romdex.Core.Data.Migrations
                     b.HasKey("Sha1", "SystemName", "DumpName", "FileName");
 
                     b.ToTable("PastMatches");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.Platform", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("Platforms");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.PlatformSource", b =>
+                {
+                    b.Property<string>("Scheme")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("FullSyncAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PlatformId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SyncedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Scheme", "SourceId");
+
+                    b.HasIndex("PlatformId");
+
+                    b.ToTable("PlatformSources");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.PluginInstance", b =>
@@ -1060,11 +1233,61 @@ namespace Romdex.Core.Data.Migrations
                     b.Navigation("Dump");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.Edition", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Game", "Game")
+                        .WithMany("Editions")
+                        .HasForeignKey("GameId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Romdex.Core.Data.Platform", "Platform")
+                        .WithMany()
+                        .HasForeignKey("PlatformId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Game");
+
+                    b.Navigation("Platform");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.EditionRelease", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithMany("Releases")
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.Game", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Game", null)
+                        .WithMany()
+                        .HasForeignKey("ParentGameId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Romdex.Core.Data.Game", null)
+                        .WithMany()
+                        .HasForeignKey("VersionOfGameId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.GameAbout", b =>
                 {
                     b.HasOne("Romdex.Core.Data.Title", null)
                         .WithOne()
                         .HasForeignKey("Romdex.Core.Data.GameAbout", "TitleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.GameExternalId", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Game", null)
+                        .WithMany("ExternalIds")
+                        .HasForeignKey("GameId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1143,6 +1366,17 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.PlatformSource", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Platform", "Platform")
+                        .WithMany("Sources")
+                        .HasForeignKey("PlatformId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Platform");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.Request", b =>
                 {
                     b.HasOne("Romdex.Core.Data.Dump", null)
@@ -1216,6 +1450,18 @@ namespace Romdex.Core.Data.Migrations
                     b.Navigation("Files");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.Edition", b =>
+                {
+                    b.Navigation("Releases");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.Game", b =>
+                {
+                    b.Navigation("Editions");
+
+                    b.Navigation("ExternalIds");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.LibraryContent", b =>
                 {
                     b.Navigation("Matches");
@@ -1224,6 +1470,11 @@ namespace Romdex.Core.Data.Migrations
             modelBuilder.Entity("Romdex.Core.Data.LibraryFile", b =>
                 {
                     b.Navigation("Contents");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.Platform", b =>
+                {
+                    b.Navigation("Sources");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Request", b =>

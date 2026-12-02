@@ -25,7 +25,7 @@ public readonly record struct ContractVersion(int Major, int Minor)
 /// <summary>The contract versions this build of the contracts package defines.</summary>
 public static class ContractVersions
 {
-    /// <summary>Index plugins: what exists.</summary>
+    /// <summary>Index plugins, shown as verifiers: which bytes are a good dump.</summary>
     public static readonly ContractVersion Index = new(1, 0);
 
     /// <summary>Metadata plugins: titles and covers, by hash.</summary>
@@ -40,6 +40,9 @@ public static class ContractVersions
     /// <summary>Players: where games play, in the browser.</summary>
     public static readonly ContractVersion Player = new(1, 0);
 
+    /// <summary>Catalogue plugins: what games exist.</summary>
+    public static readonly ContractVersion Catalogue = new(1, 0);
+
     /// <summary>The version the core supports for a given plugin type.</summary>
     public static ContractVersion For(PluginType type) => type switch
     {
@@ -48,6 +51,7 @@ public static class ContractVersions
         PluginType.Retrieval => Retrieval,
         PluginType.Connector => Connector,
         PluginType.Player => Player,
+        PluginType.Catalogue => Catalogue,
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 }

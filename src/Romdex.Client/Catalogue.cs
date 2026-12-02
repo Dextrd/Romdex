@@ -368,3 +368,17 @@ public sealed record ChoosePreferred(Guid? DumpId);
 /// <param name="Unreadable">Files that couldn't be read, such as damaged archives.</param>
 /// <param name="ToReview">Everything waiting under Review's tabs: files, dumps and arrivals, not counting those set aside.</param>
 public sealed record LibraryStatus(int Files, long Bytes, int Unknown, int Unreadable, DateTime? ScannedAt, DateTime? CatalogueUpdatedAt, int ToReview = 0);
+
+/// <summary>The catalogue of games, from a catalogue plugin such as IGDB: how much of it Romdex has, platform by platform.</summary>
+/// <param name="Games">Games Romdex has from it.</param>
+/// <param name="Platforms">Romdex's platforms the catalogue has, those whose games are synced first.</param>
+public sealed record CatalogueOfGames(int Games, IReadOnlyList<CatalogueOfGamesPlatform> Platforms);
+
+/// <summary>One of Romdex's platforms in the catalogue of games.</summary>
+/// <param name="Key">Its short name, such as <c>PS2</c>.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Sources">The catalogue's names for the platforms that are it, such as IGDB's <c>Family Computer</c> and <c>Nintendo Entertainment System</c>.</param>
+/// <param name="Games">Its games.</param>
+/// <param name="SyncedAt">When its games were last read; null if they haven't been.</param>
+/// <param name="Synced">Whether its games are synced: those of platforms the DATs have.</param>
+public sealed record CatalogueOfGamesPlatform(string Key, string Name, IReadOnlyList<string> Sources, int Games, DateTime? SyncedAt, bool Synced);

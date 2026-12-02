@@ -2,6 +2,15 @@
 
 What changed in each release of Romdex. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+### New
+
+- A catalogue of games, the first stage of [moving the catalogue off DATs](docs/plans/catalogue.md): a new catalogue
+  plugin type, and an IGDB plugin with your own Twitch app, which syncs the games of each platform your DATs have,
+  with their releases by region and their other names. It sits beside the DATs for now and changes nothing about what's
+  owned or missing. The DAT plugins are shown as Verifiers.
+
 ## [0.1.0] - 2026-11-18
 
 The first release. Romdex knows what every file in your game library is, by its hash against the No-Intro and Redump

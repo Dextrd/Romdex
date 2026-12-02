@@ -19,9 +19,12 @@ else
     @if (_error is not null && _choosing is null && _editing is null && _removing is null) { <div class="notice error">@_error</div> }
 
     <div class="plugin-sections">
-        @Section(PluginType.Index, "Catalogue",
-            "What exists: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
-            "No catalogue. Romdex can list your files, but can't tell what any of them are until you add one.")
+        @Section(PluginType.Catalogue, "Catalogue",
+            "What games exist on each platform, one entry each, with where and when each came out, such as from IGDB. It's synced for the platforms your DATs have. For now it sits beside the DATs, which still decide what you have and what's missing. The first that's on is used.",
+            "No catalogue of games yet. The DATs decide what exists, as they always have.", CatalogueStatus)
+        @Section(PluginType.Index, "Verifiers",
+            "Which files are good dumps: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which, until the catalogue takes over, also decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
+            "No verifiers. Romdex can list your files, but can't tell what any of them are until you add one.")
         @Section(PluginType.Metadata, "Metadata",
             "Look up games by checksum, for the names people know them by, their covers, what they're about, their reviews and ratings, and screenshots. They only change how games are shown, never what exists or what you have. The first that knows a game is used.",
             "None yet. Games show by their DAT names, without covers or details.")
@@ -93,7 +96,7 @@ else
             <p>Its settings are forgotten. You can add it again later.</p>
             @if (removing.Type == PluginType.Index && _plugins.Count(p => p.Type == PluginType.Index) == 1)
             {
-                <p>It's your only catalogue. Without one, Romdex can't tell what your files are until you add one.</p>
+                <p>It's your only verifier. Without one, Romdex can't tell what your files are until you add one.</p>
             }
             <div class="toolbar dialog-buttons">
                 <button @onclick="() => _removing = null">Cancel</button>
@@ -185,7 +188,36 @@ else
         await LoadAsync();
     }
 
-    private async Task LoadAsync() => _plugins = await Api.ListPluginsAsync();
+    private async Task LoadAsync()
+    {
+        _plugins = await Api.ListPluginsAsync();
+        _catalogue = _plugins.Any(p => p.Type == PluginType.Catalogue) ? await Api.GetCatalogueOfGamesAsync() : null;
+    }
+
+    // How much of the catalogue of games Romdex has, and a way to sync it now.
+    private CatalogueOfGames? _catalogue;
+    private bool _syncQueued;
+
+    private RenderFragment CatalogueStatus => __builder =>
+    {
+        if (_catalogue is not { } catalogue)
+            return;
+        var synced = catalogue.Platforms.Where(p => p.Synced).ToList();
+        var last = synced.Max(p => p.SyncedAt);
+        var text = catalogue.Games == 0
+            ? synced.Count == 0 ? "Not synced yet. Add DATs for your platforms, then sync." : $"Not synced yet: {synced.Count} of your platforms to sync."
+            : $"{catalogue.Games:N0} games, on {synced.Count} of your platforms" + (last is { } at ? $", last synced {Format.Ago(at)}" : "") + ".";
+        <div class="panel-empty small catalogue-status">
+            <span class="muted">@text</span>
+            <button class="small" disabled="@(_busy || _syncQueued)" @onclick="SyncAsync">@(_syncQueued ? "Sync queued" : "Sync now")</button>
+        </div>
+    };
+
+    private Task SyncAsync() => RunAsync(async () =>
+    {
+        await Api.SyncCatalogueAsync();
+        _syncQueued = true;
+    });
 
     private IEnumerable<Template> Templates(PluginType type) => type == PluginType.Retrieval
         ? KnownSources
@@ -209,16 +241,17 @@ else
 
     private static string AddTitle(PluginType type) => type switch
     {
-        PluginType.Index => "Add to the catalogue",
+        PluginType.Index => "Add a verifier",
+        PluginType.Catalogue => "Add a catalogue",
         PluginType.Metadata => "Add a source of metadata",
         PluginType.Retrieval => "Add a retriever",
         PluginType.Player => "Add a player",
         _ => "Connect an app",
     };
 
-    private static bool Ordered(PluginType type) => type is PluginType.Retrieval or PluginType.Index or PluginType.Metadata or PluginType.Player;
+    private static bool Ordered(PluginType type) => type is PluginType.Retrieval or PluginType.Index or PluginType.Metadata or PluginType.Player or PluginType.Catalogue;
 
-    private RenderFragment Section(PluginType type, string title, string about, string empty) => __builder =>
+    private RenderFragment Section(PluginType type, string title, string about, string empty, RenderFragment? footer = null) => __builder =>
     {
         var plugins = OfType(type).ToList();
         <section class="panel plugin-section" aria-label="@title">
@@ -244,6 +277,7 @@ else
                         @Card(plugin, plugins)
                     }
                 </div>
+                @footer
             }
         </section>
     };

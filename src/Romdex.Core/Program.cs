@@ -50,6 +50,7 @@ builder.Services.ConfigureHttpJsonOptions(json => RomdexJson.Configure(json.Seri
 builder.Services.AddSingleton<PluginCatalog>();
 builder.Services.AddSingleton<PluginHost>();
 builder.Services.AddScoped<IndexPlugins>();
+builder.Services.AddScoped<CataloguePlugins>();
 builder.Services.AddScoped<MetadataPlugins>();
 builder.Services.AddScoped<ConnectorPlugins>();
 builder.Services.AddScoped<RetrievalPlugins>();
@@ -78,6 +79,8 @@ builder.Services.AddSingleton<SystemArt>();
 builder.Services.AddScoped<LibraryScanner>();
 builder.Services.AddSingleton<ContainerReader>();
 builder.Services.AddScoped<ITaskHandler, CatalogueRefreshTask>();
+builder.Services.AddScoped<CatalogueSync>();
+builder.Services.AddScoped<ITaskHandler, CatalogueSyncTask>();
 builder.Services.AddScoped<ITaskHandler, LibraryScanTask>();
 builder.Services.AddScoped<ITaskHandler, ArtLookupTask>();
 builder.Services.AddSingleton<CoverCache>();

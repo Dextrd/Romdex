@@ -12,7 +12,8 @@ namespace Romdex.Core.Catalogue;
 /// <summary>
 /// Brings the catalogue up to date: each index plugin that can fetches newer DATs, then every system whose DAT changed
 /// is imported again, and the library is matched against the result. Where several list one system, the newest DAT
-/// wins it. A system goes when no plugin lists it any more.
+/// wins it. A system goes when no plugin lists it any more. With a catalogue plugin on, the catalogue of games is synced
+/// after, as its own task.
 /// </summary>
 public sealed class CatalogueRefreshTask(
     IndexPlugins plugins,
@@ -20,6 +21,7 @@ public sealed class CatalogueRefreshTask(
     LibraryMatcher matcher,
     RomdexDbContext db,
     TaskFeed feed,
+    TaskQueue queue,
     ILogger<CatalogueRefreshTask> logger) : ITaskHandler
 {
     public const string TaskKind = "catalogue-refresh";
@@ -136,6 +138,9 @@ public sealed class CatalogueRefreshTask(
         await matcher.MatchAsync(ct);
         if (imported > 0)
             await db.OptimiseAsync(ct);
+        // The catalogue of games follows the DATs, whose systems say which platforms it syncs.
+        if (await db.PluginInstances.AnyAsync(p => p.Type == Contracts.Plugins.PluginType.Catalogue && p.Enabled, ct))
+            await queue.EnqueueAsync(CatalogueSyncTask.TaskKind, null, ct);
         var summary = $"{claimed.Count} systems: {imported} imported, {unchanged} unchanged" + (gone.Count > 0 ? $", {gone.Count} removed" : "");
         progress.Report(summary + string.Concat(notes.Select(n => "; " + n)));
     }

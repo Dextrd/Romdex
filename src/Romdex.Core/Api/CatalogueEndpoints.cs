@@ -255,6 +255,27 @@ public static class CatalogueEndpoints
             .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("RefreshCatalogue")
             .WithSummary("Fetches new DATs where a plugin can, and imports every DAT that changed. Asking while one is queued returns that one.");
 
+        api.MapGet("/catalogue/games", async (RomdexDbContext db, CatalogueSync sync, CancellationToken ct) =>
+            {
+                var wanted = await sync.WantedAsync(ct);
+                var platforms = await db.Platforms.AsNoTracking().Include(p => p.Sources).ToListAsync(ct);
+                var counts = await db.Editions.GroupBy(e => e.PlatformId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+                var list = platforms
+                    .Select(p => new CatalogueOfGamesPlatform(p.Key, p.Name, p.Sources.Select(s => s.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
+                        counts.GetValueOrDefault(p.Id), p.Sources.Max(s => s.SyncedAt), wanted.Contains(p.Key)))
+                    .OrderByDescending(p => p.Synced).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                return new CatalogueOfGames(await db.Games.CountAsync(ct), list);
+            })
+            .WithTags("Catalogue").WithName("GetCatalogueOfGames")
+            .WithSummary("The catalogue of games, from the catalogue plugin, such as IGDB: how many games Romdex has from it, and each of Romdex's platforms "
+                         + "it has, with its games and when they were last synced. Only platforms the DATs have are synced.");
+
+        api.MapPost("/catalogue/sync", async (TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
+                titles.ToInfo(await queue.EnqueueAsync(CatalogueSyncTask.TaskKind, null, ct)))
+            .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("SyncCatalogue")
+            .WithSummary("Reads the games of each platform the DATs have from the catalogue plugin: all of them the first time and every 30 days, what "
+                         + "changed in between. Asking while one is queued returns that one.");
+
         return api;
     }
 

@@ -71,8 +71,9 @@ decision (open question 4).
 New tables, beside today's (which keep working until stage 6):
 
 ```
-Platform        Id, Key (KnownSystems short name), Name, CatalogueId (ProviderId), Enabled, SyncedAt
-Game            Id, CatalogueId (ProviderId, unique), Name, SortName, Kind, ParentGameId?, FirstReleased?,
+Platform        Id, Key (KnownSystems short name), Name
+PlatformSource  Scheme, SourceId → PlatformId, Name, SyncedAt?, FullSyncAt?        (several per platform)
+Game            Id, Scheme + SourceId (unique), Name, SortName, Kind, ParentGameId?, FirstReleased?,
                 AlternateNamesJson, ExternalIdsJson, Local (bool), UpdatedAt
 Edition         Id, GameId, PlatformId, Name?, IgnoredAt?, PreferredCopyId?          (unique: GameId+PlatformId)
 Release         Id, EditionId, Region, Date?, Name?, Status                           (released, cancelled, …)
@@ -82,6 +83,9 @@ DumpLink        SystemName, TitleKey, DumpName? → EditionId, Method, Score, Co
 IdentifiedCopy  Id, EditionId, Region?, Languages?, Format, Method, CreatedAt
 IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 ```
+
+As built in stage 2a, `Release` is `EditionRelease`, `Crosswalk` is `GameExternalIds`, and `SortName`,
+`FirstReleased`, `Local`, `IgnoredAt` and `PreferredCopyId` wait for the stages that use them.
 
 Notes:
 
@@ -180,13 +184,17 @@ Compilations (one dump, several games) link to the catalogue's bundle game where
 
 ### Catalogue plugin (new, contract 1.0)
 
+Built in stage 2a: `src/Romdex.Contracts/Plugins/Catalogue/ICataloguePlugin.cs`.
+
 ```csharp
 public interface ICataloguePlugin : IPlugin
 {
+    string Scheme { get; }   // "igdb": the same for the direct and proxy plugins, so either can take over
+
     Task<IReadOnlyList<CataloguePlatform>> ListPlatformsAsync(CancellationToken ct);
 
-    /// Every game with a release on the platform, changed since `since` (all when null), a page at a time.
-    IAsyncEnumerable<CatalogueGame> SyncAsync(string platformId, DateTimeOffset? since, CancellationToken ct);
+    /// One page of the platform's games, changed since `changedSince` (all when null); `Next` asks for the following one.
+    Task<CataloguePage> ListGamesAsync(string platformId, DateTimeOffset? changedSince, string? cursor, CancellationToken ct);
 
     Task<CatalogueGame?> GetGameAsync(string gameId, CancellationToken ct);
 
@@ -194,18 +202,24 @@ public interface ICataloguePlugin : IPlugin
     Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, string? platformId, int limit, CancellationToken ct);
 }
 
-record CataloguePlatform(ProviderId Id, string Name, IReadOnlyList<string> AlsoKnownAs, ExternalIds Ids);
-record CatalogueGame(ProviderId Id, string Name, IReadOnlyList<string> AlternateNames, GameKind Kind,
-    ProviderId? Parent, IReadOnlyList<CatalogueRelease> Releases, ExternalIds Ids, DateTimeOffset Updated);
-record CatalogueRelease(ProviderId Platform, CatalogueRegion? Region, string? Date, string? Name, ReleaseStatus Status);
+record CataloguePlatform(string Id, string Name, string? Abbreviation, IReadOnlyList<string>? AlsoKnownAs);
+record CataloguePage(IReadOnlyList<CatalogueGame> Games, string? Next);
+record CatalogueGame(string Id, string Name, CatalogueGameKind Kind, IReadOnlyList<CatalogueRelease> Releases,
+    IReadOnlyList<CatalogueName>? OtherNames, string? ParentId, string? VersionOfId, IReadOnlyDictionary<string, string>? Ids,
+    DateTimeOffset? Changed);
+record CatalogueRelease(string PlatformId, string? Region, string? Date, CatalogueReleaseStatus Status);
 ```
 
-- Platforms are mapped to Romdex's platforms (`KnownSystems`) by name and `AlsoKnownAs`, with the owner able to fix a
-  mapping on the Plugins page; `KnownSystems` gains each source's platform IDs as hints.
-- `SyncAsync` pages so a platform of several thousand games never sits in memory, and `since` lets a weekly refresh
-  fetch only what changed.
+- Platforms are mapped to Romdex's platforms (`KnownSystems`) by name, short name and other names. Several of a
+  catalogue's platforms can be one of Romdex's (IGDB's NES and Family Computer are both the NES). A way for the owner
+  to fix a mapping is still to come.
+- Paged with a cursor rather than an async stream, so the contract maps straight onto the proxy's `GET` requests and a
+  platform of several thousand games never sits in memory. `changedSince` lets a refresh fetch only what changed; every
+  30 days all of a platform's games are read again, for what that misses.
 - Same conventions as the other contracts: `null` for not found, `CatalogueUnavailableException` for try later, no
   caching in the plugin, rate limits from the manifest.
+- Not yet done: a game the catalogue deletes isn't removed from Romdex's copy. Nothing refers to games yet, so this
+  waits for stage 3.
 
 ### Verifier plugin (today's index contract, 1.0 → 1.1)
 
@@ -296,7 +310,7 @@ Each ends with the app working and its tests passing.
 1. **This design**, agreed.
 2. **Catalogue contract and the IGDB plugins**, syncing into the new tables beside the DAT catalogue. No UI beyond the
    plugins' setup and a sync count.
-   - 2a. The IGDB plugin, with the owner's own Twitch credentials. Done when a sync of the owner's platforms is
+   - 2a. **Built, but not yet run against live IGDB.** The IGDB plugin, with the owner's own Twitch credentials. Done when a sync of the owner's platforms is
      complete and refreshes incrementally.
    - 2b. The proxy service and the proxy plugin, run on the owner's server behind a Cloudflare Tunnel. Done when an
      install with no credentials syncs the same catalogue as 2a, and a second sync of the same platform reaches IGDB
