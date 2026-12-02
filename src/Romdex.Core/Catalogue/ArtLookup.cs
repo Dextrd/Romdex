@@ -97,6 +97,14 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
         }
     }
 
+    /// <summary>
+    /// Has every dump's lookup counted as old, as when a metadata plugin is added or changed: what each found stays,
+    /// but the next look at a game asks every plugin again, the new one too, rather than taking what's kept as all
+    /// there is. A dump with a cover isn't looked up again in the background for it, only when its game is shown.
+    /// </summary>
+    public static Task ExpireAsync(RomdexDbContext db, CancellationToken ct) =>
+        db.DumpArt.ExecuteUpdateAsync(s => s.SetProperty(a => a.LookedUpAt, DateTime.UnixEpoch), ct);
+
     /// <summary>What a picture of a game's box is called among its pictures, such as libretro's.</summary>
     public const string BoxKind = "box";
 

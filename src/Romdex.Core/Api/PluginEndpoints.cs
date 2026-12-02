@@ -86,7 +86,9 @@ public static class PluginEndpoints
                 };
                 db.PluginInstances.Add(instance);
                 await db.SaveChangesAsync(ct);
-                // A new source of covers looks up what the library already has.
+                // A new source of covers looks up what the library already has, and is asked about what's kept too.
+                if (instance.Type == PluginType.Metadata)
+                    await CoverCache.ExpireAsync(db, ct);
                 await ArtLookupTask.QueueIfUsefulAsync(db, queue, ct);
                 return Results.Created($"/api/v1/plugins/{instance.Id}", ToInfo(instance, catalog));
             })
@@ -117,7 +119,12 @@ public static class PluginEndpoints
                         return Problem("endpoint", "Must be an http or https URL.");
                     instance.Endpoint = endpoint.TrimEnd('/');
                 }
+                // A metadata plugin turned on, or set up differently, is asked about what's kept too.
+                var asked = instance.Type == PluginType.Metadata && instance.Enabled
+                            && (body.Enabled == true || body.Settings is { ValueKind: JsonValueKind.Object });
                 await db.SaveChangesAsync(ct);
+                if (asked)
+                    await CoverCache.ExpireAsync(db, ct);
                 return Results.Ok(ToInfo(instance, catalog));
             })
             .WithName("UpdatePlugin").WithSummary("Rename, reconfigure, enable or disable a plugin.")

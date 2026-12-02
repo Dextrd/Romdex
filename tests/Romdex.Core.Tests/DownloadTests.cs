@@ -472,6 +472,7 @@ public sealed class DownloadTests : IDisposable
         _dats.Dump(Handheld, "Tide Bell (Japan)", [".gb"], cloneOf: "Tide Bell (Europe)");
         _dats.WriteDats();
         await SetUpAsync();
+        _plugin.Lists = false;
         await _api.SetDefaultPreferencesAsync(SystemPreferences.Default with { Wanted = ["Europe", "USA"], Fallback = ["Japan"] });
         var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
 
@@ -524,6 +525,7 @@ public sealed class DownloadTests : IDisposable
         var korea = _dats.Dump(Handheld, "Tide Bell (Korea)", [".gb"], cloneOf: "Tide Bell (Europe)");
         _dats.WriteDats();
         await SetUpAsync();
+        _plugin.Lists = false;
         var system = Assert.Single(await _api.ListSystemsAsync());
         await _api.SetSystemPreferencesAsync(system.Id, SystemPreferences.Default with { Wanted = ["Japan"], Fallback = ["USA", "Europe"], Never = ["Korea"] });
         var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
@@ -557,6 +559,7 @@ public sealed class DownloadTests : IDisposable
         var korea = _dats.Dump(Handheld, "Tide Bell (Korea)", [".gb"], cloneOf: "Tide Bell (Europe)");
         _dats.WriteDats();
         await SetUpAsync();
+        _plugin.Lists = false;
         var system = Assert.Single(await _api.ListSystemsAsync());
         await _api.SetSystemPreferencesAsync(system.Id, SystemPreferences.Default with { Wanted = ["Europe"], Fallback = ["USA", "Japan"], Never = ["Korea"] });
         var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);

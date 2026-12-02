@@ -198,6 +198,12 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
 
     public IReadOnlyList<SearchRequest> Searches => _searches;
 
+    /// <summary>
+    /// Whether what's dropped is listed as arriving by itself, as an inbox's is; off, it's only found by searching, so a
+    /// request's fetch of it isn't raced by the check for arrivals.
+    /// </summary>
+    public bool Lists { get; set; } = true;
+
     /// <summary>Dropped items, by name, whose fetch keeps running until they're taken out of this.</summary>
     public HashSet<string> Held { get; } = [];
 
@@ -221,7 +227,7 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
                 Capabilities = [RetrievalCapabilities.Search, RetrievalCapabilities.List],
             }),
             "v1/health" => Json(HealthReport.Healthy()),
-            "v1/list" => Json(new ListResponse(_items.Values.Select(i => i.Candidate).ToList())),
+            "v1/list" => Json(new ListResponse(Lists ? _items.Values.Select(i => i.Candidate).ToList() : [])),
             "v1/search" => Search(await Read<SearchRequest>(request, ct)),
             "v1/fetch" => Fetch(await Read<FetchRequest>(request, ct)),
             _ when path.StartsWith("v1/fetch/") => Status(path["v1/fetch/".Length..].Split('/')[0]),
