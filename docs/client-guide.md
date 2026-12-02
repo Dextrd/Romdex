@@ -92,7 +92,7 @@ The catalogue has three levels:
 | `GET /systems` | Every system, with how many of its titles are owned, partial, bad and missing |
 | `GET /systems/{id}/titles` | A system's titles, with each one's `status` and the dump 1G1R prefers. Filter by `status` and `q`, page with `skip` and `take` |
 | `GET /titles` | Every system's titles together, filtered the same way |
-| `GET /titles/{id}` | A title with every dump of it, their files and hashes, and where the library has them |
+| `GET /titles/{id}` | A title with every dump of it, their files and hashes, and where the library has them: a place counted by someone's link rather than the DAT's hashes has the link's `linkId`, as `GET /review/links` lists it |
 | `GET /catalogue/search?q=...` | Every game the DATs list, in the library or not, once each with its title on every system it's on (`titles`), owned when any is. Words can come in any order; regions and versions count, so `kart japan` finds Japanese releases |
 | `GET /systems/{id}/bios` | A system's BIOS files, and which of them its browser emulator looks for |
 | `GET /titles/{id}/cover` | Its cover, from a metadata plugin such as Hasheous, whether the library has the game or not. Looked up the first time it's asked for: `503` with `Retry-After` until then, `404` when there's none. Given as `cover` on every title, and on downloads and requests for the game they hold or ask for |

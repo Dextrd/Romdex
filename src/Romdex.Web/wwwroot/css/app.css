@@ -1692,6 +1692,11 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .hashes dt { color: var(--muted); font-size: .78rem; }
 .hashes dd { margin: 0; }
 .hashes code { font-size: .78rem; overflow-wrap: anywhere; }
+/* What you've overridden of a dump, such as a file you linked as it, each with its unlink. */
+.dump-overrides { border-top: 1px dashed var(--border); margin-top: .75rem; padding-top: .5rem; }
+.dump-overrides .field-label { font-size: .85rem; margin: 0; }
+.dump-overrides .override { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.dump-overrides .override > div { min-width: 0; }
 @media (max-width: 640px) { .dump { flex-direction: column; gap: .4rem; } .dump-aside { padding-left: 1.1rem; } }
 .toolbar .search-box { flex: 1; min-width: 12rem; }
 

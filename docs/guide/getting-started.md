@@ -112,7 +112,9 @@ who made it, what reviewers gave it, its age rating, and links to it on IGDB and
 thumbnails plugin, its title screen and a screenshot. Whose age ratings it shows is yours to choose under
 **Settings → Appearance**. Below are the dumps you have and the
 others the DAT lists, such as other regions and revisions: each shows where it came out and in what languages, and
-opens to show its serial, files, checksums and where it is in your library. **Play** plays it in the browser, and
+opens to show its serial, files, checksums and where it is in your library. A dump you have only because you linked a
+file as it under [Review](review.md#matching) says **Linked** rather than **Verified**, and opens to its
+**Overrides**: what you linked, and **×** to unlink it. **Play** plays it in the browser, and
 **Open in RomM** opens it there: see [Playing, covers and apps](playing-and-apps.md).
 
 **Search** finds any game the DATs list, whether or not you have it. Words can come in any order, and regions and

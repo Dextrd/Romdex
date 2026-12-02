@@ -330,9 +330,9 @@ public static class CatalogueEndpoints
         var files = await db.DumpFiles.AsNoTracking().Where(f => ids.Contains(f.DumpId)).ToListAsync(ct);
         var fileIds = files.Select(f => f.Id).ToList();
         var places = (await db.LibraryMatches.AsNoTracking().Where(m => fileIds.Contains(m.DumpFileId))
-                .Select(m => new { m.DumpFileId, m.Content!.LibraryFileId, m.Content.File!.Path, m.Content.Entry })
+                .Select(m => new { m.DumpFileId, m.Content!.LibraryFileId, m.Content.File!.Path, m.Content.Entry, m.ManualMatchId })
                 .ToListAsync(ct))
-            .ToLookup(m => m.DumpFileId, m => new LibraryPlace(m.LibraryFileId, m.Path, m.Entry));
+            .ToLookup(m => m.DumpFileId, m => new LibraryPlace(m.LibraryFileId, m.Path, m.Entry, m.ManualMatchId));
         var serials = await db.Dumps.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Serial, ct);
         var byDump = files.ToLookup(f => f.DumpId);
         return list.Select(d => new DumpInfo(d.Id, d.Name, serials.GetValueOrDefault(d.Id), d.Regions, d.Languages, DumpKindNames.FromFlags(d.Kinds), d.Disc, d.Status,

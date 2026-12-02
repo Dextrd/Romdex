@@ -100,6 +100,7 @@ public sealed class ReviewApiTests : IDisposable
         // A matched file isn't Review's to set aside.
         var system = Assert.Single(await _api.ListSystemsAsync());
         var owned = (await _api.GetTitleAsync((await TitleAsync(system.Id, "Hopper Quest")).Id))!.Dumps[0].Files[0].Library[0];
+        Assert.Null(owned.LinkId);
         Assert.Contains("matches the catalogue", (await Assert.ThrowsAsync<RomdexApiException>(() => _api.HideFileAsync(owned.FileId))).Message);
 
         // Deferred, it's still matched: a DAT that lists it later finds it.
@@ -135,6 +136,9 @@ public sealed class ReviewApiTests : IDisposable
         Assert.Equal((ManualMatchReason.Approved, "Name Only (USA)"), (approved.Reason, approved.Dump!.Name));
         Assert.Equal(TitleStatus.Owned, (await TitleAsync(system.Id, "Name Only")).Status);
         Assert.Empty((await _api.ListBadDumpsAsync()).Items);
+        // Its game's page says which file the link counts, so the dump isn't shown as verified by the DATs.
+        var place = Assert.Single((await _api.GetTitleAsync((await TitleAsync(system.Id, "Name Only")).Id))!.Dumps[0].Files[0].Library);
+        Assert.Equal(("Handheld/Name Only (USA).gb", (Guid?)approved.Id), (place.Path, place.LinkId));
 
         // Kept as the dump it was before the DAT changed.
         var outdated = Assert.Single((await _api.ListOutdatedAsync()).Items);

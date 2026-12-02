@@ -331,7 +331,11 @@ public sealed record DumpInfo(
 public sealed record DumpFileInfo(string Name, long Size, string? Crc32, string? Md5, string? Sha1, IReadOnlyList<LibraryPlace> Library);
 
 /// <summary>Where in the library something is: a file, and the entry inside it for an archive or a CHD.</summary>
-public sealed record LibraryPlace(Guid FileId, string Path, string? Entry);
+/// <param name="LinkId">
+/// Where a game's dump file is: the link that counts it as that file, when no DAT does, as <c>GET /review/links</c>
+/// lists it; null where the DAT's hashes match it.
+/// </param>
+public sealed record LibraryPlace(Guid FileId, string Path, string? Entry, Guid? LinkId = null);
 
 /// <summary>A system's BIOS and firmware.</summary>
 /// <param name="Needed">What the system's emulator looks for, when it plays in the browser and uses a BIOS.</param>
