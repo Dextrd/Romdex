@@ -245,6 +245,12 @@ input[type=search], input[type=text], input[type=number], select, textarea {
 }
 textarea { resize: vertical; line-height: 1.45; }
 input[type=search] { width: 100%; max-width: 420px; }
+/* iOS zooms the page in on a field whose text is under 16px, and the page's own size is smaller. iPhone and iPad
+   only: every browser there is WebKit and nothing else matches this. */
+@supports (-webkit-touch-callout: none) {
+    input[type=search], input[type=text], input[type=number], input[type=password], input[type=time], select,
+    textarea { font-size: 16px; }
+}
 label { display: inline-flex; align-items: center; gap: .4rem; }
 
 .muted { color: var(--muted); }
@@ -451,6 +457,10 @@ h2.section { margin: 1.5rem 0 .5rem; }
 /* A long option, such as an edition's full description, mustn't push the page wider than the screen. */
 .toolbar label { max-width: 100%; min-width: 0; }
 .toolbar select { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+/* A list with its name: the label lays the two out in a row no wider than the line, and the list shrinks into what's
+   left, as Melodex's do. */
+.toolbar label:has(> select) { display: inline-flex; align-items: center; gap: .4rem; overflow-x: clip; padding-inline: 3px; margin-inline: -3px; }
+.toolbar label:has(> select) > select { flex: 0 1 auto; max-width: none; }
 
 /* Requests on their way: a badge in the accent colour, linking to the Activity page. */
 .badge.active { color: var(--accent); background: var(--bg); border: 1px solid var(--accent); }
@@ -1090,7 +1100,6 @@ svg.flip { transform: scaleY(-1); }
 .region-dot.best { width: .5rem; height: .5rem;
     background: radial-gradient(circle at 32% 30%, #fffbe0 0%, #f7d65a 30%, #c9961a 70%, #8a6408 100%);
     box-shadow: 0 0 0 .5px rgba(122, 82, 0, .6), 0 0 3px rgba(242, 201, 76, .7); }
-.toolbar select.fit-filter { width: auto; flex: none; max-width: 16rem; }
 .region-fit { display: inline-flex; align-items: center; gap: .1rem; color: var(--muted); cursor: help; }
 .region-fit .region-dot { margin: 0 .25rem 0 .25rem; }
 /* A dump's tier on a game's page: wanted plain, fallback muted, never struck through. */
@@ -1099,9 +1108,7 @@ svg.flip { transform: scaleY(-1); }
 .region-tier-tag.never { color: var(--missing); border-color: var(--missing); text-decoration: line-through; }
 
 /* Sorting: a button that opens the ways to sort, and one that reverses the order. */
-.sort-menu { position: relative; display: inline-flex; gap: .3rem; flex: none; }
-.sort-menu svg.flip { transform: scaleY(-1); }
-/* Sorting: a button that opens the ways to sort, and one that reverses the order. */
+/* Its two buttons as far apart as the toolbar's others. */
 .sort-menu { position: relative; display: inline-flex; gap: inherit; flex: none; }
 .sort-menu svg.flip { transform: scaleY(-1); }
 .menu-backdrop { position: fixed; inset: 0; z-index: 30; }
@@ -1112,6 +1119,13 @@ svg.flip { transform: scaleY(-1); }
 }
 .menu button { border: none; background: none; text-align: left; padding: .45rem .7rem; border-radius: 6px; white-space: nowrap; }
 .menu button:hover { background: var(--bg); }
+.menu button:has(> .glyph), .menu a:has(> .glyph), .menu button:has(> .region-dot) { display: flex; align-items: center; gap: .6rem; }
+.menu .glyph { width: 1rem; height: 1rem; flex: none; color: var(--muted); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.menu .glyph .fill { fill: currentColor; stroke: none; }
+/* A region dot before a choice, as a glyph is: as wide as one, so the words line up, the first choice's dot left out. */
+.menu .region-dot { margin: 0 .275rem; cursor: inherit; }
+.menu .region-dot.best { margin: 0 .25rem; }
+.menu .region-dot.any { visibility: hidden; }
 .menu button.selected { color: var(--accent); font-weight: 600; }
 .menu.right { left: auto; right: 0; }
 .menu hr { border: none; border-top: 1px solid var(--border); margin: .25rem 0; }

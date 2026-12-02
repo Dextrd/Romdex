@@ -29,13 +29,8 @@ else
 
     <div class="toolbar">
         <Segmented T="string" Value="_filter" Options="GameFilters.Options" OnChange="FilterAsync" Label="Show" />
-        <select class="fit-filter" aria-label="Regions" title="Only games whose region dot is this" @onchange="e => FitAsync((string)e.Value!)">
-            @foreach (var (value, label) in GameFilters.Fits)
-            {
-                <option value="@value" selected="@(value == (_fit?.ToString() ?? ""))">@label</option>
-            }
-        </select>
         <input type="search" placeholder="Search games" value="@_query" @oninput="SearchAsync" />
+        <RegionMenu Value="_fit" OnChange="FitAsync" />
         <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
         @* Romdex's own: every game the system is missing on your wishlist at once, to get them all now or on a schedule. *@
         <IconButton Icon="wish" Label="Wish for what's missing" Disabled="_wishing"
@@ -284,9 +279,9 @@ else
 
     private RegionFit? _fit;
 
-    private async Task FitAsync(string value)
+    private async Task FitAsync(RegionFit? fit)
     {
-        _fit = Enum.TryParse<RegionFit>(value, out var fit) ? fit : null;
+        _fit = fit;
         await LoadTitlesAsync(PageSize);
     }
 

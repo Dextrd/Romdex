@@ -1,0 +1,45 @@
+@*
+    Which region dots a list shows, as a small button that opens the choices, as Melodex's quality menu is; lit while it
+    leaves some out.
+*@
+<div class="sort-menu">
+    <button class="icon-button @(_open || Value is not null ? "on" : "")" type="button" disabled="@Disabled" title="Regions: @Current"
+            aria-label="Regions: @Current" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")" @onclick="() => _open = !_open">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.2 2.2 3.2 5 3.2 8s-1 5.8-3.2 8c-2.2-2.2-3.2-5-3.2-8s1-5.8 3.2-8z" /></svg>
+    </button>
+    @if (_open)
+    {
+        <div class="menu-backdrop" @onclick="() => _open = false"></div>
+        @* Opening leftwards: the button can be at the end of the bar. *@
+        <div class="menu right" role="menu">
+            @foreach (var (fit, label) in GameFilters.Fits)
+            {
+                <button type="button" role="menuitemradio" aria-checked="@(fit == Value ? "true" : "false")" class="@(fit == Value ? "selected" : "")"
+                        @onclick="() => ChooseAsync(fit)">
+                    <span class="region-dot @(fit is { } dot ? RegionDot.Class(dot) : "any")" aria-hidden="true"></span>
+                    @label
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>The dot shown; null for every game.</summary>
+    [Parameter] public RegionFit? Value { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+
+    [Parameter] public EventCallback<RegionFit?> OnChange { get; set; }
+
+    private bool _open;
+
+    private string Current => GameFilters.Fits.FirstOrDefault(o => o.Fit == Value).Label ?? "";
+
+    private async Task ChooseAsync(RegionFit? fit)
+    {
+        _open = false;
+        if (fit != Value)
+            await OnChange.InvokeAsync(fit);
+    }
+}

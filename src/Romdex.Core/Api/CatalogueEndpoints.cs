@@ -99,19 +99,20 @@ public static class CatalogueEndpoints
         var titles = api.MapGroup("/titles").WithTags("Catalogue");
 
         titles.MapGet("", async (LibraryViewBuilder views, HttpContext http, Marks.MarkService marks, TitleStatus? status, string? q, bool? ignored,
-                bool? hidden, bool? have, RegionFit? fit, bool? starred, int? skip, int? take, CancellationToken ct) =>
+                bool? hidden, bool? have, RegionFit? fit, bool? starred, string? sort, bool? descending, int? skip, int? take, CancellationToken ct) =>
             {
                 // Only what you've starred, as Melodex's Library star shows.
                 var stars = starred == true && Access.Caller.Of(http).UserId is { } user ? await marks.StarredAsync(user, ct) : null;
-                var found = new List<TitleSummary>();
+                var found = new List<(TitleSummary Title, string System)>();
                 foreach (var view in await views.GetAllAsync(ct))
                     found.AddRange(Filter(view.Titles, status, q, have == true ? null : ignored ?? false, hidden ?? false, have ?? false, fit)
                         .Where(t => starred != true || stars?.Contains(t.Id) == true)
-                        .Select(t => Summary(view.Summary.Id, t)));
-                return Page(found.OrderBy(t => DumpNames.SortKey(t.Name), StringComparer.OrdinalIgnoreCase), skip, take);
+                        .Select(t => (Summary(view.Summary.Id, t), view.Summary.Name)));
+                return Page(SortTitles(found, sort, descending ?? false), skip, take);
             })
             .WithName("ListAllTitles")
-            .WithSummary("Every system's titles together, by name, filtered as a system's are; with starred, only those you've starred.");
+            .WithSummary("Every system's titles together, filtered as a system's are; with starred, only those you've starred. Sorted by name, or by sort: "
+                         + "system, regions (by region dot, the best first when descending) or status (verified first when descending).");
 
         titles.MapGet("/{id:guid}", async (Guid id, RomdexDbContext db, LibraryViewBuilder views, Games games, CancellationToken ct) =>
                 await DetailAsync(id, db, views, ct, games) is { } detail ? Results.Ok(detail) : Results.NotFound())
@@ -276,6 +277,25 @@ public static class CatalogueEndpoints
             return 1;
         return title.Dumps.Any(d => Has(d.Name)) ? 2 : null;
     }
+
+    // Every system's titles in the order asked for, as Melodex's Library sorts: the name settles ties, always A to Z.
+    private static IEnumerable<TitleSummary> SortTitles(List<(TitleSummary Title, string System)> titles, string? sort, bool descending)
+    {
+        static string Name((TitleSummary Title, string System) t) => DumpNames.SortKey(t.Title.Name);
+        var text = StringComparer.OrdinalIgnoreCase;
+        IOrderedEnumerable<(TitleSummary Title, string System)> ordered = sort switch
+        {
+            "system" => descending ? titles.OrderByDescending(t => t.System, text) : titles.OrderBy(t => t.System, text),
+            // Gold first when descending, and a game with no whole release last.
+            "regions" => descending ? titles.OrderByDescending(t => FitRank(t.Title.Fit)) : titles.OrderBy(t => FitRank(t.Title.Fit)),
+            // Verified first when descending, then partial, then bad.
+            "status" => descending ? titles.OrderBy(t => t.Title.Status) : titles.OrderByDescending(t => t.Title.Status),
+            _ => descending ? titles.OrderByDescending(Name, text) : titles.OrderBy(Name, text),
+        };
+        return ordered.ThenBy(Name, text).Select(t => t.Title);
+    }
+
+    private static int FitRank(RegionFit? fit) => fit is { } f ? RegionFit.Never - f + 1 : 0;
 
     public static TitleSummary Summary(Guid systemId, TitleView t) =>
         new(t.Id, systemId, t.Name, t.Status, t.Preferred.Ref, t.Have?.Ref, t.Ignored, t.Dumps.Count, CoverPath(t.Id), t.Fit, t.WantedMissing);
