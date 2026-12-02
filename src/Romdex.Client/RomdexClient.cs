@@ -115,9 +115,10 @@ public sealed class RomdexClient(HttpClient http)
     }
 
     /// <summary>Titles by name; with <c>have</c>, only those the library has some of: owned, partial or bad, ignored or not.</summary>
+    /// <param name="sort"><c>name</c>, <c>system</c>, <c>regions</c> or <c>status</c>; by name when null.</param>
     public async Task<TitlePage> ListAllTitlesAsync(TitleStatus? status = null, string? q = null, bool ignored = false, int skip = 0, int take = 100,
-        bool have = false, RegionFit? fit = null, bool starred = false, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<TitlePage>($"{Api}/titles?{TitleQuery(status, q, ignored, false, have, skip, take, fit)}{(starred ? "&starred=true" : "")}",
+        bool have = false, RegionFit? fit = null, bool starred = false, string? sort = null, bool descending = false, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<TitlePage>($"{Api}/titles?{TitleQuery(status, q, ignored, false, have, skip, take, fit)}{(starred ? "&starred=true" : "")}{Sorted(sort, descending)}",
             RomdexJson.Options, ct))!;
 
     public async Task<IReadOnlyList<ItemMark>> ListMarksAsync(CancellationToken ct = default) =>

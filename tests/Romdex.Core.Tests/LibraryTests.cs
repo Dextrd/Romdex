@@ -118,6 +118,10 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(["Header Hero", "Zip Racer"], games.Items.Select(t => t.Name));
         Assert.Equal(2, games.Items.Select(t => t.SystemId).Distinct().Count());
         Assert.Single((await _api.ListAllTitlesAsync(q: "zip")).Items);
+        // Sorted as the Library's sort menu asks: by system, or by name the other way.
+        Assert.Equal(["Header Hero", "Zip Racer"], (await _api.ListAllTitlesAsync(have: true, sort: "system")).Items.Select(t => t.Name));
+        Assert.Equal(["Zip Racer", "Header Hero"], (await _api.ListAllTitlesAsync(have: true, sort: "system", descending: true)).Items.Select(t => t.Name));
+        Assert.Equal(["Zip Racer", "Header Hero"], (await _api.ListAllTitlesAsync(have: true, descending: true)).Items.Select(t => t.Name));
 
         // Search finds any game the DATs list, words in any order, the library's or not.
         _dats.Dump(Console, "Racer Zip Deluxe (Japan)", [".nes"]);
@@ -204,6 +208,9 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(TitleStatus.Bad, titles["Half Track"]);
         Assert.Equal(TitleStatus.Partial, titles["Two Discs"]);
         Assert.Equal((1, 1, 1), (system.Owned, system.Bad, system.Partial));
+        // By status, verified first when descending, bad first otherwise.
+        Assert.Equal(["Track Star", "Two Discs", "Half Track"], (await _api.ListAllTitlesAsync(have: true, sort: "status", descending: true)).Items.Select(t => t.Name));
+        Assert.Equal(["Half Track", "Two Discs", "Track Star"], (await _api.ListAllTitlesAsync(have: true, sort: "status")).Items.Select(t => t.Name));
 
         // The report has the shape of igir's, one row a dump.
         var report = (await _api.GetSystemReportAsync(system.Id)).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r')).ToList();
