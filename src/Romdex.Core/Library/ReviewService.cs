@@ -18,7 +18,7 @@ public sealed class ReviewException(string message, bool notFound = false) : Exc
 /// a dump file has its name, and otherwise waits under Matching. Files someone hid or deferred are under none of them.
 /// </summary>
 public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, LibraryViews cache, LibraryViewBuilder views, DownloadService downloads,
-    RequestService requests)
+    RequestService requests, NameSuggestions suggestions)
 {
     private sealed record Content(Guid Id, Guid FileId, string Path, string? Entry, long Size, string Crc32, string Sha1, string? HeaderlessSha1, DateTime ModifiedAt)
     {
@@ -60,8 +60,17 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     public async Task<ReviewFilePage> OutdatedAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
         Page(Sort((await SortAsync(ct)).Outdated, sort, descending), skip, take, []);
 
-    public async Task<ReviewFilePage> MatchingAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
-        Page(Sort((await SortAsync(ct)).Matching, sort, descending), skip, take, await HeldAsync(d => d.HeldFor == HoldReason.Unmatched, ct));
+    // Each with the dump its name most likely is, as Melodex suggests a song for a file it can't match.
+    public async Task<ReviewFilePage> MatchingAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false)
+    {
+        var page = Page(Sort((await SortAsync(ct)).Matching, sort, descending), skip, take, await HeldAsync(d => d.HeldFor == HoldReason.Unmatched, ct));
+        static string Name(ReviewFile f) => System.IO.Path.GetFileName(f.Entry ?? f.Path);
+        var suggested = await suggestions.SuggestAsync(db, page.Items.Select(Name), ct);
+        return page with
+        {
+            Items = page.Items.Select(f => suggested.TryGetValue(Name(f), out var s) ? f with { Suggestion = s.Dump, Confidence = s.Score } : f).ToList(),
+        };
+    }
 
     public async Task<ReviewFilePage> CorruptedAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
         Page(Sort((await UnreadableAsync(ct)).Corrupted, sort, descending), skip, take, await HeldAsync(d => d.HeldFor == HoldReason.Unreadable, ct));

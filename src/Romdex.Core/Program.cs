@@ -73,6 +73,7 @@ builder.Services.AddScoped<LibraryViewBuilder>();
 builder.Services.AddScoped<Games>();
 builder.Services.AddScoped<LibraryMatcher>();
 builder.Services.AddScoped<ReviewService>();
+builder.Services.AddSingleton<NameSuggestions>();
 builder.Services.AddScoped<LibraryScanner>();
 builder.Services.AddSingleton<ContainerReader>();
 builder.Services.AddScoped<ITaskHandler, CatalogueRefreshTask>();

@@ -12,13 +12,23 @@ throws its files away; **Details** opens it under Activity → Fetches, with its
 
 Each tab has a filter, and buttons for everything it shows, such as **Defer all**, or **Defer these** once you've
 filtered. Deleting a file takes it out of the library through the igir worker and throws it away; Activity → Fetches keeps a
-note of it. **Send to Downloads** takes a file out of the library to be identified again, such as after you add a DAT.
+note of it. **Send to Downloads** takes a file out of the library and puts it through Downloads from the start, as if
+it had just arrived: it's hashed and matched again, and filed by your filing settings if it matches, or waits under
+Review if it doesn't. Use it after adding a DAT or a catalogue that may know a file, or to have a misfiled file filed
+again; a rescan alone matches a file in place, but doesn't move or rename it.
+
+What came of each thing you do here shows in a notification in the corner.
 
 ## Matching
 
 Files that match nothing in the catalogue, and aren't named as anything in it is: homebrew, hacks, translations, or
 dumps from a system you have no DAT for.
 
+- **Accept** the suggestion, where there is one: the dump named most like the file, as Melodex suggests a song for a
+  file it can't match. Names are compared word by word, so punctuation, the order of tags and a revision's letter for
+  its number (*Rev-A* for *Rev 1*) don't count against it, and a dump of the file's own kind, such as `.nes`, comes
+  first. How alike they are shows beside it; **Accept all** accepts every suggestion, and says how many are less than
+  65% alike first. An accepted file counts as that dump while no DAT matches it, as one picked by **Search** does.
 - **Search** for what it is. Pick the dump it is, and it counts as that dump while no DAT matches it; its game's page
   says it was linked by you. Or keep it as **a version no DAT lists**, such as a translation, with a name you give it:
   it shows on its game's page, but never makes the game owned.

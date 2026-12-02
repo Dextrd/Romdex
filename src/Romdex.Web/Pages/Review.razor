@@ -9,6 +9,7 @@
 @inject AuthState Auth
 @inject NavigationManager Nav
 @inject RequestTracker Tracker
+@inject Notices Notices
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 
@@ -80,10 +81,6 @@
         @Format.Count(noTool.Files, "file waits", "files wait") for a tool to read it, so @(noTool.Files == 1 ? "it isn't" : "they aren't") listed here: @noTool.Message
     </div>
 }
-@if (_notice is not null)
-{
-    <div class="notice @(_noticeIsError ? "error" : null)" role="status">@_notice</div>
-}
 
 @if (!Loaded)
 {
@@ -119,6 +116,11 @@ else
             @switch (Tab)
             {
                 case Matching when MayReview && VisibleFiles.Any():
+                    @if (VisibleFiles.Any(f => f.Suggestion is not null))
+                    {
+                        <IconButton Icon="approve" Primary="true" Label="@($"Accept {these}")" Disabled="_busy"
+                                    Title="@($"Count every file {(some ? "the filter shows" : "here")} that has a suggestion as the dump suggested")" OnClick="@(() => _confirm = "accept")" />
+                    }
                     <IconButton Icon="defer" Label="@($"Defer {these}")" Disabled="_busy" Title="@($"Defer every file {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = "defer")" />
                     <IconButton Icon="hide" Label="@($"Hide {these}")" Disabled="_busy" Title="@($"Hide every file {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = "hide")" />
                     break;
@@ -313,8 +315,23 @@ else
                                 @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was <a href="titles/@looks.TitleId">@looks.Name</a>.</div> }
                                 break;
                             default:
-                                <div class="label">Matches</div>
-                                <div class="muted">Nothing in the catalogue</div>
+                                @if (file.Suggestion is { } suggested)
+                                {
+                                    <div class="label">Looks like</div>
+                                    <div class="suggestion">
+                                        <a class="dump-name" href="titles/@suggested.TitleId">@suggested.Name</a>
+                                        @if (file.Confidence is { } confidence)
+                                        {
+                                            <span class="confidence @ConfidenceClass(confidence)" title="How alike its name is">@confidence.ToString("P0")</span>
+                                        }
+                                    </div>
+                                    <div class="muted small">By its name: nothing in the catalogue has its bytes.</div>
+                                }
+                                else
+                                {
+                                    <div class="label">Matches</div>
+                                    <div class="muted">Nothing in the catalogue</div>
+                                }
                                 break;
                         }
                     </div>
@@ -341,7 +358,13 @@ else
                                             OnClick="() => FetchAsync(looks.Id, looks.TitleId!.Value, looks.Id, [file.FileId], looks.Name, System.IO.Path.GetFileName(file.Path))" />
                                 break;
                             case Matching:
-                                <IconButton Icon="search" Primary="true" Requires="@UserPermissions.Review" Title="Search for what it is" OnClick="() => _linking = file" />
+                                @if (file.Suggestion is { } accept)
+                                {
+                                    <IconButton Icon="approve" Primary="true" Requires="@UserPermissions.Review" Title="@($"Accept: count it as {accept.Name}")" Disabled="_busy"
+                                                OnClick="() => LinkAsync(new LinkFile(file.FileId, file.Entry, DumpId: accept.Id))" />
+                                }
+                                <IconButton Icon="search" Primary="@(file.Suggestion is null)" Requires="@UserPermissions.Review"
+                                            Title="@(file.Suggestion is null ? "Search for what it is" : "Search for something else it is")" OnClick="() => _linking = file" />
                                 <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => SetAsideAsync(file, hide: false)" />
                                 <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Hide: Romdex never matches or lists it again, until you put it back" Disabled="_busy" OnClick="() => SetAsideAsync(file, hide: true)" />
                                 break;
@@ -436,8 +459,6 @@ else
     private ReviewFile? _linking;
     private ReviewFile? _deleting;
     private bool _busy;
-    private string? _notice;
-    private bool _noticeIsError;
     private readonly HashSet<Guid> _fetching = [];
     private IReadOnlyDictionary<Guid, string> _systems = new Dictionary<Guid, string>();
 
@@ -540,7 +561,6 @@ else
             return;
         _filter = "";
         _confirm = null;
-        _notice = null;
         await LoadAsync();
         StateHasChanged();
     }
@@ -676,7 +696,6 @@ else
     private async Task DoAsync(Func<Task> action, string? done = null)
     {
         _busy = true;
-        _notice = null;
         try
         {
             await action();
@@ -694,11 +713,9 @@ else
         await LoadAsync();
     }
 
-    private void Say(string message, bool error = false)
-    {
-        _notice = message;
-        _noticeIsError = error;
-    }
+    // What came of something done here, as a notification in the corner, as everything else says what it did.
+    private void Say(string message, bool error = false) =>
+        Notices.Show(new Notice($"review:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
 
     private Task SetAsideAsync(ReviewFile file, bool hide) =>
         DoAsync(() => hide ? Api.HideFileAsync(file.FileId) : Api.DeferFileAsync(file.FileId));
@@ -732,7 +749,6 @@ else
     private async Task FetchAsync(Guid key, Guid titleId, Guid dumpId, IReadOnlyList<Guid> replaces, string name, string replaced)
     {
         _fetching.Add(key);
-        _notice = null;
         try
         {
             var fetch = await Api.FetchTitleAsync(titleId, dumpId, replaces);
@@ -780,6 +796,11 @@ else
         Say(again.Active ? $"{again.Message}." : $"Nothing else to fetch: {again.Message}", error: !again.Active);
     });
 
+    // Below this, a suggestion is worth a look before it's accepted.
+    private const double Unsure = 0.65;
+
+    private static string ConfidenceClass(double confidence) => confidence >= 0.85 ? "high" : confidence >= Unsure ? "medium" : "low";
+
     private Task DismissAsync(RequestInfo request) => DoAsync(() => Api.DismissRequestAsync(request.Id));
 
     private (string Title, string Text, string Button, bool Danger) Confirmation(string confirm)
@@ -790,6 +811,10 @@ else
             "defer" => ($"Defer {files}?", "Each leaves this list. Each scan still matches it, so a DAT that adds it later finds it. You can put any back from the list below.", "Defer", false),
             "hide" => ($"Hide {files}?", "Romdex never matches or lists them again, though they stay in your library folder. You can put any back from the list below.", "Hide", true),
             "approve" => ($"Approve {files}?", "Each counts as the dump it's named as, while no DAT matches it.", "Approve", false),
+            "accept" => ($"Accept {Format.Count(VisibleFiles.Count(f => f.Suggestion is not null), "suggestion", "suggestions")}?",
+                "Each file counts as the dump suggested for it by its name, while no DAT matches it."
+                + (VisibleFiles.Count(f => f.Suggestion is not null && f.Confidence < Unsure) is var unsure and > 0
+                    ? $" {Format.Count(unsure, "is", "are")} less than {Unsure:P0} alike: check {(unsure == 1 ? "it" : "them")} first." : ""), "Accept", false),
             "keep-outdated" => ($"Keep {Format.Count(VisibleFiles.Count(f => f.Was?.Now is not null), "file", "files")}?", "Each counts as the dump it was, while no DAT matches it.", "Keep", false),
             "keep-incomplete" => ($"Keep {Format.Count(VisibleDumps.Count(), "dump", "dumps")} as they are?", "Each counts as whole while only the files it's missing now are.", "Keep", false),
             _ => ($"Dismiss {Format.Count(VisibleRequests.Count() + VisibleArrivals.Count(), "fetch", "fetches")}?", "Each leaves this list, and what it fetched is thrown away.", "Dismiss", true),
@@ -807,6 +832,10 @@ else
             case "approve":
                 foreach (var file in VisibleFiles.ToList())
                     await Api.LinkFileAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.LooksLike!.Id));
+                break;
+            case "accept":
+                foreach (var file in VisibleFiles.Where(f => f.Suggestion is not null).ToList())
+                    await Api.LinkFileAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.Suggestion!.Id));
                 break;
             case "keep-outdated":
                 foreach (var file in VisibleFiles.Where(f => f.Was?.Now is not null).ToList())

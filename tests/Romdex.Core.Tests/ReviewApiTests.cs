@@ -160,6 +160,34 @@ public sealed class ReviewApiTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_that_matches_nothing_is_suggested_the_dump_named_most_like_it_to_accept()
+    {
+        _dats.Dump(Handheld, "Legend of Zelda, The (USA) (Rev 1)", [".gb"]);
+        _dats.Dump(Handheld, "Legend of Zelda, The (USA)", [".gb"]);
+        _dats.Dump(Handheld, "Zelda II - The Adventure of Link (USA)", [".gb"]);
+        _dats.Dump(Disc, "Legend of Zelda, The (USA) (Rev 1)", [".cue", ".bin"]);
+        _dats.WriteDats();
+        // Named as an older set names it: Rev-A for Rev 1, with other bytes than the DAT's.
+        _dats.Put("Handheld/Legend of Zelda, The (USA) (Rev-A).gb", [1, 2, 3]);
+        _dats.Put("Handheld/homebrew.gb", [4, 5, 6]);
+        await RefreshAndScanAsync();
+
+        var files = (await _api.ListUnmatchedAsync()).Items;
+        Assert.Null(files.Single(f => f.Path.EndsWith("homebrew.gb")).Suggestion);
+        var zelda = files.Single(f => f.Path.Contains("Zelda"));
+        // The handheld's, as its files are .gb as this one is; and the revision as numbered.
+        Assert.Equal("Legend of Zelda, The (USA) (Rev 1)", zelda.Suggestion!.Name);
+        Assert.Equal(1.0, zelda.Confidence);
+        var system = (await _api.ListSystemsAsync()).Single(s => s.Name == Handheld);
+        Assert.Equal(zelda.Suggestion.TitleId, (await TitleAsync(system.Id, "The Legend of Zelda")).Id);
+
+        // Accepted, it counts as that dump.
+        var accepted = await _api.LinkFileAsync(new LinkFile(zelda.FileId, DumpId: zelda.Suggestion.Id));
+        Assert.Equal("Legend of Zelda, The (USA) (Rev 1)", accepted.Dump!.Name);
+        Assert.Equal("Handheld/homebrew.gb", Assert.Single((await _api.ListUnmatchedAsync()).Items).Path);
+    }
+
+    [Fact]
     public async Task Each_tab_sorts_as_asked()
     {
         _dats.Dump(Handheld, "Anything (USA)", [".gb"]);

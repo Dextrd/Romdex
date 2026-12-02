@@ -84,6 +84,8 @@ public sealed record ToolNotice(int Files, string Message);
 /// </param>
 /// <param name="Was">For an outdated file, the DAT match it had.</param>
 /// <param name="Error">Why it couldn't be read, when it couldn't.</param>
+/// <param name="Suggestion">For one under Matching, the dump it's most likely by its name, to accept as what it is.</param>
+/// <param name="Confidence">How alike its name and the suggestion's are, from 0 to 1.</param>
 public sealed record ReviewFile(
     Guid FileId,
     string Path,
@@ -97,7 +99,9 @@ public sealed record ReviewFile(
     string? Error,
     ReadFailure? Failure,
     DateTime? DeferredAt,
-    DateTime? HiddenAt);
+    DateTime? HiddenAt,
+    DumpRef? Suggestion = null,
+    double? Confidence = null);
 
 /// <summary>A DAT match a file had before a new DAT changed it.</summary>
 /// <param name="DatVersion">The version of the DAT it last matched in.</param>
