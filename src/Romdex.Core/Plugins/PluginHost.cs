@@ -115,7 +115,7 @@ public sealed class IndexPlugins(RomdexDbContext db, PluginHost host)
     }
 }
 
-/// <summary>The sources of titles and covers that are on, in the user's order: the first that knows a dump wins.</summary>
+/// <summary>The metadata plugins that are on, in the user's order: the first that knows a dump wins.</summary>
 public sealed class MetadataPlugins(RomdexDbContext db, PluginHost host)
 {
     public async Task<IReadOnlyList<(PluginInstance Instance, IMetadataPlugin Plugin)>> GetAllAsync(CancellationToken cancellationToken)

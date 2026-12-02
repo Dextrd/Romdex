@@ -8,7 +8,7 @@ There are five kinds, and each does one job:
 | Kind | Its job | Without one |
 | --- | --- | --- |
 | [Catalogue](#catalogue) | Says what exists: every verified dump of each system, from DATs | Romdex can't tell what your files are |
-| [Titles and covers](#titles-and-covers) | Names, covers and what each game is: when it came out, who made it, its reviews | Games show by their DAT names, without covers or details |
+| [Metadata](#metadata) | Names, covers, screenshots and what each game is: when it came out, who made it, its reviews | Games show by their DAT names, without covers or details |
 | [Retrievers](#retrievers) | Bring new dumps in | Nothing new comes in through Romdex |
 | [Connected apps](#connected-apps) | Tell another app, such as RomM, when the library changes | Nothing else is told |
 | [Players](#players) | Play the games you have, in the browser | Games don't play in the browser |
@@ -50,7 +50,7 @@ Redump's DATs don't say which of their entries are one game under other names, s
 Japanese release, *Crash Bandicoot 5*. Retool's clone lists do, and Romdex makes each such game one title. The DAT
 folder reads them too: put a list, such as `Sony - PlayStation 2 (Redump).json`, beside its DAT.
 
-## Titles and covers
+## Metadata
 
 Metadata plugins look up games by their checksums, for the names people know them by, their covers and where else
 they're known, such as IGDB and Wikipedia. Then, by those, what each game is, for its page. They're asked about

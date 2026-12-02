@@ -35,8 +35,8 @@ PlayStation emulator plays with its own stand-in, which runs most games.
 
 ## Covers
 
-Covers come from a plugin for titles and covers. The **Hasheous** one (built in, off until you add it, under
-**Settings → Plugins → Titles and covers**) looks up games by their checksums at [hasheous.org](https://hasheous.org),
+Covers come from a metadata plugin. The **Hasheous** one (built in, off until you add it, under
+**Settings → Plugins → Metadata**) looks up games by their checksums at [hasheous.org](https://hasheous.org),
 for a cover and the name people know the game by. It needs no account, and only sends checksums, one a second.
 
 The games you have are looked up as soon as it's added, and as they arrive. Any other game, such as one in Search,

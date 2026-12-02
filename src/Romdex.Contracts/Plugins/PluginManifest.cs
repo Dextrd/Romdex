@@ -14,7 +14,7 @@ public enum PluginType
     Index,
 
     /// <summary>
-    /// Titles and covers for dumps the catalogue already has, looked up by their hashes. They never add to or change
+    /// Metadata for dumps the catalogue already has, looked up by their hashes: titles, covers, details and screenshots. They never add to or change
     /// what exists: only how a game is named and shown.
     /// </summary>
     Metadata,

@@ -479,7 +479,10 @@ public sealed class DownloadTests : IDisposable
         var fetch = await _api.FetchTitleAsync(title.Id);
         Assert.Equal([["Europe"], ["USA"]], fetch.Requests!.Select(r => r.Regions));
         foreach (var request in fetch.Requests!)
-            Assert.Equal(RequestState.Done, (await SettleAsync(request.Id)).State);
+        {
+            var settled = await SettleAsync(request.Id);
+            Assert.True(settled.State == RequestState.Done, $"{string.Join(",", settled.Regions)}: {settled.State}: {settled.Message}");
+        }
         var got = (await _api.GetTitleAsync(title.Id))!;
         Assert.Equal(RegionFit.Best, got.Fit);
         Assert.Equal(DumpStatus.Good, got.Dumps.Single(d => d.Name == "Tide Bell (Europe)").Status);
