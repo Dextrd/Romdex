@@ -33,8 +33,8 @@ Not goals: changing how files are hashed, filed or played; changing metadata plu
 | --- | --- |
 | Keep a permanent "DATs only, no online catalogue" mode? | **No.** The DAT-derived catalogue stays only through migration; afterwards a catalogue plugin is required. DAT entries no catalogue has still show (see [Local games](#local-games)). |
 | Default for dumps no DAT lists ("identified")? | **Accept by default.** A verified dump is always preferred when one is offered; each platform can be set to verified only. |
-| Catalogue source | **Open**, to discuss separately. |
-| Twitch developer account (for IGDB) | The owner can get one. |
+| Catalogue source | **IGDB**, through two plugins: one that uses the user's own Twitch credentials, and one, the default, that goes through a proxy the owner hosts, so nobody has to sign in. See [Catalogue sources](#catalogue-sources). |
+| Proxy: live or snapshots? | **Live**: the proxy answers each request as it comes, through a Cloudflare Tunnel, with caching to keep IGDB's load down. |
 
 ## Layers
 
@@ -253,7 +253,7 @@ Filing and Play learn these formats in stage 5, not before.
 
 ## Settings
 
-- **Plugins → Catalogue**: the source, its credentials, which platforms to sync (default: those with a DAT or with games
+- **Plugins → Catalogue**: IGDB (proxy) by default, needing nothing; or IGDB with your own Twitch credentials. Which platforms to sync (default: those with a DAT or with games
   in the library), and how often to refresh (default weekly).
 - **Platform preferences**: today's region tiers and languages, plus **Verified dumps only** (default off, per the
   decision above).
@@ -294,8 +294,13 @@ API: endpoints keyed by title ID keep answering for a release, mapping old IDs t
 Each ends with the app working and its tests passing.
 
 1. **This design**, agreed.
-2. **Catalogue contract and a first plugin**, syncing into the new tables beside the DAT catalogue. No UI beyond the
-   plugin's setup and a sync count. Done when a sync of the owner's platforms is complete and refreshes incrementally.
+2. **Catalogue contract and the IGDB plugins**, syncing into the new tables beside the DAT catalogue. No UI beyond the
+   plugins' setup and a sync count.
+   - 2a. The IGDB plugin, with the owner's own Twitch credentials. Done when a sync of the owner's platforms is
+     complete and refreshes incrementally.
+   - 2b. The proxy service and the proxy plugin, run on the owner's server behind a Cloudflare Tunnel. Done when an
+     install with no credentials syncs the same catalogue as 2a, and a second sync of the same platform reaches IGDB
+     only for what changed.
 3. **Linking**, with Review → Links. Done when most clone groups link automatically on a real library (target: 90%
    of verified, non-prototype dumps) and the rest show as suggestions or local games.
 4. **Views move to the catalogue**: platform pages list editions, game pages list releases and copies, 1G1R and region
@@ -305,9 +310,69 @@ Each ends with the app working and its tests passing.
    copies from retrievers, hash lookup and Review. Filing and Play handle the new formats.
 6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints.
 
-## Choosing a source
+## Catalogue sources
 
-Left open for a separate discussion. What each needs to give for this design:
+IGDB is the source, through two plugins that speak the same catalogue contract, so the core can't tell them apart:
+
+| Plugin | Needs | Default | Talks to |
+| --- | --- | --- | --- |
+| **IGDB (proxy)** | nothing | yes | the owner's proxy, over HTTPS |
+| **IGDB** | the user's own Twitch client ID and secret (any Twitch account with 2FA on) | no | IGDB directly |
+
+This keeps Romdex, like Melodex, usable with no sign-in, while anyone who'd rather not depend on the owner's server
+can use their own credentials. The proxy is also open source, in this repo, so anyone can host their own and point the
+proxy plugin at it.
+
+### Why not ship a shared key
+
+A Twitch client secret has to stay secret: Twitch's docs say never to expose it to users "even in an obscured form",
+and its developer agreement forbids transferring or sublicensing keys. Anything in an open-source repo or Docker
+image can be pulled out, and one person abusing it would get it revoked for every install at once. So the secret lives
+only on the owner's server, and installs talk to the proxy instead.
+
+### The proxy
+
+A small ASP.NET service, `Romdex.CatalogueProxy`, that loads the real IGDB plugin with the owner's credentials and
+answers the catalogue contract over HTTP. It's a middleman and nothing more: it has no route that passes arbitrary
+IGDB queries through, so the credentials can't be used through it for anything else.
+
+```
+GET /v1/platforms                                     → CataloguePlatform[]
+GET /v1/platforms/{id}/games?since=&cursor=           → { games: CatalogueGame[], next: cursor? }
+GET /v1/games/{id}                                    → CatalogueGame, or 404
+GET /v1/search?q=&platform=&limit=                    → CatalogueGame[]
+GET /v1/health                                        → HealthReport
+```
+
+All `GET`, so they can be cached. Live, but kept cheap:
+
+- **Its own cache.** Each answer the proxy gets from IGDB is kept (SQLite), for a day for platform pages and games
+  and an hour for searches. A thousand installs syncing PS2 the same week cost IGDB one sync, not a thousand.
+- **One request at a time for the same thing.** Identical requests in flight wait for the first, rather than each
+  going to IGDB.
+- **Cloudflare in front.** Served through a Cloudflare Tunnel, so the home server's IP and ports stay hidden.
+  Responses carry `Cache-Control` headers (a day for platform pages and games), so Cloudflare answers repeats without
+  reaching the home server at all.
+- **IGDB's limit kept.** One queue to IGDB at its limit of about 4 requests a second. When the queue is too long, or
+  IGDB is down, the proxy answers `503` with `Retry-After`, which the proxy plugin turns into
+  `CatalogueUnavailableException`. The core then backs off and keeps the catalogue it has, so an outage only delays
+  updates.
+- **Fair use.** A rate limit per IP, generous enough for a first sync of every platform.
+
+Its own domain (a cheap one on Cloudflare) rather than the owner's personal one, so it can move or change hands
+without breaking anyone's settings: the proxy plugin's only setting is its URL, defaulting to that domain.
+
+### Before launch
+
+- **Ask IGDB.** Serving IGDB data from one account to other people's installs is redistribution, which the
+  per-user plugin isn't. It's non-commercial and credits IGDB, but the owner should describe this setup to IGDB and
+  get their agreement before the proxy plugin is the default. If they say no, the per-user plugin still works, and
+  the proxy could be rebuilt on another source without changes in Romdex.
+- **Attribution.** IGDB credited wherever catalogue data shows, as its terms ask.
+
+### What a source needs to give
+
+For reference, and for any later catalogue plugin:
 
 | Need | Why |
 | --- | --- |
@@ -319,13 +384,10 @@ Left open for a separate discussion. What each needs to give for this design:
 | IDs others use (IGDB especially) | Hasheous's hash → IGDB lookup, the crosswalk |
 | Terms that allow storing it locally in a self-hosted app | the whole design keeps a local copy |
 
-What's known so far, to be checked properly before choosing:
+Others considered:
 
-- **IGDB** fits every row on paper. Free for non-commercial use under Twitch's developer agreement, with attribution;
-  commercial use needs a partnership. Each user would need their own Twitch credentials (with a phone number for 2FA),
-  and the API is limited to about 4 requests a second. Whether its terms allow keeping a local copy needs reading.
-- **Hasheous** proxies IGDB without keys for its users and already gives IGDB IDs by hash, but it's a third party
-  whose limits aren't documented, and it may not offer listing a whole platform.
+- **Hasheous** proxies IGDB with an app key meant to be shipped, and already gives IGDB IDs by hash, but its IGDB proxy
+  only gets games by ID and searches; it can't list a platform's games, so it can't make the catalogue exhaustive.
 - **LaunchBox Games DB** is a free downloadable XML dump that works offline; its licence is unclear and its regional
   data thinner.
 - **Wikidata** is openly licensed, but patchy on regional releases.
@@ -333,7 +395,7 @@ What's known so far, to be checked properly before choosing:
 
 ## Open questions
 
-1. **Source**: to discuss separately (above).
+1. **IGDB's agreement** to the proxy (see [Before launch](#before-launch)).
 2. **Word for "game on a platform"**: edition, or something else?
 3. **Accepting identified copies by default**: the checks in [File states](#file-states) are the guard. Is a
    retriever's word plus those checks enough, or should identified fetches wait in Review the first time a retriever
