@@ -96,7 +96,7 @@ The catalogue has three levels:
 | `GET /catalogue/search?q=...` | Every game the DATs list, in the library or not, once each with its title on every system it's on (`titles`), owned when any is. Words can come in any order; regions and versions count, so `kart japan` finds Japanese releases |
 | `GET /systems/{id}/bios` | A system's BIOS files, and which of them its browser emulator looks for |
 | `GET /titles/{id}/cover` | Its cover, from a metadata plugin such as Hasheous, whether the library has the game or not. Looked up the first time it's asked for: `503` with `Retry-After` until then, `404` when there's none. Given as `cover` on every title |
-| `GET /titles/{id}/about` | What the game is, from the metadata plugins: a summary, release dates, developers, publishers, genres, credits, review scores and links elsewhere. Looked up the first time it's asked for, which can take a few seconds |
+| `GET /titles/{id}/about` | What the game is, from the metadata plugins: a summary, release dates, developers, publishers, genres, credits, review scores and links elsewhere. Looked up the first time it's asked for, which can take a few seconds, then kept, and looked up again each time it's asked for after ten minutes: with `partial=true`, what's kept comes at once, marked `loading`, and asking again gives what's new; `coverUpdatedAt` says when the cover last changed |
 | `POST /titles/covers/status` | For covers that answered `503`: a list of their paths in, and `ready`, `none` or `pending` for each out, so a page asks once for all of them |
 
 A title's `status` is `owned` (the library has a whole dump of it), `partial` (some discs of a release, not all),

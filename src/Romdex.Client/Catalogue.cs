@@ -272,6 +272,9 @@ public sealed record GameInfo(
 
     /// <summary>Still being looked up: this is what's been found so far, and asking again gives more.</summary>
     public bool Loading { get; init; }
+
+    /// <summary>When the game's cover last changed, so a page showing it can load it again when it does; null for none.</summary>
+    public DateTime? CoverUpdatedAt { get; init; }
 }
 
 /// <summary>The games in a series that the catalogue has, such as the Sonic the Hedgehog games.</summary>

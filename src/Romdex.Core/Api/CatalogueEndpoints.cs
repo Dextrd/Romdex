@@ -159,8 +159,9 @@ public static class CatalogueEndpoints
             .WithName("GetGameInfo")
             .WithSummary("What the title's game is, from the metadata plugins, such as Hasheous and Wikipedia: what it's about, when it came out, who made it, "
                          + "its reviews, age ratings, pictures, the other games in its series and pages about it elsewhere. Looked up the first time it's "
-                         + "asked for, which can take a few seconds, then kept. With partial=true, what's been found so far after a second at most, marked "
-                         + "loading until there's no more to come.")
+                         + "asked for, which can take a few seconds, then kept, and looked up again each time it's asked for more than ten minutes after it "
+                         + "last was. With partial=true, what's kept, or what's been found so far, after a second at most, marked loading until there's no "
+                         + "more to come; coverUpdatedAt says when the cover last changed.")
             .Produces<GameInfo>().Produces(StatusCodes.Status404NotFound);
 
         titles.MapPost("/covers/status", async (string[] urls, CoverCache covers) =>

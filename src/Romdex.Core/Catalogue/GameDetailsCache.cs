@@ -11,15 +11,18 @@ namespace Romdex.Core.Catalogue;
 
 /// <summary>
 /// What each game is, for its page: the details the metadata plugins give by the IDs its dumps were found with, such
-/// as Wikipedia's by the article Hasheous links it to, with the links and description the lookups found. Looked up the
-/// first time a page asks, and kept; looked up again after a while, or once its dumps are known by other IDs.
+/// as Wikipedia's by the article Hasheous links it to, with the links and description the lookups found. Kept, and
+/// given at once each time a page asks, while the game is looked up again: what a source knows of a game grows, and
+/// a lookup that found little, such as by a DAT's checksums a source didn't know, isn't kept as all there is. What's
+/// new replaces what's kept as it comes; what a lookup didn't find stays as it was.
 /// </summary>
 public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache covers, ILogger<GameDetailsCache> logger) : IDisposable
 {
-    /// <summary>How long details are kept before they're looked up again, and how long after a lookup failed.</summary>
-    public static readonly TimeSpan Again = TimeSpan.FromDays(30);
-
-    public static readonly TimeSpan FailedAgain = TimeSpan.FromDays(1);
+    /// <summary>
+    /// How soon a game's page can be opened again without it being looked up again: what's kept is the answer within it,
+    /// so going back and forth, and the page looking up the game's other versions, don't ask the sources over and over.
+    /// </summary>
+    public static readonly TimeSpan CheckedLately = TimeSpan.FromMinutes(10);
 
     // Changed when what's kept of a game changes, such as when its series' games were added, so it's looked up again.
     private const int KeptVersion = 4;
@@ -58,26 +61,29 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             var plugins = await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct);
             if (plugins.Count == 0)
                 return GameInfo.Empty;
-            await covers.LookUpTitleAsync(titleId, ct);
-
-            // What the lookups found, the best dump's first: one the library has, then one with a cover.
-            var found = await db.DumpArt.AsNoTracking()
-                .Join(db.Dumps.Where(d => d.TitleId == titleId), a => a.DumpId, d => d.Id, (a, d) => new { Art = a, d.Id })
-                .OrderByDescending(x => db.LibraryMatches.Any(m => m.DumpFile!.DumpId == x.Id))
-                .ThenByDescending(x => x.Art.CoverFile != null)
-                .Select(x => x.Art)
-                .ToListAsync(ct);
-            var ids = Merge(found.Select(a => a.IdsJson));
-            var links = Merge(found.Select(a => a.LinksJson));
-            var description = found.Select(a => a.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d));
-
-            // Shown as it's found: what the lookups found, then each plugin's details as they come.
+            var games = scope.ServiceProvider.GetRequiredService<Games>();
             var system = await SystemAsync(db, titleId, ct);
-            _soFar[titleId] = Info(titleId, null, [], links, description, system, []);
-            var (details, images) = await DetailsAsync(db, titleId, ids, plugins,
-                soFar => _soFar[titleId] = Info(titleId, soFar, [], links, description, system, []), ct);
-            var series = await SeriesAsync(scope.ServiceProvider.GetRequiredService<Games>(), titleId, details, ct);
-            return Info(titleId, details, images, links, description, system, series);
+
+            // What's kept, at once, while the game is looked up again.
+            var (_, links, description) = await ArtAsync(db, titleId, ct);
+            var kept = await db.GameAbout.AsNoTracking().FirstOrDefaultAsync(a => a.TitleId == titleId, ct);
+            var keptDetails = Read<GameDetails>(kept?.DetailsJson);
+            var keptImages = Read<List<GameImage>>(kept?.ImagesJson) ?? [];
+            var cover = await covers.CoverChangedAsync(titleId, ct);
+            _soFar[titleId] = Info(titleId, keptDetails, keptImages, links, description, system,
+                await SeriesAsync(games, titleId, keptDetails, ct)) with { CoverUpdatedAt = cover };
+
+            await covers.CheckTitleAsync(titleId, CheckedLately, ct);
+            (var ids, links, description) = await ArtAsync(db, titleId, ct);
+            cover = await covers.CoverChangedAsync(titleId, ct);
+            // Each plugin's details as they come, where nothing was kept; what was kept stays until they're all in.
+            var (details, images) = await DetailsAsync(db, titleId, ids, plugins, soFar =>
+            {
+                if (keptDetails is null)
+                    _soFar[titleId] = Info(titleId, soFar, keptImages, links, description, system, []) with { CoverUpdatedAt = cover };
+            }, ct);
+            var series = await SeriesAsync(games, titleId, details, ct);
+            return Info(titleId, details, images, links, description, system, series) with { CoverUpdatedAt = cover };
         }
         catch (OperationCanceledException)
         {
@@ -90,9 +96,24 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         }
     }
 
-    // The plugins' details and pictures, kept from last time unless they're due again, or the game is known by other
-    // IDs, or other plugins are on; the first plugin to say each thing wins. The plugins are asked all at once, and
-    // what they've said so far is told as each answers.
+    // The IDs, links and description the title's dumps were found with, the best dump's first: one the library has,
+    // then one with a cover.
+    private static async Task<(Dictionary<string, string> Ids, Dictionary<string, string> Links, string? Description)> ArtAsync(
+        RomdexDbContext db, Guid titleId, CancellationToken ct)
+    {
+        var found = await db.DumpArt.AsNoTracking()
+            .Join(db.Dumps.Where(d => d.TitleId == titleId), a => a.DumpId, d => d.Id, (a, d) => new { Art = a, d.Id })
+            .OrderByDescending(x => db.LibraryMatches.Any(m => m.DumpFile!.DumpId == x.Id))
+            .ThenByDescending(x => x.Art.CoverFile != null)
+            .Select(x => x.Art)
+            .ToListAsync(ct);
+        return (Merge(found.Select(a => a.IdsJson)), Merge(found.Select(a => a.LinksJson)),
+            found.Select(a => a.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)));
+    }
+
+    // The plugins' details and pictures, kept from last time when it was within CheckedLately and the game is known by
+    // the same IDs with the same plugins on; else asked again. The first plugin to say each thing wins. The plugins are
+    // asked all at once, and what they've said so far is told as each answers.
     private async Task<(GameDetails?, IReadOnlyList<GameImage>)> DetailsAsync(RomdexDbContext db, Guid titleId, IReadOnlyDictionary<string, string> ids,
         IReadOnlyList<(PluginInstance Instance, IMetadataPlugin Plugin)> plugins, Action<GameDetails?> found, CancellationToken ct)
     {
@@ -104,7 +125,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         });
         var about = await db.GameAbout.FindAsync([titleId], ct);
         var now = DateTime.UtcNow;
-        if (about is not null && about.IdsJson == idsJson && about.ImagesJson is not null && about.LookedUpAt > now - (about.Error is null ? Again : FailedAgain))
+        if (about is not null && about.IdsJson == idsJson && about.ImagesJson is not null && about.LookedUpAt > now - CheckedLately)
             return (Read<GameDetails>(about.DetailsJson), Read<List<GameImage>>(about.ImagesJson) ?? []);
 
         about ??= db.GameAbout.Add(new GameAbout { TitleId = titleId }).Entity;
@@ -135,11 +156,11 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         }));
         var merged = Merge(answers.OfType<GameDetails>().ToList());
         var images = pictures.Where(p => p is not null).SelectMany(p => p).ToList();
-        // What was found before is kept when the lookup failed, until it can be looked up again.
+        // What was found before fills in what a lookup that failed didn't find, until it can be looked up again.
         if (error is not null)
         {
-            if (merged is null && Read<GameDetails>(about.DetailsJson) is { } before)
-                merged = before;
+            if (Read<GameDetails>(about.DetailsJson) is { } before)
+                merged = Merge(merged is null ? [before] : [merged, before]);
             if (images.Count == 0 && Read<List<GameImage>>(about.ImagesJson) is { Count: > 0 } pictured)
                 images = pictured;
         }

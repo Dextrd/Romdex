@@ -40,8 +40,13 @@ Covers come from a plugin for titles and covers. The **Hasheous** one (built in,
 for a cover and the name people know the game by. It needs no account, and only sends checksums, one a second.
 
 The games you have are looked up as soon as it's added, and as they arrive. Any other game, such as one in Search,
-is looked up the first time it's shown; its cover shimmers until then. Covers are kept in Romdex's data folder, and
-each game is looked up once; one that isn't found is tried again after a month, and shows a placeholder meanwhile.
+is looked up the first time it's shown; its cover shimmers until then. Covers are kept in Romdex's data folder.
+
+A game's page shows what's kept of it at once, and looks the game up again while it's open: what the sources know of
+a game grows, and a game a source didn't know, such as by a DAT's checksums it hadn't seen, may be known now. What's
+new replaces what was shown as it arrives, its cover too; what a lookup doesn't find, such as when a source is down,
+stays as it was. A game opened again within ten minutes isn't looked up again, so going back and forth doesn't use up
+sources' allowances. Games no page has opened are looked up again after a month, if nothing was found.
 
 ## Opening games in another app
 

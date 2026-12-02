@@ -411,8 +411,11 @@ else
     }
 
     // What's known of the game, shown as it's found: each answer is what's been found so far, until there's no more.
+    // What's kept comes first, while the game is looked up again; what's new replaces it once it's all in, the cover too.
     private async Task LoadInfoAsync(Guid id)
     {
+        DateTime? coverAtFirst = null;
+        var first = true;
         while (true)
         {
             GameInfo info;
@@ -427,6 +430,11 @@ else
             // Another game may have been opened meanwhile, or another page.
             if (id != Id || _gone)
                 return;
+            if (first)
+                (coverAtFirst, first) = (info.CoverUpdatedAt, false);
+            // A cover the lookup found or changed is loaded again: the one shown stays until it's in.
+            if (!info.Loading && info.CoverUpdatedAt is { } coverAt && coverAt != coverAtFirst && _title is { Cover: { } cover } && _title.Id == id)
+                _title = _title with { Cover = $"{cover.Split('?')[0]}?v={coverAt.Ticks}" };
             // The version before's details stay until this one's are all in, rather than giving way to a few at a time.
             if (_infoBefore && info.Loading)
                 continue;

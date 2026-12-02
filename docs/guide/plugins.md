@@ -75,7 +75,8 @@ every game in the library without one.
   Hasheous links them to, for their covers, what they're about, release date, developer, publisher, genres, ESRB
   rating, a title screen and up to six screenshots. It needs an API key of your own: make an account on
   [TheGamesDB's forum](https://forums.thegamesdb.net) and ask for one in its API section. A key allows so many lookups
-  a month, which Romdex keeps the answers to; the plugin's health on **Plugins** says how many are left.
+  a month; Romdex keeps the answers, and asks again only when a game's page is opened, at most every ten minutes. The
+  plugin's health on **Plugins** says how many are left.
 - **ScreenScraper** (built in, off until you add it) looks games up at screenscraper.fr, by their checksums and file
   names or the ID Hasheous links them to, for their covers, what they're about, release dates, developer, publisher,
   genres, age ratings, a title screen and a screenshot. ScreenScraper only answers programs it has given a developer

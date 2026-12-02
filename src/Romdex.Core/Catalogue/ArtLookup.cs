@@ -60,7 +60,36 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
     }
 
     /// <summary>Looks up one dump, unless it was lately. True when a cover was found. Throws <see cref="MetadataUnavailableException"/> when a source is busy.</summary>
-    public Task<bool> LookUpAsync(Guid dumpId, CancellationToken ct) => _dumps.GetOrAdd(dumpId, LookUpOnceAsync).WaitAsync(ct);
+    public Task<bool> LookUpAsync(Guid dumpId, CancellationToken ct) => _dumps.GetOrAdd(dumpId, id => LookUpOnceAsync(id, null)).WaitAsync(ct);
+
+    /// <summary>
+    /// Looks up the title's dumps again, as <see cref="LookUpTitleAsync"/> does, however long what's kept of them is good
+    /// for, but for those looked up within <paramref name="lately"/>: what a source knows of a game can grow, and a dump's
+    /// checksums can change with its DAT. What's kept stays where a lookup finds nothing or fails.
+    /// </summary>
+    public async Task CheckTitleAsync(Guid titleId, TimeSpan lately, CancellationToken ct)
+    {
+        IReadOnlyList<Guid> due;
+        using (var scope = scopes.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
+            var candidates = await CandidatesAsync(db, scope.ServiceProvider.GetRequiredService<LibraryViewBuilder>(), titleId, ct);
+            var since = DateTime.UtcNow - lately;
+            var checkedLately = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId) && a.LookedUpAt > since)
+                .Select(a => a.DumpId).ToListAsync(ct);
+            due = candidates.Except(checkedLately).ToList();
+        }
+        PluginHttp.Interactive.Value = true;
+        try
+        {
+            foreach (var dumpId in due)
+                await _dumps.GetOrAdd(dumpId, id => LookUpOnceAsync(id, lately)).WaitAsync(ct);
+        }
+        catch (MetadataUnavailableException e)
+        {
+            logger.LogInformation("Couldn't look up a game again for now: {Message}", e.Message);
+        }
+    }
 
     /// <summary>
     /// Looks up the title's dumps that haven't been lately, whether or not it has a cover, for what else the plugins
@@ -98,24 +127,38 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
 
     private async Task<CachedCover?> CachedAsync(RomdexDbContext db, Guid titleId, CancellationToken ct)
     {
-        if (await BestAsync(db, titleId, ct) is not { CoverFile: { } file, LookedUpAt: var at } || CoverPath(file) is not { } path)
+        if (await BestAsync(db, titleId, ct) is not { CoverFile: { } file } || CoverPath(file) is not { } path)
             return null;
-        return new CachedCover(path, ContentType(file), at);
+        // When the picture last changed, not when it was last looked up, so browsers fetch it again only when it has.
+        return new CachedCover(path, ContentType(file), File.GetLastWriteTimeUtc(path));
+    }
+
+    /// <summary>When the title's cover last changed, or null when it has none.</summary>
+    public async Task<DateTime?> CoverChangedAsync(Guid titleId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        return (await CachedAsync(scope.ServiceProvider.GetRequiredService<RomdexDbContext>(), titleId, ct))?.UpdatedAt;
     }
 
     // The title's dumps worth looking up that haven't been lately, best first.
     private static async Task<IReadOnlyList<Guid>> DueAsync(RomdexDbContext db, LibraryViewBuilder views, Guid titleId, CancellationToken ct)
     {
+        var candidates = await CandidatesAsync(db, views, titleId, ct);
+        var done = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId)).Where(Fresh(DateTime.UtcNow)).Select(a => a.DumpId).ToListAsync(ct);
+        return candidates.Except(done).ToList();
+    }
+
+    // The title's dumps worth looking up, best first: those the library has, then the one 1G1R prefers, then the rest.
+    private static async Task<List<Guid>> CandidatesAsync(RomdexDbContext db, LibraryViewBuilder views, Guid titleId, CancellationToken ct)
+    {
         var systemId = await db.Titles.Where(t => t.Id == titleId).Select(t => (Guid?)t.SystemId).FirstOrDefaultAsync(ct);
         if (systemId is null || await views.GetAsync(systemId.Value, ct) is not { } view || !view.ById.TryGetValue(titleId, out var title))
             return [];
-        var candidates = title.Dumps
+        return title.Dumps
             .OrderByDescending(d => d.Status == DumpStatus.Good)
             .ThenByDescending(d => d.Release == title.Preferred.Release)
             .ThenBy(d => d.Name, StringComparer.Ordinal)
             .Take(MostDumps).Select(d => d.Id).ToList();
-        var done = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId)).Where(Fresh(DateTime.UtcNow)).Select(a => a.DumpId).ToListAsync(ct);
-        return candidates.Except(done).ToList();
     }
 
     private async Task<CachedCover?> FindOnceAsync(Guid titleId)
@@ -144,7 +187,9 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
         }
     }
 
-    private async Task<bool> LookUpOnceAsync(Guid dumpId)
+    // Looks up a dump unless what's kept is fresh: by how long what was found is good for, or with `lately`, unless it
+    // was looked up within that.
+    private async Task<bool> LookUpOnceAsync(Guid dumpId, TimeSpan? lately)
     {
         try
         {
@@ -152,7 +197,9 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             var ct = _stopping.Token;
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
-            if (await db.DumpArt.AsNoTracking().Where(a => a.DumpId == dumpId).Where(Fresh(DateTime.UtcNow)).AnyAsync(ct))
+            var now = DateTime.UtcNow;
+            var kept = db.DumpArt.AsNoTracking().Where(a => a.DumpId == dumpId);
+            if (lately is { } within ? await kept.AnyAsync(a => a.LookedUpAt > now - within, ct) : await kept.Where(Fresh(now)).AnyAsync(ct))
                 return false;
             var lookups = await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct);
             var files = await db.DumpFiles.AsNoTracking().Where(f => f.DumpId == dumpId).OrderBy(f => f.Name).ToListAsync(ct);
@@ -170,12 +217,21 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
                 foreach (var (_, lookup) in lookups)
                     if ((result = await lookup.LookUpAsync(new IndexDumpFile(file.Name, file.Size, file.Crc32, file.Md5, file.Sha1), ct)) is not null)
                         break;
-                art.Name = result?.Title;
-                art.IdsJson = JsonSerializer.Serialize(result?.Ids ?? new Dictionary<string, string>());
-                art.LinksJson = JsonSerializer.Serialize(result?.Links ?? new Dictionary<string, string>());
-                art.Description = result?.Description;
-                if (result?.CoverUrl is { } cover && await DownloadAsync(dumpId, cover, ct) is { } saved)
+                // What a lookup found replaces what was kept; what it didn't find, such as when a source is down or
+                // doesn't know the dump by its checksums, stays as it was.
+                if (result is not null)
+                {
+                    art.Name = result.Title ?? art.Name;
+                    if (result.Ids is { Count: > 0 } ids)
+                        art.IdsJson = JsonSerializer.Serialize(ids);
+                    if (result.Links is { Count: > 0 } links)
+                        art.LinksJson = JsonSerializer.Serialize(links);
+                    art.Description = result.Description ?? art.Description;
+                }
+                if (result?.CoverUrl is { } cover && await DownloadAsync(dumpId, cover, art.CoverFile, ct) is { } saved)
                     (art.CoverFile, found) = (saved, true);
+                else if (art.CoverFile is not null && CoverPath(art.CoverFile) is not null)
+                    found = true;
             }
             catch (HttpRequestException e)
             {
@@ -190,8 +246,9 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
         }
     }
 
-    // Saves a cover as {dumpId}.{ext} in the art folder; null when it isn't a picture.
-    private async Task<string?> DownloadAsync(Guid dumpId, string url, CancellationToken ct)
+    // Saves a cover as {dumpId}.{ext} in the art folder, in place of the one before; null when it isn't a picture. One
+    // that's the same as the one before is left as it is, so its date says when the picture last changed.
+    private async Task<string?> DownloadAsync(Guid dumpId, string url, string? before, CancellationToken ct)
     {
         using var response = await clients.CreateClient(HttpClientName).GetAsync(url, ct);
         if (!response.IsSuccessStatusCode)
@@ -212,7 +269,11 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             return null;
         Directory.CreateDirectory(Root);
         var name = dumpId.ToString("N") + extension;
-        await File.WriteAllBytesAsync(Path.Combine(Root, name), bytes, ct);
+        var path = Path.Combine(Root, name);
+        if (!File.Exists(path) || !(await File.ReadAllBytesAsync(path, ct)).AsSpan().SequenceEqual(bytes))
+            await File.WriteAllBytesAsync(path, bytes, ct);
+        if (before is not null && before != name && CoverPath(before) is { } old)
+            File.Delete(old);
         return name;
     }
 

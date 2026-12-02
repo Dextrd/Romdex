@@ -252,6 +252,59 @@ public sealed class PlayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_games_page_shows_whats_kept_and_looks_the_game_up_again_each_time_its_opened()
+    {
+        var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
+        await SetUpAsync();
+        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
+        async Task<GameInfo> OpenAsync() => await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+
+        // Hasheous doesn't know it yet, as it wouldn't a DAT's checksums it hasn't.
+        var info = await OpenAsync();
+        Assert.Null(info.Summary);
+        Assert.Null(info.CoverUpdatedAt);
+        var asked = _services.Lookups;
+
+        // It does now. Opened again at once, what's kept is the answer, without asking.
+        _services.Hasheous[Md5(pond[0].Data)] = "Pixel Pond";
+        Assert.Null((await OpenAsync()).Summary);
+        Assert.Equal(asked, _services.Lookups);
+
+        // Opened later, it's asked again, though what it found, nothing, would have been kept for a month.
+        Age();
+        info = await OpenAsync();
+        Assert.Equal("Pixel Pond\n\nA pond of pixels.", info.Summary);
+        Assert.NotNull(info.CoverUpdatedAt);
+        Assert.Equal(asked + 1, _services.Lookups);
+        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
+
+        // A lookup that finds nothing, as when a source is down, leaves what was found, and the same cover isn't new.
+        _services.Hasheous.Clear();
+        Age();
+        var again = await OpenAsync();
+        Assert.Equal(asked + 2, _services.Lookups);
+        Assert.Equal(info.Summary, again.Summary);
+        Assert.Equal(["IGDB", "Wikipedia"], again.Links.Select(l => l.Site));
+        Assert.Equal(info.CoverUpdatedAt, again.CoverUpdatedAt);
+        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
+
+        // As if the game were last looked up an hour ago.
+        void Age()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<Romdex.Core.Data.RomdexDbContext>();
+            foreach (var art in db.DumpArt)
+                art.LookedUpAt -= TimeSpan.FromHours(1);
+            foreach (var about in db.GameAbout)
+                about.LookedUpAt -= TimeSpan.FromHours(1);
+            db.SaveChanges();
+        }
+    }
+
+    [Fact]
     public async Task A_games_page_has_libretros_pictures_of_the_dump_the_library_has()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
