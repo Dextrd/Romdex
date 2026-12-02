@@ -94,7 +94,7 @@ public sealed class CatalogueRefreshTask(
             }
             var known = await db.Systems.AsNoTracking().FirstOrDefaultAsync(s => s.Name == system.Name, ct);
             if (known is not null && known.PluginInstanceId == instance.Id && known.PluginSystemId == system.Id && known.DatVersion == system.Version
-                && known.CloneList == system.CloneList)
+                && known.CloneList == system.CloneList && known.ImportedAt >= CatalogueImporter.RulesChangedAt)
             {
                 unchanged++;
                 rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "Unchanged", $"systems/{known.Id}");

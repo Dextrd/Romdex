@@ -15,6 +15,12 @@ public sealed partial class CatalogueImporter(RomdexDbContext db)
     /// <param name="Removed">Dumps the DAT no longer lists.</param>
     public sealed record Result(int Dumps, int Added, int Removed, int Titles);
 
+    /// <summary>
+    /// When how DATs are imported last changed: a system imported before is imported again, once, though its DAT is the
+    /// same. Move it on with any change that imports the same DAT differently.
+    /// </summary>
+    public static readonly DateTime RulesChangedAt = new(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc);
+
     public async Task<Result> ImportAsync(Guid? pluginInstanceId, IndexSystemDetail detail, CancellationToken ct)
     {
         var source = detail.System;
@@ -32,19 +38,21 @@ public sealed partial class CatalogueImporter(RomdexDbContext db)
         system.PluginSystemId = source.Id;
         system.ImportedAt = DateTime.UtcNow;
 
+        // Every entry is kept: ones a DAT lists under one name are told apart, as a dump's name is its key.
+        var entries = DumpNames.Distinct(detail.Dumps);
         var titles = await db.Titles.Where(t => t.SystemId == system.Id).ToDictionaryAsync(t => t.Key, ct);
         var dumps = await db.Dumps.Where(d => d.SystemId == system.Id).Include(d => d.Files).ToDictionaryAsync(d => d.Name, ct);
 
         // A clone joins its parent's title; anything else is grouped by its name without tags, since Redump and
         // No-Intro's standard DATs don't say which entries are clones. A clone list, such as Retool's, applied by the
         // plugin, makes clones of entries that are one game under other names.
-        var names = detail.Dumps.GroupBy(d => d.Name).Select(g => g.First()).ToDictionary(d => d.Name, d => DumpNames.Parse(d.Name, d.Category, d.IsBios));
+        var names = entries.ToDictionary(d => d.Name, d => DumpNames.Parse(d.Name, d.Category, d.IsBios));
         string GameOf(IndexDump dump) =>
             dump.CloneOf is { } parent && names.TryGetValue(parent, out var parentName) ? parentName.Title : names[dump.Name].Title;
         // An update or DLC joins its game's title: DATs name them as the game, then what they add, such as
         // Uncharted - Fight for Fortune - Among Thieves Expansion (DLC). The longest start of its name that's a game in
         // the DAT is its game; one whose game isn't in the DAT is a title of its own.
-        var games = detail.Dumps.Where(d => (names[d.Name].Kinds & DumpKinds.AddOn) == 0)
+        var games = entries.Where(d => (names[d.Name].Kinds & DumpKinds.AddOn) == 0)
             .GroupBy(d => DumpNames.TitleKey(GameOf(d))).ToDictionary(g => g.Key, g => GameOf(g.First()), StringComparer.Ordinal);
         string TitleOf(IndexDump dump)
         {
@@ -62,7 +70,7 @@ public sealed partial class CatalogueImporter(RomdexDbContext db)
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int added = 0;
-        foreach (var entry in detail.Dumps)
+        foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
             if (!seen.Add(entry.Name))

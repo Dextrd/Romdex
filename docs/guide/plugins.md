@@ -41,6 +41,11 @@ only matches ROMs with the very header it gives them, so both plugins leave head
 the headerless DAT in its place. libretro's DATs list each such game both ways, with its header and without; the
 headerless entry is taken, under the headered file's name, as emulators know it.
 
+Some DATs list different dumps under one game's name, such as a pirate cartridge's releases, or a Famicom Disk System
+game as both an `.fds` and a `.qd` image. Each is kept, as one game: the first under the name, the others under their
+file's name, such as *42-in-1 (Asia) (En) (Aftermarket) (Pirate)*, or else with their format, such as
+*Akumajou Dracula (Japan) [qd]*.
+
 Redump's DATs don't say which of their entries are one game under other names, such as *Crash Twinsanity* and its
 Japanese release, *Crash Bandicoot 5*. Retool's clone lists do, and Romdex makes each such game one title. The DAT
 folder reads them too: put a list, such as `Sony - PlayStation 2 (Redump).json`, beside its DAT.

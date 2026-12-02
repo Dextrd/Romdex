@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Romdex.Contracts.Plugins.Index;
 
 namespace Romdex.Core.Catalogue;
 
@@ -95,6 +96,44 @@ public static partial class DumpNames
 
     [GeneratedRegex(@"\s{2,}")]
     private static partial Regex Spaces();
+
+    /// <summary>
+    /// A DAT's entries with every name its own. Some DATs list different dumps under one game's name, such as two
+    /// releases of a pirate cartridge, or a Famicom Disk System game as an .fds and a .qd image. The first keeps the
+    /// name, so a catalogue imported before keeps its dumps; each other takes its file's name, where that's another, or
+    /// else its files' format in square brackets, which parsing a name passes over, so it stays one of the game's.
+    /// </summary>
+    public static IReadOnlyList<IndexDump> Distinct(IReadOnlyList<IndexDump> dumps)
+    {
+        var counts = dumps.GroupBy(d => d.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        if (counts.Values.All(n => n == 1))
+            return dumps;
+        var taken = new HashSet<string>(counts.Keys, StringComparer.Ordinal);
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<IndexDump>(dumps.Count);
+        foreach (var dump in dumps)
+        {
+            if (named.Add(dump.Name))
+            {
+                result.Add(dump);
+                continue;
+            }
+            var stems = dump.Files.Select(f => Path.GetFileNameWithoutExtension(f.Name)).Distinct(StringComparer.Ordinal).ToList();
+            var formats = dump.Files.Select(f => Path.GetExtension(f.Name).TrimStart('.').ToLowerInvariant()).Where(e => e.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToList();
+            var tagged = $"{dump.Name} [{string.Join('+', formats)}]";
+            var name = stems is [var stem] && !taken.Contains(stem) ? stem
+                : formats.Count > 0 && !taken.Contains(tagged) ? tagged
+                : null;
+            for (var n = 2; name is null; n++)
+                if (!taken.Contains($"{dump.Name} [{n}]"))
+                    name = $"{dump.Name} [{n}]";
+            taken.Add(name);
+            named.Add(name);
+            result.Add(dump with { Name = name });
+        }
+        return result;
+    }
 
     public static DumpName Parse(string name, string? category = null, bool isBios = false)
     {

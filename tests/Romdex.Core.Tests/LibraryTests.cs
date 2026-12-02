@@ -380,6 +380,41 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_dump_a_DAT_lists_under_one_name_is_kept_and_matched()
+    {
+        // Three dumps under one game's name, as libretro's DATs list a pirate cartridge's releases and a Famicom Disk
+        // System game's .fds and .qd images.
+        byte[] Rom(int seed) => [.. Enumerable.Range(0, 2048).Select(i => (byte)(i * seed + seed))];
+        var (first, second, third) = (Rom(3), Rom(5), Rom(7));
+        string Entry(string file, byte[] data) =>
+            $"rom ( name \"{file}\" size {data.Length} crc {System.IO.Hashing.Crc32.HashToUInt32(data):X8} sha1 {Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(data))} )";
+        File.WriteAllText(Path.Combine(_dats.Dats, "console.dat"), $$"""
+            clrmamepro (
+            	name "{{Console}}"
+            	version "2026.11.14"
+            )
+            game ( name "Pirate Cart (Asia)" {{Entry("Pirate Cart (Asia).nes", first)}} )
+            game ( name "Pirate Cart (Asia)" {{Entry("Pirate Cart (Asia) (1996).nes", second)}} )
+            game ( name "Pirate Cart (Asia)" {{Entry("Pirate Cart (Asia).qd", third)}} )
+            """);
+        _dats.Put("Console/a.nes", first);
+        _dats.Put("Console/b.nes", second);
+        _dats.Put("Console/c.qd", third);
+        await RefreshAndScanAsync();
+
+        var system = Assert.Single(await _api.ListSystemsAsync());
+        var title = Assert.Single((await _api.ListTitlesAsync(system.Id)).Items);
+        Assert.Equal("Pirate Cart", title.Name);
+        var dumps = (await _api.GetTitleAsync(title.Id))!.Dumps;
+        Assert.Equal(["Pirate Cart (Asia)", "Pirate Cart (Asia) (1996)", "Pirate Cart (Asia) [qd]"], dumps.Select(d => d.Name).Order(StringComparer.Ordinal));
+        Assert.All(dumps, d => Assert.NotEmpty(Assert.Single(d.Files).Library));
+
+        // The same DAT again changes nothing, and every dump keeps its ID.
+        await RunAsync(await _api.RefreshCatalogueAsync());
+        Assert.Equal(dumps.Select(d => d.Id).Order(), (await _api.GetTitleAsync(title.Id))!.Dumps.Select(d => d.Id).Order());
+    }
+
+    [Fact]
     public async Task Catalogues_systems_are_ticked_from_their_lists()
     {
         var libretro = await _api.AddPluginAsync(new AddPlugin("romdex.index.libretro-dats",

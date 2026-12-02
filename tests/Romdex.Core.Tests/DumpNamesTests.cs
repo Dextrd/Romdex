@@ -1,3 +1,4 @@
+using Romdex.Contracts.Plugins.Index;
 using Romdex.Core.Catalogue;
 
 namespace Romdex.Core.Tests;
@@ -165,5 +166,32 @@ public sealed class DumpNamesTests
         Assert.Equal("Boy and His Blob", DumpNames.SortKey("A Boy and His Blob"));
         Assert.Equal("Die Hard", DumpNames.SortKey("Die Hard"));
         Assert.Equal("Theme Park", DumpNames.SortKey("Theme Park"));
+    }
+
+    [Fact]
+    public void Entries_a_DAT_lists_under_one_name_are_told_apart_and_stay_one_game()
+    {
+        static IndexDump Entry(string name, params string[] files) => new(name, null, [.. files.Select((f, i) => new IndexDumpFile(f, 1, $"{i:x8}", null, null))]);
+        var dumps = new[]
+        {
+            Entry("Pirate Cart (Asia)", "Pirate Cart (Asia).nes"),
+            Entry("Pirate Cart (Asia)", "Pirate Cart (Asia) (1996).nes"),
+            Entry("Disk Game (Japan)", "Disk Game (Japan).fds"),
+            Entry("Disk Game (Japan)", "Disk Game (Japan).qd"),
+            Entry("Disk Game (Japan)", "Disk Game (Japan).qd"),
+            // A file named as another entry is: that name's taken.
+            Entry("Pirate Cart (Asia)", "Other Game (USA).nes"),
+            Entry("Other Game (USA)", "Other Game (USA).nes"),
+            Entry("Lone Game (USA)", "Lone Game (USA).nes"),
+        };
+
+        var named = DumpNames.Distinct(dumps);
+        Assert.Equal(["Pirate Cart (Asia)", "Pirate Cart (Asia) (1996)", "Disk Game (Japan)", "Disk Game (Japan) [qd]", "Disk Game (Japan) [2]",
+            "Pirate Cart (Asia) [nes]", "Other Game (USA)", "Lone Game (USA)"], named.Select(d => d.Name));
+        Assert.Equal(dumps.Select(d => DumpNames.Parse(d.Name).Title), named.Select(d => DumpNames.Parse(d.Name).Title));
+        Assert.Equal(DumpNames.Parse("Disk Game (Japan)").Regions, DumpNames.Parse("Disk Game (Japan) [qd]").Regions);
+        // Nothing to tell apart: the same list.
+        var unique = dumps[6..];
+        Assert.Same(unique, DumpNames.Distinct(unique));
     }
 }
