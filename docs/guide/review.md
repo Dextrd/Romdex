@@ -29,9 +29,11 @@ dumps from a system you have no DAT for.
   its number (*Rev-A* for *Rev 1*) don't count against it, and a dump of the file's own kind, such as `.nes`, comes
   first. How alike they are shows beside it; **Accept all** accepts every suggestion, and says how many are less than
   65% alike first. An accepted file counts as that dump while no DAT matches it, as one picked by **Search** does.
-- **Search** for what it is. Pick the dump it is, and it counts as that dump while no DAT matches it; its game's page
-  says it was linked by you. Or keep it as **a version no DAT lists**, such as a translation, with a name you give it:
-  it shows on its game's page, but never makes the game owned.
+- **Search** for what it is. Pick the dump it is, and it counts as that dump while no DAT matches it. On its game's
+  page the dump shows under **In your library** as **Linked** rather than **Verified**, and opened, its **Overrides**
+  say which file you linked, why, when and its SHA-1, with **×** to unlink it. Or keep it as **a version no DAT
+  lists**, such as a translation, with a name you give it: it shows on its game's page under **Versions you linked**,
+  as there's no dump for it to sit under, but never makes the game owned.
 - **Defer** takes it off the list. Each scan still matches it, so a DAT that adds it later finds it.
 - **Hide** takes it out of Romdex altogether: it's never matched or listed again, though it stays in your library folder.
 

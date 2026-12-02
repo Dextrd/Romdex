@@ -398,6 +398,7 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
             new DumpRef(r.TitleId, titles.GetValueOrDefault(r.TitleId, "A game no DAT lists any more"), []),
             r.DumpId is { } d && dumps.TryGetValue(d, out var dump) ? new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(','), dump.TitleId) : null,
             r.Regions.Length == 0 ? [] : r.Regions.Split(','),
-            r.State, r.Message, attempts[r.Id].Select(a => infos[a.Id]).ToList(), r.CreatedAt, r.UpdatedAt, r.Paused, r.QueueOrder)).ToList();
+            r.State, r.Message, attempts[r.Id].Select(a => infos[a.Id]).ToList(), r.CreatedAt, r.UpdatedAt, r.Paused, r.QueueOrder,
+            titles.ContainsKey(r.TitleId) ? Api.CatalogueEndpoints.CoverPath(r.TitleId) : null)).ToList();
     }
 }

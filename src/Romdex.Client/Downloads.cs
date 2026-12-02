@@ -39,6 +39,10 @@ public enum DownloadState
 /// <param name="Dumps">The dumps it holds whole, once identified, and where each went.</param>
 /// <param name="Files">The staged files and what each matched, once identified.</param>
 /// <param name="Notes">The plugin's notes on it, such as a dumper's log.</param>
+/// <param name="Cover">
+/// The cover of the game it holds, the first if it holds several, relative to the app's base; null until it's matched
+/// a dump, or when it matches none.
+/// </param>
 public sealed record DownloadInfo(
     Guid Id,
     string Source,
@@ -52,7 +56,8 @@ public sealed record DownloadInfo(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     HoldReason? HeldFor = null,
-    Guid? RequestId = null)
+    Guid? RequestId = null,
+    string? Cover = null)
 {
     /// <summary>Whether it can be accepted: held, with dumps to file.</summary>
     public bool CanAccept => State == DownloadState.NeedsReview && Dumps.Count > 0;
@@ -125,6 +130,7 @@ public enum RequestState
 /// <param name="Dump">The one dump asked for, when someone picked one.</param>
 /// <param name="Regions">The wanted regions it's for; empty for the best dump there is.</param>
 /// <param name="Attempts">Each download it tried, oldest first.</param>
+/// <param name="Cover">Its title's cover, relative to the app's base; null for a title no DAT lists any more.</param>
 public sealed record RequestInfo(
     Guid Id,
     DumpRef Title,
@@ -136,7 +142,8 @@ public sealed record RequestInfo(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     bool Paused = false,
-    double QueueOrder = 0)
+    double QueueOrder = 0,
+    string? Cover = null)
 {
     /// <summary>Not finished: waiting its turn, or trying the retrievers' offers.</summary>
     public bool Active => State is RequestState.Queued or RequestState.Active;

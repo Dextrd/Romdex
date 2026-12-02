@@ -316,7 +316,7 @@ public static class DownloadEndpoints
     {
         var dumpIds = items.SelectMany(i => i.Dumps.Select(d => d.DumpId)).ToList();
         var dumps = await db.Dumps.AsNoTracking().Where(d => dumpIds.Contains(d.Id))
-            .Select(d => new { d.Id, d.Name, d.Regions, d.SystemId, System = db.Systems.First(s => s.Id == d.SystemId).Name })
+            .Select(d => new { d.Id, d.Name, d.Regions, d.TitleId, d.SystemId, System = db.Systems.First(s => s.Id == d.SystemId).Name })
             .ToDictionaryAsync(d => d.Id, ct);
         var titleIds = items.Where(i => i.TitleId is not null).Select(i => i.TitleId!.Value).ToList();
         var titles = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
@@ -324,15 +324,18 @@ public static class DownloadEndpoints
         {
             var candidate = JsonSerializer.Deserialize<Candidate>(item.CandidateJson, RetrievalJson.Options);
             var files = item.FilesJson is null ? [] : JsonSerializer.Deserialize<List<StagedFileInfo>>(item.FilesJson, RomdexJson.Options) ?? [];
+            // The game it holds, for its cover on Activity, as Melodex's downloads show their album's.
+            var held = item.Dumps.Select(d => dumps.GetValueOrDefault(d.DumpId)).FirstOrDefault(d => d is not null);
             return new DownloadInfo(item.Id, item.Source, item.Name, (Client.DownloadState)(int)item.State, item.Message,
                 item.TitleId is { } t && titles.TryGetValue(t, out var name) ? new DumpRef(t, name, []) : null,
                 item.Dumps.Where(d => dumps.ContainsKey(d.DumpId)).Select(d =>
                 {
                     var dump = dumps[d.DumpId];
-                    return new DownloadDumpInfo(new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(',')), dump.SystemId, dump.System,
+                    return new DownloadDumpInfo(new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(','), dump.TitleId), dump.SystemId, dump.System,
                         d.Alternative, d.FiledPaths?.Split('|') ?? []);
                 }).ToList(),
-                files, candidate?.Notes, item.CreatedAt, item.UpdatedAt, item.State == DownloadState.NeedsReview ? item.HeldFor : null, item.RequestId);
+                files, candidate?.Notes, item.CreatedAt, item.UpdatedAt, item.State == DownloadState.NeedsReview ? item.HeldFor : null, item.RequestId,
+                held is null ? null : CatalogueEndpoints.CoverPath(held.TitleId));
         }).ToList();
     }
 

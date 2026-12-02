@@ -41,8 +41,8 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
         progress.Report($"{Count(scan.Files, "file")}: {scan.Hashed:N0} hashed ({LibraryScanner.Size(scan.HashedBytes)})" + string.Concat(notes.Select(n => "; " + n)));
     }
 
-    // Each file read this time, once matched: the game it is, or that it waits under Review. Melodex's scan list says the
-    // song a file matched the same way.
+    // Each file read this time, once matched: the game it is, with its cover, or that it waits under Review. Melodex's
+    // scan list says the song a file matched the same way, with its album's cover.
     private async Task SayMatchedAsync(TaskRows rows, IReadOnlyList<string> read, CancellationToken ct)
     {
         foreach (var chunk in read.Chunk(500))
@@ -58,7 +58,8 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
                 var folder = Path.GetDirectoryName(file.Path)?.Replace('\\', '/') is { Length: > 0 } f ? f : null;
                 rows.Put(file.Path, file.Dumps.Count == 0 ? TaskRowState.Review : TaskRowState.Done, file.Dumps.Count == 0 ? name : string.Join(", ", file.Dumps.Select(d => d.Name)), folder is null ? name : $"{folder}/{name}",
                     file.Dumps.Count == 0 ? "Matches nothing" : null,
-                    file.Dumps.Count == 0 ? "review" : $"titles/{file.Dumps[0].TitleId}");
+                    file.Dumps.Count == 0 ? "review" : $"titles/{file.Dumps[0].TitleId}",
+                    file.Dumps.Count == 0 ? null : Api.CatalogueEndpoints.CoverPath(file.Dumps[0].TitleId));
             }
         }
     }

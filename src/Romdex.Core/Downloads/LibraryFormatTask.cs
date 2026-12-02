@@ -45,10 +45,18 @@ public sealed class LibraryFormatTask(Adoption adoption, IFilingWorker worker, R
         var games = report.Moves.Where(m => m.Blocked is null).ToList();
         var moves = games.SelectMany(m => m.From.Zip(m.To, (from, to) => new LibraryMove(from, to))).Where(m => m.From != m.To).ToList();
 
-        // Each file on Activity: waiting, being moved, then where it went or why it couldn't.
+        // Each file on Activity: waiting, being moved, then where it went or why it couldn't. Each with its game's cover,
+        // and a link to the game, as Melodex's have their album's.
         var rows = feed.Start(task);
+        var titles = games.SelectMany(m => m.From.Select(from => (From: from, m.Dump.TitleId))).Where(m => m.TitleId is not null)
+            .DistinctBy(m => m.From).ToDictionary(m => m.From, m => m.TitleId!.Value, StringComparer.Ordinal);
+        void Show(string from, TaskRowState state, string to, string subtitle, string? detail)
+        {
+            var known = titles.TryGetValue(from, out var title);
+            rows.Put(from, state, Path.GetFileName(to), subtitle, detail, known ? $"titles/{title}" : null, known ? Api.CatalogueEndpoints.CoverPath(title) : null);
+        }
         foreach (var move in moves)
-            rows.Put(move.From, TaskRowState.Waiting, Path.GetFileName(move.To), move.From, $"To {move.To}");
+            Show(move.From, TaskRowState.Waiting, move.To, move.From, $"To {move.To}");
         var moved = new List<LibraryMove>();
         var failed = new List<FailedMove>();
         foreach (var batch in moves.Chunk(Batch))
@@ -56,13 +64,13 @@ public sealed class LibraryFormatTask(Adoption adoption, IFilingWorker worker, R
             ct.ThrowIfCancellationRequested();
             progress.Report($"Moving files: {moved.Count + failed.Count:N0} of {moves.Count:N0}");
             foreach (var move in batch)
-                rows.Put(move.From, TaskRowState.Working, Path.GetFileName(move.To), move.From, $"Moving to {move.To}");
+                Show(move.From, TaskRowState.Working, move.To, move.From, $"Moving to {move.To}");
             var result = await worker.MoveAsync(new MoveRequest(batch), ct);
             await RecordAsync(result.Moved, ct);
             foreach (var move in result.Moved)
-                rows.Put(move.From, TaskRowState.Done, Path.GetFileName(move.To), move.To, $"Moved from {move.From}");
+                Show(move.From, TaskRowState.Done, move.To, move.To, $"Moved from {move.From}");
             foreach (var move in result.Failed)
-                rows.Put(move.From, TaskRowState.Failed, Path.GetFileName(move.To), move.From, move.Error);
+                Show(move.From, TaskRowState.Failed, move.To, move.From, move.Error);
             moved.AddRange(result.Moved);
             failed.AddRange(result.Failed);
         }

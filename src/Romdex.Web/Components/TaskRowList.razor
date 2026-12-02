@@ -30,9 +30,11 @@ else
     <div class="scan-files" @ref="_list">
         <Virtualize Items="Shown" Context="row" ItemSize="52" OverscanCount="10">
             <div @key="row.Key" class="scan-file task-row @row.State.ToString().ToLowerInvariant() @(row.Seq > _freshAfter ? "fresh" : "")">
+                @* The game it's about, or matched, with its cover, linked as Melodex's scan list links a song's album. *@
                 @if (row.CoverUrl is not null)
                 {
-                    <Cover Url="@row.CoverUrl" />
+                    @if (row.Href is not null) { <a href="@row.Href" tabindex="-1"><Cover Url="@row.CoverUrl" /></a> }
+                    else { <Cover Url="@row.CoverUrl" /> }
                 }
                 else
                 {
