@@ -6,7 +6,7 @@
 #   DATS_PATH         a folder of No-Intro and Redump DATs (default ./dats)
 #   PUID, PGID        the user and group that own the library, as `id` shows them (default 1000)
 #   ROMDEX_PORT       the port the web app is on (default 8788)
-#   ROMDEX_VERSION    the release, such as 1.0.0; latest follows each one
+#   ROMDEX_VERSION    the release, such as 0.1.0; latest follows each one
 #
 # Retrievers, which bring dumps in, are added beside these: each retriever's README, linked from the guide's Plugins
 # page, has the lines to paste under services. Then open http://your-server:8788 and setup walks you through the rest.

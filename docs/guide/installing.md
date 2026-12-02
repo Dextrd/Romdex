@@ -38,7 +38,7 @@ and plugins.
 | `DATS_PATH` | Your No-Intro and Redump DATs | `./dats` |
 | `PUID`, `PGID` | The user and group that own the library, as `id` shows them. The igir worker and plugins run as them. | `1000` |
 | `ROMDEX_PORT` | The port the web app listens on | `8788` |
-| `ROMDEX_VERSION` | Which release to run, such as `1.0.0`; `latest` follows each release | `latest` |
+| `ROMDEX_VERSION` | Which release to run, such as `0.1.0`; `latest` follows each release | `latest` |
 
 To update, pull the new images and start again; the database is upgraded on the way:
 

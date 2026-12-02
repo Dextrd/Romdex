@@ -17,7 +17,7 @@ public sealed class DatFolderFactory : IPluginFactory
     {
         Id = PluginId,
         Name = "DAT folder",
-        Version = "0.2.0",
+        Version = "0.1.0",
         Type = PluginType.Index,
         ContractVersion = ContractVersions.Index.ToString(),
         Description = "Reads No-Intro and Redump DATs from a folder, plain or zipped, as Logiqx XML or clrmamepro. Download them from DAT-o-MATIC and "

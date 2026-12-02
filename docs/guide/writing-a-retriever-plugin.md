@@ -44,7 +44,7 @@ there.
 {
   "id": "example.retrieval.folder",
   "name": "My folder",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "type": "retrieval",
   "contractVersion": "1.0",
   "description": "One sentence, shown when it's added.",

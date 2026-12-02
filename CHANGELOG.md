@@ -2,7 +2,7 @@
 
 What changed in each release of Romdex. Versions follow [semantic versioning](https://semver.org).
 
-## [1.0.0] - 2026-11-18
+## [0.1.0] - 2026-11-18
 
 The first release. Romdex knows what every file in your game library is, by its hash against the No-Intro and Redump
 DATs, and what's missing after your 1G1R preferences. It brings new dumps in from a folder or your dumping tools,

@@ -10,7 +10,7 @@ import { LIBRARY, RequestError, STAGING } from "./paths.js";
 import { stage } from "./stage.js";
 import { CHDMAN, DOLPHIN_TOOL, IGIR_VERSION, Queue, ToolError, versionOf } from "./tools.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.1.0";
 
 const queue = new Queue();
 

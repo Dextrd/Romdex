@@ -15,7 +15,7 @@ public sealed class RedumpFactory : IPluginFactory
     {
         Id = PluginId,
         Name = "Redump",
-        Version = "0.2.0",
+        Version = "0.1.0",
         Type = PluginType.Index,
         ContractVersion = ContractVersions.Index.ToString(),
         Description = "Fetches Redump's DATs for the disc systems you choose, and their BIOS DATs where Redump has them, and checks for new "

@@ -215,7 +215,7 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
             {
                 Id = "test.retrieval.fake",
                 Name = "Fake retriever",
-                Version = "1.0.0",
+                Version = "0.1.0",
                 Type = PluginType.Retrieval,
                 ContractVersion = "1.0",
                 Capabilities = [RetrievalCapabilities.Search, RetrievalCapabilities.List],
