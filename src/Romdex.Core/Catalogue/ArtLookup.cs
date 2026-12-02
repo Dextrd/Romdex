@@ -84,11 +84,68 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
         {
             foreach (var dumpId in due)
                 await _dumps.GetOrAdd(dumpId, id => LookUpOnceAsync(id, lately)).WaitAsync(ct);
+            if (due.Count > 0)
+            {
+                using var scope = scopes.CreateScope();
+                if (await CachedAsync(scope.ServiceProvider.GetRequiredService<RomdexDbContext>(), titleId, ct) is null)
+                    await BoxAsync(titleId, ct);
+            }
         }
         catch (MetadataUnavailableException e)
         {
             logger.LogInformation("Couldn't look up a game again for now: {Message}", e.Message);
         }
+    }
+
+    /// <summary>What a picture of a game's box is called among its pictures, such as libretro's.</summary>
+    public const string BoxKind = "box";
+
+    /// <summary>
+    /// A cover for a game no plugin knows the dumps of by their checksums: a picture of its box that a plugin finds by
+    /// its name, such as libretro's, kept as the cover of the dump it's of, the best there is. Null when there's none.
+    /// </summary>
+    private async Task<CachedCover?> BoxAsync(Guid titleId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
+        var candidates = await CandidatesAsync(db, scope.ServiceProvider.GetRequiredService<LibraryViewBuilder>(), titleId, ct);
+        if (candidates.Count == 0)
+            return null;
+        var ids = new Dictionary<string, string>();
+        var game = await GameDetailsCache.ImageQueryAsync(db, titleId, ids, ct);
+        if (game is null)
+            return null;
+        foreach (var (instance, plugin) in await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct))
+        {
+            IReadOnlyList<GameImage> images;
+            try
+            {
+                images = await plugin.ImagesAsync(game, ct);
+            }
+            catch (Exception e) when (e is HttpRequestException or MetadataUnavailableException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                logger.LogInformation("{Plugin} couldn't look for a game's box: {Message}", instance.Name, e.Message);
+                continue;
+            }
+            if (images.FirstOrDefault(i => i.Kind == BoxKind) is not { } box)
+                continue;
+            var dumpId = candidates[0];
+            var art = await db.DumpArt.FindAsync([dumpId], ct) ?? db.DumpArt.Add(new DumpArt { DumpId = dumpId, LookedUpAt = DateTime.UtcNow }).Entity;
+            try
+            {
+                if (await DownloadAsync(dumpId, box.Url, art.CoverFile, ct) is not { } saved)
+                    continue;
+                art.CoverFile = saved;
+            }
+            catch (HttpRequestException e)
+            {
+                logger.LogInformation("Couldn't download a box from {Plugin}: {Message}", instance.Name, e.Message);
+                continue;
+            }
+            await db.SaveChangesAsync(ct);
+            return await CachedAsync(db, titleId, ct);
+        }
+        return null;
     }
 
     /// <summary>
@@ -121,9 +178,33 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             .Select(x => x.Art)
             .FirstOrDefaultAsync(ct);
 
-    /// <summary>Whether a dump's art was looked up lately enough not to ask again.</summary>
+    /// <summary>The IDs a game's details are found by, such as Wikipedia's article, which one game's versions share.</summary>
+    public static readonly IReadOnlySet<string> DetailIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "wikipedia", "wikidata", "igdb", "igdb-slug" };
+
+    // What was kept, with what each answer adds: keys it didn't have, and new values for those it did, the first
+    // answer to give each winning.
+    private static string Joined(string kept, IEnumerable<IReadOnlyDictionary<string, string>?> answers)
+    {
+        Dictionary<string, string> joined;
+        try
+        {
+            joined = JsonSerializer.Deserialize<Dictionary<string, string>>(kept) ?? [];
+        }
+        catch (JsonException)
+        {
+            joined = [];
+        }
+        var given = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var answer in answers)
+            foreach (var (key, value) in answer ?? new Dictionary<string, string>())
+                if (value.Length > 0 && given.Add(key))
+                    joined[key] = value;
+        return JsonSerializer.Serialize(joined);
+    }
+
+    /// <summary>Whether a dump's art was looked up lately enough not to ask again: a cover found, or a lookup lately.</summary>
     public static System.Linq.Expressions.Expression<Func<DumpArt, bool>> Fresh(DateTime now) =>
-        a => a.Error == null ? a.Name != null || a.CoverFile != null || a.LookedUpAt > now - NotFoundAgain : a.LookedUpAt > now - FailedAgain;
+        a => a.Error == null ? a.CoverFile != null || a.LookedUpAt > now - NotFoundAgain : a.LookedUpAt > now - FailedAgain;
 
     private async Task<CachedCover?> CachedAsync(RomdexDbContext db, Guid titleId, CancellationToken ct)
     {
@@ -174,7 +255,7 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             foreach (var dumpId in await DueAsync(db, scope.ServiceProvider.GetRequiredService<LibraryViewBuilder>(), titleId, ct))
                 if (await LookUpAsync(dumpId, ct))
                     break;
-            return await CachedAsync(db, titleId, ct);
+            return await CachedAsync(db, titleId, ct) ?? await BoxAsync(titleId, ct);
         }
         catch (MetadataUnavailableException e)
         {
@@ -209,34 +290,54 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
 
             var art = await db.DumpArt.FindAsync([dumpId], ct) ?? db.DumpArt.Add(new DumpArt { DumpId = dumpId }).Entity;
             art.LookedUpAt = DateTime.UtcNow;
-            art.Error = null;
-            var found = false;
-            try
+            var asked = new IndexDumpFile(file.Name, file.Size, file.Crc32, file.Md5, file.Sha1);
+            // Every plugin is asked, in your order, and what each knows put together, the first to say each thing
+            // winning: one that knows the dump by another name, or has no cover, doesn't keep the rest from adding
+            // theirs, such as the IDs Hasheous links it by, which its details are found with. Once there's a cover and
+            // such an ID, the rest aren't asked, sparing sources with allowances. One that fails, or is busy, is
+            // passed over.
+            var results = new List<DumpMetadata>();
+            string? error = null;
+            foreach (var (instance, lookup) in lookups)
             {
-                DumpMetadata? result = null;
-                foreach (var (_, lookup) in lookups)
-                    if ((result = await lookup.LookUpAsync(new IndexDumpFile(file.Name, file.Size, file.Crc32, file.Md5, file.Sha1), ct)) is not null)
-                        break;
-                // What a lookup found replaces what was kept; what it didn't find, such as when a source is down or
-                // doesn't know the dump by its checksums, stays as it was.
-                if (result is not null)
+                try
                 {
-                    art.Name = result.Title ?? art.Name;
-                    if (result.Ids is { Count: > 0 } ids)
-                        art.IdsJson = JsonSerializer.Serialize(ids);
-                    if (result.Links is { Count: > 0 } links)
-                        art.LinksJson = JsonSerializer.Serialize(links);
-                    art.Description = result.Description ?? art.Description;
+                    if (await lookup.LookUpAsync(asked, ct) is { } result)
+                        results.Add(result);
                 }
-                if (result?.CoverUrl is { } cover && await DownloadAsync(dumpId, cover, art.CoverFile, ct) is { } saved)
-                    (art.CoverFile, found) = (saved, true);
-                else if (art.CoverFile is not null && CoverPath(art.CoverFile) is not null)
-                    found = true;
+                catch (Exception e) when (e is HttpRequestException or MetadataUnavailableException or TaskCanceledException && !ct.IsCancellationRequested)
+                {
+                    logger.LogInformation("{Plugin} couldn't look up {File}: {Message}", instance.Name, file.Name, e.Message);
+                    error ??= e.Message;
+                }
+                if (results.Any(r => r.CoverUrl is not null) && results.Any(r => r.Ids?.Keys.Any(DetailIds.Contains) == true))
+                    break;
             }
-            catch (HttpRequestException e)
+            // What the lookups found joins what was kept, a key at a time; what none found, such as when a source is
+            // down or doesn't know the dump by its checksums, stays as it was.
+            art.Name = results.Select(r => r.Title).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) ?? art.Name;
+            art.Description = results.Select(r => r.Description).FirstOrDefault(d => !string.IsNullOrWhiteSpace(d)) ?? art.Description;
+            art.IdsJson = Joined(art.IdsJson, results.Select(r => r.Ids));
+            art.LinksJson = Joined(art.LinksJson, results.Select(r => r.Links));
+            art.Error = results.Count == 0 ? error : null;
+            var found = false;
+            foreach (var cover in results.Select(r => r.CoverUrl).OfType<string>())
             {
-                art.Error = e.Message;
+                try
+                {
+                    if (await DownloadAsync(dumpId, cover, art.CoverFile, ct) is { } saved)
+                    {
+                        (art.CoverFile, found) = (saved, true);
+                        break;
+                    }
+                }
+                catch (HttpRequestException e)
+                {
+                    logger.LogInformation("Couldn't download a cover for {File}: {Message}", file.Name, e.Message);
+                }
             }
+            if (!found && art.CoverFile is not null && CoverPath(art.CoverFile) is not null)
+                found = true;
             await db.SaveChangesAsync(ct);
             return found;
         }

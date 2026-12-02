@@ -55,8 +55,11 @@ folder reads them too: put a list, such as `Sony - PlayStation 2 (Redump).json`,
 Metadata plugins look up games by their checksums, for the names people know them by, their covers and where else
 they're known, such as IGDB and Wikipedia. Then, by those, what each game is, for its page. They're asked about
 games in your library, and any other game shown, and only change how those are shown. The IGDB IDs they find also
-make one game of titles on other systems whose names differ. Romdex asks them in order; the first that knows each
-thing is used. Each scan that finds new games looks up their covers; **Tools → Look up missing covers** does it for
+make one game of titles on other systems whose names differ. Romdex asks them in order and puts together what each
+knows, the first to say each thing winning, until it has a cover and an ID a game's details are found by. One that
+fails is passed over. A game's version that no plugin linked to Wikipedia or IGDB borrows the IDs of the game's
+versions on other systems, Wikipedia finds a game's article by its IGDB name where Hasheous links none, and a game
+no plugin knows by its checksums gets libretro's picture of its box as its cover, when libretro thumbnails is on. Each scan that finds new games looks up their covers; **Tools → Look up missing covers** does it for
 every game in the library without one.
 
 - **Hasheous** (built in, off until you add it) looks games up at hasheous.org, for their names, covers, a short

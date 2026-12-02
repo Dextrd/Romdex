@@ -50,7 +50,7 @@ public sealed class HasheousFactory : IPluginFactory
 /// Hasheous, which maps the hashes in No-Intro's and Redump's DATs to games in IGDB and other databases. It answers only
 /// what a dump is called and looks like, by hash. Lookups and its images need no key.
 /// </summary>
-public sealed class Hasheous(HttpClient http, string baseUrl) : IMetadataPlugin
+public sealed partial class Hasheous(HttpClient http, string baseUrl) : IMetadataPlugin
 {
     public async Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken)
     {
@@ -98,6 +98,10 @@ public sealed class Hasheous(HttpClient http, string baseUrl) : IMetadataPlugin
         var ids = mapped.GroupBy(m => m.Source!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Id!);
         var links = mapped.Where(m => Uri.TryCreate(m.Link, UriKind.Absolute, out var link) && link.Scheme == Uri.UriSchemeHttps)
             .GroupBy(m => SourceName(m.Source!)).ToDictionary(g => g.Key, g => g.First().Link!);
+        // IGDB's name for the game, from its address, which Wikidata knows games by: Wikipedia finds the article by it
+        // where Hasheous doesn't link one.
+        if (links.TryGetValue("IGDB", out var igdb) && IgdbSlug().Match(igdb) is { Success: true } slug)
+            ids[IgdbSlugId] = slug.Groups[1].Value;
         // Hasheous' own description, which it has written by AI, in Markdown: kept as plain text.
         var description = found.Attributes?.FirstOrDefault(a => a.AttributeName == "AIDescription")?.Value is { ValueKind: JsonValueKind.String } text
             ? PlainText(text.GetString()!)
@@ -106,6 +110,12 @@ public sealed class Hasheous(HttpClient http, string baseUrl) : IMetadataPlugin
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The ID that holds IGDB's name for a game, such as <c>pixel-pond</c>.</summary>
+    public const string IgdbSlugId = "igdb-slug";
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^https://(?:www\.)?igdb\.com/games/([a-z0-9-]+)/?$")]
+    private static partial System.Text.RegularExpressions.Regex IgdbSlug();
 
     // Sites as people write them, where Hasheous runs the words together.
     private static string SourceName(string source) => source switch

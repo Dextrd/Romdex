@@ -75,6 +75,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
 
             await covers.CheckTitleAsync(titleId, CheckedLately, ct);
             (var ids, links, description) = await ArtAsync(db, titleId, ct);
+            ids = await SharedIdsAsync(db, games, titleId, ids, ct);
             cover = await covers.CoverChangedAsync(titleId, ct);
             // Each plugin's details as they come, where nothing was kept; what was kept stays until they're all in.
             var (details, images) = await DetailsAsync(db, titleId, ids, plugins, soFar =>
@@ -94,6 +95,20 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             _titles.TryRemove(titleId, out _);
             _soFar.TryRemove(titleId, out _);
         }
+    }
+
+    // One game's versions on other systems share the IDs its details are found by, such as its Wikipedia article: a
+    // version whose own dumps no source linked to them borrows its others', its own coming first.
+    private static async Task<Dictionary<string, string>> SharedIdsAsync(RomdexDbContext db, Games games, Guid titleId, Dictionary<string, string> ids,
+        CancellationToken ct)
+    {
+        if (CoverCache.DetailIds.All(ids.ContainsKey) || (await games.GetAsync(ct)).GetValueOrDefault(titleId) is not { } game)
+            return ids;
+        foreach (var other in game.Where(t => t.Title.Id != titleId))
+            foreach (var (key, value) in (await ArtAsync(db, other.Title.Id, ct)).Ids)
+                if (CoverCache.DetailIds.Contains(key))
+                    ids.TryAdd(key, value);
+        return ids;
     }
 
     // The IDs, links and description the title's dumps were found with, the best dump's first: one the library has,
@@ -155,7 +170,8 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             }
         }));
         var merged = Merge(answers.OfType<GameDetails>().ToList());
-        var images = pictures.Where(p => p is not null).SelectMany(p => p).ToList();
+        // A box is the game's cover, not one of its pictures (CoverCache).
+        var images = pictures.Where(p => p is not null).SelectMany(p => p).Where(i => i.Kind != CoverCache.BoxKind).ToList();
         // What was found before fills in what a lookup that failed didn't find, until it can be looked up again.
         if (error is not null)
         {
@@ -182,7 +198,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
 
     // The title's system and dumps, as its DAT names them: those the library has first, then the one preferred, so
     // pictures are of the version people have.
-    private static async Task<GameImageQuery?> ImageQueryAsync(RomdexDbContext db, Guid titleId, IReadOnlyDictionary<string, string> ids, CancellationToken ct)
+    internal static async Task<GameImageQuery?> ImageQueryAsync(RomdexDbContext db, Guid titleId, IReadOnlyDictionary<string, string> ids, CancellationToken ct)
     {
         var title = await db.Titles.AsNoTracking().Where(t => t.Id == titleId)
             .Select(t => new { System = t.System!.Name, t.PreferredDumpId }).FirstOrDefaultAsync(ct);

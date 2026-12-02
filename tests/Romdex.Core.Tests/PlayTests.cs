@@ -305,6 +305,65 @@ public sealed class PlayTests : IDisposable
     }
 
     [Fact]
+    public async Task Every_metadata_plugin_is_asked_and_what_each_knows_is_put_together()
+    {
+        var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
+        await SetUpAsync();
+        // TheGamesDB first, which has a cover but no IGDB or Wikipedia ID; then Hasheous, which links them.
+        _services.TheGamesDb = Md5(pond[0].Data);
+        _services.Hasheous[Md5(pond[0].Data)] = "Pixel Pond";
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.thegamesdb", Settings: JsonSerializer.SerializeToElement(new { apiKey = "tgdb-test" })));
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
+        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+
+        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        // TheGamesDB's name and summary, as it's first; and Wikipedia's review scores, by the article Hasheous linked.
+        Assert.Equal("Pixel Pond Deluxe", (await _api.GetTitleAsync(title.Id))!.KnownAs);
+        Assert.Equal("TheGamesDB", info.SummarySource);
+        Assert.Contains(info.Scores, s => s.Reviewer == "Metacritic");
+        Assert.Contains(info.Links, l => l.Site == "IGDB");
+        Assert.Equal(1, _services.Lookups);
+    }
+
+    [Fact]
+    public async Task Wikipedia_finds_a_games_article_by_its_IGDB_name_where_Hasheous_links_none()
+    {
+        var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
+        await SetUpAsync();
+        _services.Hasheous[Md5(pond[0].Data)] = "Pixel Pond";
+        _services.HasheousLinksWikipedia = false;
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
+        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+
+        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        Assert.Equal(("Wikipedia", "https://en.wikipedia.org/wiki/Pixel_Pond"), (info.SummarySource, info.SummaryUrl));
+    }
+
+    [Fact]
+    public async Task A_game_no_plugin_knows_by_its_checksums_gets_libretros_box_as_its_cover()
+    {
+        _dats.Dump(GameBoy, "Paper Kite (USA)", [".gb"]);
+        _dats.WriteDats();
+        await SetUpAsync();
+        _services.LibretroBoxes.Add("Paper Kite (USA)");
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.libretro-thumbnails"));
+        var title = Assert.Single((await _api.SearchCatalogueAsync("kite")).Items);
+
+        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
+        Assert.Contains("/Nintendo - Game Boy/Named_Boxarts/Paper Kite (USA).png", _services.Pictures);
+        // It's the cover, not one of the game's pictures.
+        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        Assert.DoesNotContain(info.Images, i => i.Kind == "box");
+    }
+
+    [Fact]
     public async Task A_games_page_has_libretros_pictures_of_the_dump_the_library_has()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
@@ -327,7 +386,8 @@ public sealed class PlayTests : IDisposable
         // Kept, and the lists of what libretro has read once.
         Assert.Equal(FakeServices.Png, await client.GetByteArrayAsync(info.Images[0].Url));
         Assert.Equal(2, _services.Pictures.Count);
-        Assert.Equal(2, _services.LibretroLists);
+        // Its boxes, title screens and screenshots, each listed once.
+        Assert.Equal(3, _services.LibretroLists);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"api/v1/titles/{title.Id}/images/2")).StatusCode);
     }
 
@@ -497,6 +557,12 @@ public sealed class PlayTests : IDisposable
         /// <summary>Game names Hasheous knows, by MD5.</summary>
         public Dictionary<string, string> Hasheous { get; } = [];
 
+        /// <summary>Whether Hasheous links games to Wikipedia, or only to IGDB.</summary>
+        public bool HasheousLinksWikipedia { get; set; } = true;
+
+        /// <summary>Box art libretro has for the Game Boy, by dump name.</summary>
+        public List<string> LibretroBoxes { get; } = [];
+
         public int Lookups { get; private set; }
         public int WikipediaLookups { get; private set; }
         public int LibretroLists { get; private set; }
@@ -546,7 +612,7 @@ public sealed class PlayTests : IDisposable
                             metadata = new[]
                             {
                                 new { id = "42", status = "Mapped", source = "IGDB", link = "https://www.igdb.com/games/pixel-pond" },
-                                new { id = "https://en.wikipedia.org/wiki/Pixel_Pond", status = "Mapped", source = "Wikipedia", link = "https://en.wikipedia.org/wiki/Pixel_Pond" },
+                                new { id = "https://en.wikipedia.org/wiki/Pixel_Pond", status = HasheousLinksWikipedia ? "Mapped" : "NotMapped", source = "Wikipedia", link = "https://en.wikipedia.org/wiki/Pixel_Pond" },
                                 new { id = "", status = "NotMapped", source = "Steam", link = "" },
                             },
                             attributes = new object[]
@@ -601,6 +667,8 @@ public sealed class PlayTests : IDisposable
                           "Q2":{"labels":{"en":{"value":"Lilypad Soft"}}},"Q4":{"labels":{"en":{"value":"puzzle video game"}}},
                           "Q5":{"labels":{"en":{"value":"Rana Croak"}}},"Q6":{"labels":{"en":{"value":"Pond Tales"}}}}}
                         """);
+                case "query.wikidata.org" when path == "/sparql" && Uri.UnescapeDataString(url.Query).Contains("wdt:P5794 \"pixel-pond\""):
+                    return Json("""{"results":{"bindings":[{"article":{"value":"https://en.wikipedia.org/wiki/Pixel_Pond"}}]}}""");
                 case "query.wikidata.org" when path == "/sparql" && Uri.UnescapeDataString(url.Query).Contains("?parent"):
                     return Json("""{"results":{"bindings":[{"parent":{"value":"http://www.wikidata.org/entity/Q7"},"parentLabel":{"value":"Pond Universe"}}]}}""");
                 case "query.wikidata.org" when path == "/sparql" && Uri.UnescapeDataString(url.Query).Contains("* wd:Q7 "):
@@ -620,6 +688,7 @@ public sealed class PlayTests : IDisposable
                     {
                         "/Nintendo%20-%20Game%20Boy/Named_Titles/" => Html("""<a href="Pixel%20Pond%20(Europe).png">x</a> <a href="Pixel%20Pond%20(USA).png">x</a>"""),
                         "/Nintendo%20-%20Game%20Boy/Named_Snaps/" => Html("""<a href="../">..</a> <a href="Pixel%20Pond%20(Europe).png">x</a>"""),
+                        "/Nintendo%20-%20Game%20Boy/Named_Boxarts/" => Html(string.Concat(LibretroBoxes.Select(b => $"<a href=\"{Uri.EscapeDataString(b)}.png\">x</a> "))),
                         _ => new HttpResponseMessage(HttpStatusCode.NotFound),
                     };
                 case "thumbnails.libretro.com":

@@ -110,7 +110,11 @@ public sealed class Wikipedia(HttpClient http, string wikidata = "https://www.wi
 
     public async Task<GameDetails?> DetailsAsync(IReadOnlyDictionary<string, string> ids, CancellationToken cancellationToken)
     {
-        if (!ids.TryGetValue("wikipedia", out var link) || Article(link) is not var (site, title))
+        // The article Hasheous links, or failing that, the English one Wikidata says is of the game IGDB has by name.
+        var link = ids.GetValueOrDefault("wikipedia");
+        if ((link is null || Article(link) is null) && ids.GetValueOrDefault("igdb-slug") is { Length: > 0 } slug)
+            link = await ArticleByIgdbAsync(slug, cancellationToken);
+        if (link is null || Article(link) is not var (site, title))
             return null;
 
         // The article's Wikidata item, its opening as text, and its wikitext for the review box, in one request.
@@ -264,6 +268,20 @@ public sealed class Wikipedia(HttpClient http, string wikidata = "https://www.wi
         return (await QueryAsync(query, ct)).Select(b => Binding(b, "gameLabel"))
             // A game with no name in either language is labelled by its ID.
             .OfType<string>().Where(name => !IsItem(name)).Distinct().ToList();
+    }
+
+    // The English Wikipedia article of the game Wikidata has IGDB's name for (its IGDB game ID, P5794); null for none.
+    private async Task<string?> ArticleByIgdbAsync(string slug, CancellationToken ct)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(slug, "^[a-z0-9-]+$"))
+            return null;
+        var rows = await QueryAsync($$"""
+            SELECT ?article WHERE {
+              ?item wdt:P5794 "{{slug}}" .
+              ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> .
+            } LIMIT 1
+            """, ct);
+        return rows.Select(r => Binding(r, "article")).FirstOrDefault(a => a is not null);
     }
 
     // What Wikidata's query service answers, row by row; none when it can't.

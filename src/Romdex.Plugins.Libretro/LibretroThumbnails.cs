@@ -19,7 +19,7 @@ public sealed class LibretroThumbnailsFactory : IPluginFactory
         Version = "0.1.0",
         Type = PluginType.Metadata,
         ContractVersion = ContractVersions.Metadata.ToString(),
-        Description = "Adds a title screen and a screenshot to a game's page, from libretro's thumbnails, which RetroArch uses. It finds them by the names "
+        Description = "Adds a title screen and a screenshot to a game's page, and its box as its cover when nothing else has one, from libretro's thumbnails, which RetroArch uses. It finds them by the names "
                       + "No-Intro's and Redump's DATs give games, so it needs no account and sends nothing about your library: it reads the list of what "
                       + "libretro has for a system once a week.",
         Homepage = "https://github.com/libretro-thumbnails/libretro-thumbnails",
@@ -48,7 +48,8 @@ public sealed class LibretroThumbnailsFactory : IPluginFactory
 }
 
 /// <summary>
-/// libretro's thumbnails: for each system, by the name its DAT gives a dump, a box, a title screen and a screenshot.
+/// libretro's thumbnails: for each system, by the name its DAT gives a dump, a box, a title screen and a screenshot. The
+/// box is a game's cover when no plugin knows its dumps by their checksums.
 /// The list of what it has for a system is read once a week and kept, so a game is found without asking after it.
 /// </summary>
 public sealed partial class LibretroThumbnails(HttpClient http, string folder, string baseUrl) : IMetadataPlugin
@@ -57,7 +58,7 @@ public sealed partial class LibretroThumbnails(HttpClient http, string folder, s
     public static readonly TimeSpan ListAgain = TimeSpan.FromDays(7);
 
     // What's shown, by libretro's folder for it.
-    private static readonly (string Folder, string Kind)[] Kinds = [("Named_Titles", "title"), ("Named_Snaps", "screenshot")];
+    private static readonly (string Folder, string Kind)[] Kinds = [("Named_Boxarts", "box"), ("Named_Titles", "title"), ("Named_Snaps", "screenshot")];
 
     private const string Source = "libretro thumbnails";
 
