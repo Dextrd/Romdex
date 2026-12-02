@@ -249,6 +249,12 @@ public sealed class DownloadService(
         switch (status.State)
         {
             case FetchState.Completed:
+                // Once, by whichever hears first: the fetch that started it, or the watcher following fetches, which may
+                // have read it as fetching a moment before. Both queuing it ran it twice, the second finding its files
+                // gone and failing a download that was filed.
+                if (await db.Downloads.Where(d => d.Id == item.Id && d.State == DownloadState.Fetching)
+                        .ExecuteUpdateAsync(u => u.SetProperty(d => d.State, DownloadState.Queued), ct) == 0)
+                    return;
                 await QueueAsync(item, accept: false, ct);
                 break;
             case FetchState.Failed:
