@@ -325,7 +325,9 @@ public sealed class PlayTests : IDisposable
         Assert.Equal("TheGamesDB", info.SummarySource);
         Assert.Contains(info.Scores, s => s.Reviewer == "Metacritic");
         Assert.Contains(info.Links, l => l.Site == "IGDB");
-        Assert.Equal(1, _services.Lookups);
+        // Asked in the background when added, and again if that was before the last plugin was: a lookup with fewer
+        // plugins than are on isn't one lately.
+        Assert.InRange(_services.Lookups, 1, 2);
     }
 
     [Fact]

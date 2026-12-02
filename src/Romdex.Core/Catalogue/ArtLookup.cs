@@ -75,7 +75,8 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
             var candidates = await CandidatesAsync(db, scope.ServiceProvider.GetRequiredService<LibraryViewBuilder>(), titleId, ct);
             var since = DateTime.UtcNow - lately;
-            var checkedLately = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId) && a.LookedUpAt > since)
+            var asked = AskedOf((await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct)).Select(p => p.Instance));
+            var checkedLately = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId) && a.LookedUpAt > since && a.AskedOf == asked)
                 .Select(a => a.DumpId).ToListAsync(ct);
             due = candidates.Except(checkedLately).ToList();
         }
@@ -98,12 +99,13 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
     }
 
     /// <summary>
-    /// Has every dump's lookup counted as old, as when a metadata plugin is added or changed: what each found stays,
-    /// but the next look at a game asks every plugin again, the new one too, rather than taking what's kept as all
-    /// there is. A dump with a cover isn't looked up again in the background for it, only when its game is shown.
+    /// Which metadata plugins a lookup asks, as they're set up: their order and settings. A dump looked up with others,
+    /// such as before one was added, turned on or set up differently, isn't one looked up lately, so a game shown after
+    /// asks them all again, the new one too; what each found before stays.
     /// </summary>
-    public static Task ExpireAsync(RomdexDbContext db, CancellationToken ct) =>
-        db.DumpArt.ExecuteUpdateAsync(s => s.SetProperty(a => a.LookedUpAt, DateTime.UnixEpoch), ct);
+    public static string AskedOf(IEnumerable<PluginInstance> plugins) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join('\n', plugins.Select(p => $"{p.Id}:{p.SettingsJson}")))))[..16];
 
     /// <summary>What a picture of a game's box is called among its pictures, such as libretro's.</summary>
     public const string BoxKind = "box";
@@ -287,10 +289,13 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
             var now = DateTime.UtcNow;
-            var kept = db.DumpArt.AsNoTracking().Where(a => a.DumpId == dumpId);
-            if (lately is { } within ? await kept.AnyAsync(a => a.LookedUpAt > now - within, ct) : await kept.Where(Fresh(now)).AnyAsync(ct))
-                return false;
             var lookups = await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct);
+            var askedOf = AskedOf(lookups.Select(l => l.Instance));
+            var kept = db.DumpArt.AsNoTracking().Where(a => a.DumpId == dumpId);
+            if (lately is { } within
+                    ? await kept.AnyAsync(a => a.LookedUpAt > now - within && a.AskedOf == askedOf, ct)
+                    : await kept.Where(Fresh(now)).AnyAsync(ct))
+                return false;
             var files = await db.DumpFiles.AsNoTracking().Where(f => f.DumpId == dumpId).OrderBy(f => f.Name).ToListAsync(ct);
             // A disc's first track says which disc it is; its sheet is only text.
             if (lookups.Count == 0 || (files.FirstOrDefault(f => !LibraryViewBuilder.IsSheet(f.Name)) ?? files.FirstOrDefault()) is not { } file)
@@ -298,6 +303,7 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
 
             var art = await db.DumpArt.FindAsync([dumpId], ct) ?? db.DumpArt.Add(new DumpArt { DumpId = dumpId }).Entity;
             art.LookedUpAt = DateTime.UtcNow;
+            art.AskedOf = askedOf;
             var asked = new IndexDumpFile(file.Name, file.Size, file.Crc32, file.Md5, file.Sha1);
             // Every plugin is asked, in your order, and what each knows put together, the first to say each thing
             // winning: one that knows the dump by another name, or has no cover, doesn't keep the rest from adding

@@ -115,6 +115,12 @@ public class DumpArt
 
     /// <summary>Why the lookup failed, when it did: it's tried again later.</summary>
     public string? Error { get; set; }
+
+    /// <summary>
+    /// Which metadata plugins it was looked up with, as they were set up then: a lookup with others, such as before
+    /// one was added or set up differently, isn't one lately however new it is.
+    /// </summary>
+    public string? AskedOf { get; set; }
 }
 
 /// <summary>
