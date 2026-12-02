@@ -414,7 +414,9 @@ public sealed class DownloadSignal
 public sealed class RetrievalTargets(RomdexDbContext db, LibraryViewBuilder views, Catalogue.Preferences preferences)
 {
     /// <param name="regions">Only dumps of any of these regions, or World; null or empty for every region.</param>
-    public async Task<RetrievalTarget?> ForAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null)
+    /// <param name="includeNever">Dumps only of regions never to be fetched too.</param>
+    public async Task<RetrievalTarget?> ForAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null,
+        bool includeNever = false)
     {
         var title = await db.Titles.AsNoTracking().Include(t => t.System).FirstOrDefaultAsync(t => t.Id == titleId, ct);
         if (title is null)
@@ -431,7 +433,7 @@ public sealed class RetrievalTargets(RomdexDbContext db, LibraryViewBuilder view
         int Place(Dump d) => order.IndexOf(d.Id) is var at and >= 0 ? at : int.MaxValue;
         var wanted = dumpId is { } id ? dumps.FirstOrDefault(d => d.Id == id)?.Name : null;
         var ordered = dumps
-            .Where(d => d.Name == wanted || prefs.TierOf(Split(d.Regions)) != RegionTier.Never && Covers(d, regions))
+            .Where(d => d.Name == wanted || (includeNever || prefs.TierOf(Split(d.Regions)) != RegionTier.Never) && Covers(d, regions))
             .OrderBy(Place).ThenBy(d => d.Name, StringComparer.Ordinal);
         return new RetrievalTarget(title.System.Name, title.Name, ordered.Select(d => new TargetDump(
                 d.Name, Split(d.Regions), d.Serial,

@@ -5,6 +5,7 @@
 @inject RomdexClient Api
 @inject Notices Notices
 @inject AuthState Auth
+@inject RequestTracker Tracker
 
 @*
     Your wishlist: games you'd like, a view of the Library, as Melodex's is a tab of it. Each can be got once something
@@ -57,7 +58,7 @@ else
                             @if (Wishlist.CanFetch)
                             {
                                 <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
-                                            OnClick="() => _getting1 = item" />
+                                            OnClick="() => Tracker.GetAsync(item.TitleId, item.DumpId, item.Name)" />
                             }
                             <IconButton Icon="wished" On="true" Title="Take it off your wishlist" OnClick="() => RemoveAsync(item)" />
                         </td>
@@ -68,14 +69,8 @@ else
     </div>
 }
 
-@if (_getting1 is { } one)
-{
-    <GetDialog TitleId="one.TitleId" DumpId="one.DumpId" Name="@one.Name" OnClose="() => _getting1 = null" />
-}
-
 @code {
     private bool _getting;
-    private WishlistItem? _getting1;
 
     private async Task GetAllAsync()
     {

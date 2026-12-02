@@ -117,6 +117,24 @@ public sealed class RequestTracker : IDisposable
     /// </summary>
     /// <param name="title">What was asked for, such as the game's name.</param>
     /// <param name="replaced">What it replaces, from Review, said when it's done.</param>
+    /// <summary>
+    /// Gets a title, or one of its dumps, as a Get button does, with no more to it: its requests start, and a
+    /// notification says so, then another once they're done, as Melodex's do.
+    /// </summary>
+    public async Task GetAsync(Guid titleId, Guid? dumpId, string name)
+    {
+        TitleFetch fetch;
+        try
+        {
+            fetch = await api.FetchTitleAsync(titleId, dumpId);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            fetch = new TitleFetch(null, [$"Couldn't get it: {e.Message}"]);
+        }
+        Asked(name, fetch);
+    }
+
     public void Asked(string title, TitleFetch fetch, string? replaced = null)
     {
         var requests = fetch.Requests ?? [];

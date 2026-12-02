@@ -103,22 +103,38 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
             .ToList();
     }
 
-    /// <summary>Tries a request's next offer, passing over what was turned away; out of offers, it's failed.</summary>
+    /// <summary>
+    /// Tries a request's next offer, passing over what was turned away. One for some regions, out of their offers, goes
+    /// on to the title's other regions in the order you'd want them, wanted then fallback, but only those better than a
+    /// copy the library has. Out of offers altogether, it's failed, saying what's offered of regions never to be fetched.
+    /// </summary>
     private async Task NextAsync(Request request, CancellationToken ct)
     {
         var replaces = request.Replaces?.Split('|').Select(Guid.Parse).ToList();
         var regions = request.Regions.Length == 0 ? null : request.Regions.Split(',');
         var result = await search.FetchBestAsync(request.TitleId, request.DumpId, ct, replaces, regions, request.Id);
+        var problems = (result?.Problems ?? ["There's no such title any more."]).ToList();
+        string? inPlace = null;
+        if (result is { Item: null } && regions is not null && request.DumpId is null && await OtherRegionsAsync(request.TitleId, regions, ct) is { Count: > 0 } others)
+        {
+            var other = await search.FetchBestAsync(request.TitleId, null, ct, replaces, others, request.Id);
+            if (other?.Item is not null)
+                (result, inPlace) = (other, $"No {string.Join(", ", regions)} dump could be fetched, so the next best: ");
+            else
+                problems.AddRange(other?.Problems ?? []);
+        }
         if (result?.Item is not null)
         {
             request.State = RequestState.Active;
-            request.Message = $"Fetching {result.Item.Name} from {result.Item.Source}";
+            request.Message = $"{inPlace}Fetching {result.Item.Name} from {result.Item.Source}";
         }
         else
         {
             var tried = await db.Downloads.AsNoTracking().Where(d => d.RequestId == request.Id).OrderBy(d => d.CreatedAt)
                 .Select(d => new { d.Source, d.Name, d.Message }).ToListAsync(ct);
-            var why = tried.Select(t => $"{t.Source}, {t.Name}: {t.Message}").Concat(result?.Problems ?? ["There's no such title any more."]);
+            var why = tried.Select(t => $"{t.Source}, {t.Name}: {t.Message}").Concat(problems.Distinct());
+            if (request.DumpId is null && await NeverOfferedAsync(request.TitleId, ct) is { } never)
+                why = why.Append(never);
             request.State = RequestState.Failed;
             request.Message = string.Join(" ", why.Select(w => w.TrimEnd('.') + "."));
             logger.LogWarning("Couldn't fetch {Title}{Regions}: {Why}", request.TitleId, request.Regions.Length > 0 ? $" ({request.Regions})" : "", request.Message);
@@ -126,6 +142,51 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
         request.UpdatedAt = DateTime.UtcNow;
         db.Update(request);
         await db.SaveChangesAsync(ct);
+    }
+
+    // The title's system's preferences and its view, for ranking its dumps' regions.
+    private async Task<(SystemPreferences Prefs, TitleView View)?> RankingAsync(Guid titleId, CancellationToken ct)
+    {
+        var title = await db.Titles.AsNoTracking().Include(t => t.System).FirstOrDefaultAsync(t => t.Id == titleId, ct);
+        if (title is null)
+            return null;
+        var owner = title.System!.BiosForId ?? title.SystemId;
+        if ((await views.GetAsync(owner, ct))?.ById.GetValueOrDefault(titleId) is not { } view)
+            return null;
+        var (prefs, _) = await preferences.GetAsync((await db.Systems.AsNoTracking().FirstAsync(s => s.Id == owner, ct)).Name, ct);
+        return (prefs, view);
+    }
+
+    // The regions to go on to once those asked for are out of offers: the title's dumps' other regions that aren't never
+    // to be fetched and come before the best copy the library has, if it has one. The search ranks their dumps as you'd
+    // want them.
+    private async Task<IReadOnlyList<string>?> OtherRegionsAsync(Guid titleId, IReadOnlyList<string> asked, CancellationToken ct)
+    {
+        if (await RankingAsync(titleId, ct) is not var (prefs, view))
+            return null;
+        var had = view.Have is { } have ? prefs.RankOf(have.Regions) : int.MaxValue;
+        return view.Dumps.Where(d => !d.Hidden && d.Tier != RegionTier.Never).SelectMany(d => d.Regions)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(r => !asked.Contains(r, StringComparer.OrdinalIgnoreCase) && prefs.TierOf(r) != RegionTier.Never && prefs.RankOf([r]) < had)
+            .OrderBy(r => prefs.RankOf([r])).ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    // What the retrievers offer of the title's dumps only of regions never to be fetched, said but not fetched: their
+    // dump's own Get fetches one all the same.
+    private async Task<string?> NeverOfferedAsync(Guid titleId, CancellationToken ct)
+    {
+        if (await RankingAsync(titleId, ct) is not var (prefs, view) || prefs.Never.Count == 0)
+            return null;
+        var never = view.Dumps.Where(d => d.Tier == RegionTier.Never).Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
+        if (never.Count == 0 || await search.SearchAsync(titleId, null, ct, prefs.Never, includeNever: true) is not { } found)
+            return null;
+        var offered = found.Offers.Where(o => o.TurnedAway is null && o.Candidate.DumpName is { } name && never.Contains(name))
+            .GroupBy(o => o.Candidate.DumpName!, StringComparer.Ordinal)
+            .Select(g => $"{g.Key} ({string.Join(", ", g.Select(o => o.Plugin).Distinct())})")
+            .ToList();
+        return offered.Count == 0 ? null
+            : $"Offered only in regions never to be fetched, so not fetched: {string.Join("; ", offered)}. Get one from its dump to fetch it anyway";
     }
 
     /// <summary>

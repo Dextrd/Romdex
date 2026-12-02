@@ -25,7 +25,11 @@ rest. The old Downloads page's links go there.
    plugin that searches and fetches the best offer straight away: one the plugin says is the dump you want, then one
    whose checksums its source vouches for, then the one the plugin is surest of, in your plugins' order. If what
    arrives is another game, or fails, the next offer is tried, as Melodex does; anything turned away before is passed
-   over.
+   over. A request for a region that runs out of offers goes on to the game's other regions in the order you'd want
+   them, wanted then fallback, but only those better than a copy you have. One that runs out altogether says what was
+   offered of your never regions, without fetching it: a dump's own **Get** fetches it all the same. **Get** asks
+   straight away, with a notification in the corner, and another when it's done; a game on more than one system
+   found under **Search** is got for the first it's missing from, and any other from its own page.
 2. **Identified.** Every file is hashed, inside zips and 7z archives too, with and without a header, and matched
    against the catalogue. What it holds whole are its dumps.
 3. **Decided.** A dump you already have isn't filed again. Another dump of a game you have, such as another region,

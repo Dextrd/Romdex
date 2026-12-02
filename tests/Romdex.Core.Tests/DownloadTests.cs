@@ -530,12 +530,54 @@ public sealed class DownloadTests : IDisposable
         _plugin.DumpNames["korea"] = "Tide Bell (Korea)";
         var fetch = await _api.FetchTitleAsync(title.Id);
         Assert.Null(fetch.Download);
-        Assert.Contains("Nothing offered is of Japan.", fetch.Problems);
+        // Nor once the fallback regions are tried in its place; it's said, though, as the never region's offer.
+        var why = Assert.Single(fetch.Problems);
+        Assert.Contains("Nothing offered is of Japan.", why);
+        Assert.Contains("Nothing offered is of USA or Europe.", why);
+        Assert.Contains("Offered only in regions never to be fetched, so not fetched: Tide Bell (Korea)", why);
 
         // Asked for by name, it's fetched all the same.
         var korean = (await _api.GetTitleAsync(title.Id))!.Dumps.Single(d => d.Name == "Tide Bell (Korea)");
         await _api.SearchDownloadsAsync(title.Id, korean.Id);
         Assert.Contains("Tide Bell (Korea)", _plugin.Searches[^1].Target.Dumps.Select(d => d.Name));
+    }
+
+    [Fact]
+    public async Task A_region_out_of_offers_goes_on_to_the_next_best_and_says_what_never_regions_offer()
+    {
+        _dats.Dump(Handheld, "Tide Bell (Europe)", [".gb"]);
+        var usa = _dats.Dump(Handheld, "Tide Bell (USA)", [".gb"], cloneOf: "Tide Bell (Europe)");
+        var japan = _dats.Dump(Handheld, "Tide Bell (Japan)", [".gb"], cloneOf: "Tide Bell (Europe)");
+        var korea = _dats.Dump(Handheld, "Tide Bell (Korea)", [".gb"], cloneOf: "Tide Bell (Europe)");
+        _dats.WriteDats();
+        await SetUpAsync();
+        var system = Assert.Single(await _api.ListSystemsAsync());
+        await _api.SetSystemPreferencesAsync(system.Id, SystemPreferences.Default with { Wanted = ["Europe"], Fallback = ["USA", "Japan"], Never = ["Korea"] });
+        var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
+
+        // No one has the European release: the American comes next, before the Japanese.
+        _plugin.Drop("jp", ("j.gb", japan[0].Data));
+        _plugin.DumpNames["jp"] = "Tide Bell (Japan)";
+        _plugin.Drop("us", ("u.gb", usa[0].Data));
+        _plugin.DumpNames["us"] = "Tide Bell (USA)";
+        _plugin.Drop("kr", ("k.gb", korea[0].Data));
+        _plugin.DumpNames["kr"] = "Tide Bell (Korea)";
+        var request = Assert.Single((await _api.FetchTitleAsync(title.Id)).Requests!);
+        Assert.Equal(["Europe"], request.Regions);
+        request = await SettleAsync(request.Id);
+        Assert.Equal(RequestState.Done, request.State);
+        var got = (await _api.GetTitleAsync(title.Id))!;
+        Assert.Equal(DumpStatus.Good, got.Dumps.Single(d => d.Name == "Tide Bell (USA)").Status);
+        Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Japan)").Status);
+
+        // With the American one had, nothing's better but the European: the request fails, saying what the never
+        // region has, which isn't fetched.
+        request = await SettleAsync(Assert.Single((await _api.FetchTitleAsync(title.Id)).Requests!).Id);
+        Assert.Equal(RequestState.Failed, request.State);
+        Assert.Contains("Offered only in regions never to be fetched, so not fetched: Tide Bell (Korea)", request.Message);
+        got = (await _api.GetTitleAsync(title.Id))!;
+        Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Japan)").Status);
+        Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Korea)").Status);
     }
 
     [Fact]

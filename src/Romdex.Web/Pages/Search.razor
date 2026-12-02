@@ -1,6 +1,7 @@
 @page "/search"
 @using Microsoft.AspNetCore.Components.Web.Virtualization
 @inject RomdexClient Api
+@inject RequestTracker Tracker
 @inject NavigationManager Nav
 @inject AuthState Auth
 @inject GameLayout Layout
@@ -58,7 +59,7 @@ else
                           Fit="GameTile.BestFit(game.Titles)?.Fit" WantedMissing="GameTile.BestFit(game.Titles)?.WantedMissing">
                     @if (CanGet && game.Status != TitleStatus.Owned)
                     {
-                        <IconButton Icon="get" Title="@($"Get {game.Name}")" Class="small" OnClick="() => _getting = game" />
+                        <IconButton Icon="get" Title="@($"Get {game.Name}")" Class="small" OnClick="() => GetAsync(game)" />
                     }
                 </GameTile>
         </TileGrid>
@@ -85,7 +86,7 @@ else
                             @if (CanGet)
                             {
                                 <td class="actions">
-                                    @if (game.Status != TitleStatus.Owned) { <IconButton Icon="get" Title="@($"Get {game.Name}")" OnClick="() => _getting = game" /> }
+                                    @if (game.Status != TitleStatus.Owned) { <IconButton Icon="get" Title="@($"Get {game.Name}")" OnClick="() => GetAsync(game)" /> }
                                 </td>
                             }
                         </tr>
@@ -98,13 +99,6 @@ else
             </table>
         </div>
     }
-}
-
-@if (_getting is not null)
-{
-    @* The game on the system it's missing from, first: any title of an owned game is, as it isn't offered otherwise. *@
-    var wanted = _getting.Titles.Where(t => t.Status != TitleStatus.Owned).ToList();
-    <GetDialog TitleId="wanted[0].Id" Name="@_getting.Name" Versions="@wanted.Select(t => (t.Id, Short(t.SystemId))).ToList()" OnClose="() => _getting = null" />
 }
 
 @code {
@@ -128,7 +122,12 @@ else
     private int _searched;
     private string? _error;
     private int _search;
-    private GameSummary? _getting;
+    // The game on the first system it's missing from, with no more to it than a notification: any title of an owned
+    // game is, as Get isn't offered otherwise. Another system's is got from its own page.
+    private Task GetAsync(GameSummary game) =>
+        game.Titles.FirstOrDefault(t => t.Status != TitleStatus.Owned) is { } wanted
+            ? Tracker.GetAsync(wanted.Id, null, game.Name)
+            : Task.CompletedTask;
 
     // Getting a game asks the retrievers that search for it.
     private bool CanGet => Auth.May(UserPermissions.Download);

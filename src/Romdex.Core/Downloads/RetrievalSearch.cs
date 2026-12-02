@@ -19,9 +19,11 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
 
     /// <summary>Every retriever's offers for a title, best first, with what was turned away before marked. Null for no such title.</summary>
     /// <param name="regions">Only for dumps of these regions, as a request for some wanted regions is; null for every region.</param>
-    public async Task<DownloadSearchResult?> SearchAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null)
+    /// <param name="includeNever">Dumps of regions never to be fetched too, to say what's offered of them.</param>
+    public async Task<DownloadSearchResult?> SearchAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null,
+        bool includeNever = false)
     {
-        if (await targets.ForAsync(titleId, dumpId, ct, regions) is not { } target)
+        if (await targets.ForAsync(titleId, dumpId, ct, regions, includeNever) is not { } target)
             return null;
         var searching = await plugins.WithAsync(RetrievalCapabilities.Search, ct);
         var answers = await Task.WhenAll(searching.Select(async p =>
