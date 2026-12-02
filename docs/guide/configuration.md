@@ -39,7 +39,9 @@ everything shown. Pausing one that's fetching stops that fetch; resumed, it fetc
 
 Under **Activity → Tasks**, a scan, a format, a catalogue update and a cover lookup each open on a list of what they
 did, row by row, which fills in as they go: each file hashed and the game it matched, or that it waits under Review;
-each file moved and where to; each system's DAT imported; each game's cover looked up. A task's list is written under
+each file moved and where to; each system's DAT imported; each game's cover looked up. A row about a game has its
+cover beside it, as Melodex's have their album's, and the cover opens the game; a file that matched nothing keeps a
+plain file icon. A task's list is written under
 `data/tasks` when it finishes, and kept for as long as **Settings → Log → How long it's kept** says, 30 days to start
 with.
 

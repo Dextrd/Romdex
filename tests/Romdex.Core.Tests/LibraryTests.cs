@@ -238,7 +238,7 @@ public sealed class LibraryTests : IDisposable
         // On the scan's list, what matches nothing waits under Review, and what couldn't be read says why.
         var scan = (await _api.ListTasksAsync()).First(t => t.Kind == "library-scan");
         var rows = (await _api.GetTaskRowsAsync(scan.Id))!.Rows.ToDictionary(r => r.Key);
-        Assert.Equal((TaskRowState.Review, "review"), (rows["Handheld/homebrew.gb"].State, rows["Handheld/homebrew.gb"].Href));
+        Assert.Equal((TaskRowState.Review, "review", (string?)null), (rows["Handheld/homebrew.gb"].State, rows["Handheld/homebrew.gb"].Href, rows["Handheld/homebrew.gb"].CoverUrl));
         Assert.Equal(TaskRowState.Review, rows["Handheld/Name Only (USA).gb"].State);
         Assert.Equal(TaskRowState.Failed, rows["Handheld/damaged.zip"].State);
     }
@@ -260,6 +260,8 @@ public sealed class LibraryTests : IDisposable
         var row = Assert.Single((await _api.GetTaskRowsAsync(first.Id))!.Rows);
         Assert.Equal((TaskRowState.Done, "Cache Runner (USA)", "Handheld/cache.gb"), (row.State, row.Title, row.Subtitle));
         Assert.StartsWith("titles/", row.Href);
+        // With the game's cover, as Melodex's has the album's.
+        Assert.Equal($"api/v1/{row.Href}/cover", row.CoverUrl);
         var catalogue = (await _api.ListTasksAsync()).First(t => t.Kind == "catalogue-refresh");
         Assert.Equal(TaskRowState.Done, Assert.Single((await _api.GetTaskRowsAsync(catalogue.Id))!.Rows).State);
 

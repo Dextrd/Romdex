@@ -179,11 +179,12 @@ else
                 var requestOpen = _open.Contains(request.Id);
                 <div class="request" id="request-@request.Id" data-flip="request-@request.Id" @key="request.Id">
                     <div class="request-head">
-                        <div class="request-toggle" @onclick="() => Toggle(request.Id)">
+                        <div class="request-toggle with-cover" @onclick="() => Toggle(request.Id)">
                             <button class="chevron-button" aria-expanded="@(requestOpen ? "true" : "false")" aria-label="@(requestOpen ? "Hide its attempts" : "Show its attempts")"
                                     @onclick="() => Toggle(request.Id)" @onclick:stopPropagation="true">
                                 <span class="chevron @(requestOpen ? "open" : "")" aria-hidden="true"></span>
                             </button>
+                            <Cover Url="@request.Cover" />
                             <span class="request-title">
                                 <a href="titles/@request.Title.Id" @onclick:stopPropagation="true">@(request.Dump?.Name ?? request.Title.Name)</a>
                                 @if (request.Regions.Count > 0) { <span class="request-by small muted">@string.Join(", ", request.Regions)</span> }
@@ -206,10 +207,15 @@ else
             var open = _open.Contains(arrival.Id);
             <div class="request" id="request-@arrival.Id" data-flip="arrival-@arrival.Id" @key="arrival.Id">
                 <div class="request-head">
-                    <button class="request-toggle" aria-expanded="@(open ? "true" : "false")" @onclick="() => Toggle(arrival.Id)">
-                        <span class="chevron @(open ? "open" : "")" aria-hidden="true"></span>
+                    @* With the cover of the game it matched; a placeholder until it's matched one, or when it matches none. *@
+                    <div class="request-toggle with-cover" @onclick="() => Toggle(arrival.Id)">
+                        <button class="chevron-button" aria-expanded="@(open ? "true" : "false")" aria-label="@(open ? "Hide what it brought" : "Show what it brought")"
+                                @onclick="() => Toggle(arrival.Id)" @onclick:stopPropagation="true">
+                            <span class="chevron @(open ? "open" : "")" aria-hidden="true"></span>
+                        </button>
+                        <Cover Url="@arrival.Cover" />
                         <span class="request-title">@arrival.Name</span>
-                    </button>
+                    </div>
                     <span class="muted small request-kind hide-narrow">@arrival.Source</span>
                     <span class="request-state"><span class="badge @Format.Badge(arrival.State)">@Format.Label(arrival.State)</span></span>
                     <span class="muted small request-time hide-narrow" title="@arrival.UpdatedAt.ToLocalTime()">@Format.Ago(arrival.UpdatedAt)</span>

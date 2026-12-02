@@ -19,7 +19,7 @@ namespace Romdex.Core.Downloads;
 /// </remarks>
 public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOptions<RomdexOptions> options)
 {
-    private sealed record Place(Guid DumpId, string DumpName, string Regions, DumpKinds Kinds, string FileName, string Path, string? Entry, Container Container);
+    private sealed record Place(Guid DumpId, Guid TitleId, string DumpName, string Regions, DumpKinds Kinds, string FileName, string Path, string? Entry, Container Container);
 
     /// <param name="Shared">The system's archives that hold more than one game.</param>
     private sealed record Game(CatalogueSystem System, List<Place> Places, List<string> Roms, IReadOnlySet<string> Shared)
@@ -145,7 +145,7 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
     private async Task<List<Game>> GamesAsync(CatalogueSystem system, CancellationToken ct)
     {
         var places = await db.LibraryMatches.AsNoTracking().Where(m => m.DumpFile!.Dump!.SystemId == system.Id)
-            .Select(m => new Place(m.DumpFile!.DumpId, m.DumpFile.Dump!.Name, m.DumpFile.Dump.Regions, m.DumpFile.Dump.Kinds, m.DumpFile.Name,
+            .Select(m => new Place(m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, m.DumpFile.Dump.Regions, m.DumpFile.Dump.Kinds, m.DumpFile.Name,
                 m.Content!.File!.Path, m.Content.Entry, m.Content.File.Container))
             .ToListAsync(ct);
         var dumpIds = places.Select(p => p.DumpId).Distinct().ToList();
@@ -182,7 +182,7 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
         return null;
     }
 
-    private static DumpRef Ref(Place place) => new(place.DumpId, place.DumpName, place.Regions.Length == 0 ? [] : place.Regions.Split(','));
+    private static DumpRef Ref(Place place) => new(place.DumpId, place.DumpName, place.Regions.Length == 0 ? [] : place.Regions.Split(','), place.TitleId);
 
     // Each copy of the game in the library, as the library files that make it up: an archive, CHD or RVZ holding it all,
     // or the loose files, if they're all there.

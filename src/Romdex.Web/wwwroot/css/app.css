@@ -523,6 +523,10 @@ a.button:hover { text-decoration: none; border-color: var(--accent); }
     display: grid; grid-template-columns: .9rem minmax(0, 1fr); gap: .5rem; align-items: center; min-width: 0;
 }
 button.request-toggle, div.request-toggle { cursor: pointer; }
+/* A fetch, with the cover of its game, as Melodex's have their album's. */
+.request-toggle.with-cover { grid-template-columns: .9rem 2.5rem minmax(0, 1fr); }
+.request-toggle.with-cover .cover { width: 2.5rem; }
+.request-head:has(.with-cover) ~ :is(.request-detail, .request-meter) { margin-left: 4.4rem; }
 .request-toggle .chevron-button { border: none; background: none; padding: 0; width: .9rem; height: 1.2rem; display: grid; place-items: center; cursor: pointer; }
 .request-title { overflow-wrap: anywhere; }
 .request-title a { color: inherit; text-decoration: none; }

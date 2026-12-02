@@ -82,6 +82,8 @@ public sealed class DownloadTests : IDisposable
         var filedPond = items.Single(i => i.Name == "pond");
         Assert.Equal("Pixel Pond (USA)", Assert.Single(filedPond.Dumps).Dump.Name);
         Assert.Equal(["romm/Pixel Pond (USA).gb"], filedPond.Dumps[0].Filed);
+        // With its game's cover on Activity, as Melodex's downloads have their album's.
+        Assert.Equal($"api/v1/titles/{filedPond.Dumps[0].Dump.TitleId}/cover", filedPond.Cover);
         Assert.Equal("1 files", filedPond.Notes);
         Assert.Contains("(without its header)", Assert.Single(items.Single(i => i.Name == "rabbit").Files).Matches[0]);
         Assert.Equal(FilingMode.Zip, _worker.Filed.Single(f => f.Dat.Contains("Rocket Rabbit")).Mode);
@@ -311,6 +313,7 @@ public sealed class DownloadTests : IDisposable
         var request = await SettleAsync(Assert.Single(fetch.Requests!).Id);
         Assert.Equal(RequestState.Done, request.State);
         Assert.Equal(["not it", "it"], request.Attempts.Select(a => a.Name));
+        Assert.Equal($"api/v1/titles/{wanted.Id}/cover", request.Cover);
         // The other game it kept to accept is thrown away once the right one is in.
         Assert.Equal(DownloadState.Rejected, request.Attempts[0].State);
         Assert.Equal(DownloadState.Filed, request.Attempts[1].State);
@@ -695,7 +698,11 @@ public sealed class DownloadTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "romm", "Pixel Pond (USA).gb")));
 
         // Formatting moves them, leaves what matches nothing, and the library follows without hashing anything again.
-        await RunAsync(await _api.FormatLibraryAsync());
+        var formatted = await RunAsync(await _api.FormatLibraryAsync());
+        // Its list on Activity has each file's game, with its cover.
+        var moved = (await _api.GetTaskRowsAsync(formatted.Id))!.Rows.Single(r => r.Key == "romm/Pixel Pond (USA).gb");
+        Assert.Equal((TaskRowState.Done, $"api/v1/{moved.Href}/cover"), (moved.State, moved.CoverUrl));
+        Assert.StartsWith("titles/", moved.Href);
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "roms", "es", "Pixel Pond (USA).gb")));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "roms", "es", "Quiet Quarry (USA)", quarry[1].Name)));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "bios", boot[0].Name)));

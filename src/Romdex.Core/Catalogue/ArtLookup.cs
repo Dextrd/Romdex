@@ -334,10 +334,12 @@ public sealed class ArtLookupTask(RomdexDbContext db, CoverCache covers, Library
         foreach (var chunk in todo.Chunk(500))
             foreach (var dump in await db.Dumps.AsNoTracking().Where(d => chunk.Contains(d.Id)).Select(d => new { d.Id, d.Name, d.TitleId }).ToListAsync(ct))
                 names[dump.Id] = (dump.Name, dump.TitleId);
+        // One that's found shows its cover; asking for the others' would look them up out of turn.
         void Row(Guid id, TaskRowState state, string? detail = null)
         {
             if (names.TryGetValue(id, out var dump))
-                rows.Put(id.ToString(), state, dump.Name, null, detail, $"titles/{dump.TitleId}");
+                rows.Put(id.ToString(), state, dump.Name, null, detail, $"titles/{dump.TitleId}",
+                    state == TaskRowState.Done ? Api.CatalogueEndpoints.CoverPath(dump.TitleId) : null);
         }
         foreach (var id in todo)
             Row(id, TaskRowState.Waiting);
