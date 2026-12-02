@@ -26,6 +26,19 @@ public static class CatalogueEndpoints
             .WithSummary("A system: its DAT, and how much of it the library has, after its 1G1R preferences.")
             .Produces<SystemSummary>().Produces(StatusCodes.Status404NotFound);
 
+        systems.MapGet("/{id:guid}/art", async (Guid id, HttpContext http, RomdexDbContext db, SystemArt art, CancellationToken ct) =>
+            {
+                if (await db.Systems.AsNoTracking().Where(s => s.Id == id).Select(s => s.Name).FirstOrDefaultAsync(ct) is not { } name
+                    || await art.GetAsync(name, ct) is not { } path)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, max-age=604800";
+                return Results.File(path, "image/png", lastModified: File.GetLastWriteTimeUtc(path));
+            })
+            .WithName("GetSystemArt")
+            .WithSummary("A picture of the system: libretro's drawing of the console, from RetroArch's Systematic theme (CC BY 4.0), fetched the first time "
+                         + "it's asked for, then kept. 404 when libretro has none.")
+            .Produces(StatusCodes.Status200OK, contentType: "image/png").Produces(StatusCodes.Status404NotFound);
+
         systems.MapGet("/{id:guid}/titles", async (Guid id, LibraryViewBuilder views, TitleStatus? status, string? q, bool? ignored, bool? hidden,
                 bool? have, RegionFit? fit, int? skip, int? take, CancellationToken ct) =>
             {
@@ -306,6 +319,8 @@ public static class CatalogueEndpoints
             titles.Select(t => Summary(t.System.Summary.Id, t.Title)).ToList());
 
     public static string CoverPath(Guid titleId) => $"api/v1/titles/{titleId}/cover";
+
+    public static string SystemArtPath(Guid systemId) => $"api/v1/systems/{systemId}/art";
 
     public static TitlePage Page(IEnumerable<TitleSummary> items, int? skip, int? take)
     {

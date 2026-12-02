@@ -181,7 +181,8 @@ public sealed record SystemSummary(
     int Bios,
     int BiosOwned,
     bool OwnPreferences,
-    string? ShortName = null)
+    string? ShortName = null,
+    string? Art = null)
 {
     /// <summary>The share owned, from 0 to 1.</summary>
     public double Completeness => Titles == 0 ? 0 : Owned / (double)Titles;

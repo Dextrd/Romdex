@@ -67,14 +67,14 @@ public static class KnownSystems
             ["XSX|S", "Xbox Series X", "Xbox Series X/S", "Xbox Series X|S", "Xbox Series"], Formats: AsTheyCome),
 
         // NEC
-        new("PCE", ["NEC - PC Engine - TurboGrafx-16"], ["TG16", "TG-16", "TurboGrafx-16", "PC Engine"]),
+        new("PCE", ["NEC - PC Engine - TurboGrafx-16", "NEC - PC Engine - TurboGrafx 16"], ["TG16", "TG-16", "TurboGrafx-16", "PC Engine"]),
         new("PCECD", ["NEC - PC Engine CD & TurboGrafx CD", "NEC - PC Engine CD - TurboGrafx-CD"], ["TurboGrafx-CD", "PC Engine CD", "TG-CD"]),
         new("PC-FX", ["NEC - PC-FX & PC-FXGA", "NEC - PC-FX"], ["PC-FX"]),
 
         // SNK
         new("NGCD", ["SNK - Neo Geo CD"], ["Neo Geo CD"]),
-        new("NGP", ["SNK - NeoGeo Pocket"], ["Neo Geo Pocket"]),
-        new("NGPC", ["SNK - NeoGeo Pocket Color"], ["Neo Geo Pocket Color"]),
+        new("NGP", ["SNK - NeoGeo Pocket", "SNK - Neo Geo Pocket"], ["Neo Geo Pocket"]),
+        new("NGPC", ["SNK - NeoGeo Pocket Color", "SNK - Neo Geo Pocket Color"], ["Neo Geo Pocket Color"]),
 
         // Bandai
         new("WS", ["Bandai - WonderSwan"], ["WonderSwan"]),
@@ -88,7 +88,7 @@ public static class KnownSystems
 
         // Others
         new("CV", ["Coleco - ColecoVision"], ["ColecoVision"]),
-        new("3DO", ["Panasonic - 3DO Interactive Multiplayer"], ["3DO"]),
+        new("3DO", ["Panasonic - 3DO Interactive Multiplayer", "The 3DO Company - 3DO"], ["3DO"]),
     ];
 
     private static readonly Dictionary<string, KnownSystem> ByDat =

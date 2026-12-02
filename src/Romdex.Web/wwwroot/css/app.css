@@ -1531,6 +1531,9 @@ input[type=search]:disabled { opacity: .6; }
 .playlist-row:hover .row-pin, .row-pin:focus-visible { opacity: 1; }
 .pinned-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(150px, 180px); overflow-x: auto; padding-bottom: .25rem; }
 .tiles .playlist-mosaic, .tiles .cover { width: 100%; }
+/* A system's tile: libretro's drawing of the console, square, on the tile's own ground. */
+.system-art { aspect-ratio: 1; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); box-sizing: border-box; display: grid; place-items: center; overflow: hidden; }
+.system-art img { width: 78%; height: 78%; object-fit: contain; }
 .playlist-cover-preview { width: min(14rem, 100%); margin: 0 auto 1rem; }
 .playlist-cover-preview img.cover { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; }
 

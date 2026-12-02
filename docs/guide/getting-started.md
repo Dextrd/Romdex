@@ -63,7 +63,8 @@ X's dumps, but Romdex checks and files them like any other.
 
 ## Your library
 
-**Library**, the home page, has three tabs. **Systems** lists every system you have games for; **Games** lists every
+**Library**, the home page, has three tabs. **Systems** lists every system you have games for, as a grid of their
+consoles, drawn by libretro for RetroArch, or as a table, as **Grid** and **List** say; **Games** lists every
 game in the library together, to filter and search; **Wishlist** lists games you'd like, as
 [Your wishlist](downloads-and-filing.md#your-wishlist) says. Each tab has an address of its own, such as `/games`, so
 it can be bookmarked. **Scan**, at the top, reads your library, and **Update the catalogue**, in the menu beside it,

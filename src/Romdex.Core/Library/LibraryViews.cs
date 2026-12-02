@@ -185,7 +185,8 @@ public sealed class LibraryViewBuilder(RomdexDbContext db, LibraryViews cache, P
             bios.Count,
             bios.Count(b => b.Status == DumpStatus.Good),
             ownPreferences,
-            SystemNames.Short(system.Name));
+            SystemNames.Short(system.Name),
+            Api.CatalogueEndpoints.SystemArtPath(system.Id));
         return new SystemView(summary, titleViews, bios);
     }
 

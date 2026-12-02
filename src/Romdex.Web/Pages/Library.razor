@@ -92,6 +92,7 @@ else
     <div class="toolbar">
         <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
                   OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
+        <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
         @if (_status is not null)
         {
             <span class="muted small">
@@ -103,6 +104,28 @@ else
             </span>
         }
     </div>
+    @if (_layout == GameLayout.Grid)
+    {
+        @* Each system with libretro's drawing of its console, as Melodex shows each artist with a picture. *@
+        <div class="tiles system-tiles">
+            @foreach (var system in SortedSystems)
+            {
+                var have = system.Owned + system.Partial + system.Bad;
+                <a @key="system.Id" class="tile system-tile" href="systems/@system.Id" title="@system.Name">
+                    <div class="system-art">
+                        @if (system.Art is { } art)
+                        {
+                            <img src="@art" alt="" loading="lazy" onerror="this.hidden = true" />
+                        }
+                    </div>
+                    <div class="tile-name"><span class="tile-name-text">@WithoutMaker(system.Name)</span></div>
+                    <div class="small tile-sub" title="@($"{system.Owned:N0} of {system.Titles:N0} verified")">@Format.Count(have, "game", "games") · @system.Completeness.ToString("P0")</div>
+                </a>
+            }
+        </div>
+    }
+    else
+    {
     <div class="card">
         <table class="table">
             <thead>
@@ -128,6 +151,7 @@ else
             </tbody>
         </table>
     </div>
+    }
     @if (_systems.Count > Held.Count)
     {
         <p class="muted small">The catalogue has DATs for @Format.Count(_systems.Count - Held.Count, "other system", "other systems"), with nothing of yours yet.</p>
@@ -136,6 +160,9 @@ else
 
 @code {
     private const int PageSize = 100;
+
+    // A system's name without its maker, as a tile has room for: Game Boy Advance for Nintendo - Game Boy Advance.
+    private static string WithoutMaker(string name) => name.IndexOf(" - ", StringComparison.Ordinal) is var at and > 0 ? name[(at + 3)..] : name;
 
     /// <summary>A way to sort a tab, as Melodex's Library has. Text sorts read A to Z; number sorts start with the most when descending.</summary>
     /// <param name="Most">What comes first descending, for the direction button, where "most" doesn't say it.</param>
