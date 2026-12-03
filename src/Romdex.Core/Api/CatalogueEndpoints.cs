@@ -287,6 +287,13 @@ public static class CatalogueEndpoints
             .Produces<List<CatalogueGameResult>>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
+        api.MapGet("/editions/{id:guid}/dumps", async (Guid id, EditionDumps dumps, CancellationToken ct) =>
+                await dumps.ListAsync(id, ct) is { } list ? Results.Ok(list) : Results.NotFound())
+            .WithTags("Catalogue").WithName("ListEditionDumps")
+            .WithSummary("A game on one platform, as the verifiers and the catalogue know it: the DATs' dumps of it, with their own regions and "
+                         + "whether you have each, and the catalogue's releases, for where no DAT has it. 404 when there's no such edition.")
+            .Produces<EditionDumpList>().Produces(StatusCodes.Status404NotFound);
+
         api.MapGet("/catalogue/games/{id}", async (string id, CatalogueGames games, CancellationToken ct) =>
             {
                 try

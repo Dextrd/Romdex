@@ -411,7 +411,8 @@ public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, 
 /// <param name="Method">How it was linked: <c>Name</c>, <c>Retriever</c> or <c>Person</c>.</param>
 /// <param name="Check">What the file's hashes say: <c>Confirmed</c>, <c>Contradicted</c> or <c>Unchecked</c>.</param>
 /// <param name="CheckedAs">For a contradicted link, what the hashes say it is, such as a DAT's dump name.</param>
-public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs);
+/// <param name="EditionId">Romdex's ID for the game on the platform: what its dumps and releases are listed by.</param>
+public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs, Guid EditionId);
 
 /// <summary>A game a file might be, by its name.</summary>
 /// <param name="CatalogueId">The catalogue's ID for it.</param>
@@ -433,3 +434,12 @@ public sealed record GameReviewPage(IReadOnlyList<GameReviewFile> Items, int Tot
 /// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's.</param>
 /// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
 public sealed record LinkFileRequest(string CatalogueId, string Platform);
+
+/// <summary>
+/// A game on one platform, as the verifiers and the catalogue know it: the DATs' dumps of it, each with its own regions
+/// and whether you have it (a verified copy), and the catalogue's releases, coarser, for where no DAT has it.
+/// </summary>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+/// <param name="Dumps">The DATs' dumps of it, the ones your tiers want first; empty when no DAT has it.</param>
+/// <param name="Releases">Where and when the catalogue says it came out on the platform.</param>
+public sealed record EditionDumpList(Guid EditionId, Guid GameId, string Platform, IReadOnlyList<DumpInfo> Dumps, IReadOnlyList<CatalogueGameRelease> Releases);

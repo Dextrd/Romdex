@@ -224,6 +224,16 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
+    /// <summary>A game on one platform: the DATs' dumps of it, and the catalogue's releases; null when there's no such edition.</summary>
+    public async Task<EditionDumpList?> GetEditionDumpsAsync(Guid editionId, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/editions/{editionId}/dumps", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<EditionDumpList>(RomdexJson.Options, ct);
+    }
+
     /// <summary>How much of the library is linked to the catalogue's games, and what the verifiers say of the links.</summary>
     public async Task<LibraryGamesSummary> GetLibraryGamesAsync(CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<LibraryGamesSummary>($"{Api}/library/games", RomdexJson.Options, ct))!;

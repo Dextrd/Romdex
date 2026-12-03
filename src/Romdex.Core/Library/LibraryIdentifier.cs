@@ -152,12 +152,12 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         foreach (var (link, gameId) in links.Select(l => (l.Link, l.GameId)))
         {
             var game = games[gameId];
-            var names = Names(game.Name, game.OtherNamesJson);
+            var names = GameNames.Of(game.Name, game.OtherNamesJson);
             var known = dumps[link.Sha1].ToList();
             var ids = known.Select(d => igdbOf.GetValueOrDefault(d.DumpId)).OfType<string>().Distinct().ToList();
             if (known.Count == 0)
                 (link.Check, link.CheckedAs) = (LinkCheck.Unchecked, null);
-            else if (known.Any(d => names.Contains(Games.Key(DumpNames.Display(DumpNames.Parse(d.Name).Title))))
+            else if (known.Any(d => names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title)))
                      || game.Igdb is not null && ids.Contains(game.Igdb))
                 (link.Check, link.CheckedAs) = (LinkCheck.Confirmed, null);
             else
@@ -183,9 +183,9 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
 
     private async Task<Dictionary<string, Romdex.Client.LinkedGame>> LinkedAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
         (await db.CopyLinks.AsNoTracking().Where(l => keys.Contains(l.Sha1))
-            .Select(l => new { l.Sha1, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs })
+            .Select(l => new { l.Sha1, l.EditionId, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs })
             .ToListAsync(ct))
-        .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs),
+        .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs, l.EditionId),
             StringComparer.Ordinal);
 
     /// <summary>
@@ -261,13 +261,13 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var found = (await catalogue.SearchAsync(name, platformKey, 20, ct) ?? []).ToList();
         // A name with a subtitle the catalogue writes otherwise, as Dr Kawashima's Brain Training: How Old Is Your Brain
         // is IGDB's Brain Age, with the whole as one of its other names: found by its main title.
-        if (!found.Any(f => Same(name, f.Game.Name, f.Game.OtherNames)) && name.IndexOf(':') is var colon and > 2)
+        if (!found.Any(f => GameNames.Of(f.Game).Matches(name)) && name.IndexOf(':') is var colon and > 2)
             found.AddRange((await catalogue.SearchAsync(name[..colon].Trim(), platformKey, 20, ct) ?? []).Where(f => found.All(g => g.Game.Id != f.Game.Id)));
         var sources = platform.Length == 0 ? null
             : (await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
         var candidates = found.Select(f => new NameCandidate(f.Game.Id, f.Game.Name,
-                Same(name, f.Game.Name, f.Game.OtherNames),
+                GameNames.Of(f.Game).Matches(name),
                 f.Game.Releases.Where(r => sources is null || sources.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList()))
             .ToList();
         // Every game named so, then the catalogue's best few of the rest.
@@ -388,43 +388,6 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     };
 
     // A game's name and its other names, as keys.
-    // Whether a file's name is a game's, or one of its other names: the same but for case, accents and punctuation, or
-    // the same words in another order, as IGDB's Super Mario World: Super Mario Advance 2 is Super Mario Advance 2:
-    // Super Mario World.
-    private static bool Same(string name, string gameName, IEnumerable<CatalogueName>? others)
-    {
-        var key = Games.Key(name);
-        var words = Words(name);
-        return new[] { gameName }.Concat((others ?? []).Select(o => o.Name)).Any(n => Games.Key(n) == key || Words(n) == words);
-    }
-
-    // A name's words, sorted, as keys; a leading "The" dropped.
-    private static string Words(string name)
-    {
-        var words = WordSplit().Split(name).Select(Games.Key).Where(w => w.Length > 0).ToList();
-        if (words.Count > 1 && words[0] == "the")
-            words.RemoveAt(0);
-        return string.Join(' ', words.Order(StringComparer.Ordinal));
-    }
-
-    [GeneratedRegex(@"[^\p{L}\p{N}]+")]
-    private static partial Regex WordSplit();
-
-    private static HashSet<string> Names(string name, IEnumerable<CatalogueName>? others) =>
-        new[] { name }.Concat((others ?? []).Select(o => o.Name)).Select(Games.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
-
-    private static HashSet<string> Names(string name, string otherNamesJson)
-    {
-        try
-        {
-            return Names(name, JsonSerializer.Deserialize<List<CatalogueName>>(otherNamesJson, Json));
-        }
-        catch (JsonException)
-        {
-            return Names(name, (IEnumerable<CatalogueName>?)null);
-        }
-    }
-
     private static string? Igdb(string json)
     {
         try

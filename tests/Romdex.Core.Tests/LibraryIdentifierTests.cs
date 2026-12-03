@@ -213,6 +213,39 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_game_s_page_lists_the_DATs_dumps_of_it_or_else_the_catalogue_s_releases()
+    {
+        var usa = _dats.Dump(GameBoy, "Super Kite Advance 2 - Super Kite World (USA)", [".gb"]);
+        _dats.Dump(GameBoy, "Super Kite Advance 2 - Super Kite World (Japan)", [".gb"], cloneOf: "Super Kite Advance 2 - Super Kite World (USA)");
+        _dats.Dump(GameBoy, "Paper Plane (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Super Kite Advance 2 - Super Kite World (USA).gb", usa[0].Data);
+        _dats.Put("gb/Tumbleweed (Europe).gb", [1, 2, 3]);
+        _catalogue.Games =
+        [
+            // Its words in another order than the DAT's.
+            Game("1", "Super Kite World: Super Kite Advance 2", R("33", CatalogueRegions.NorthAmerica, "1990"), R("33", CatalogueRegions.Japan, "1991")),
+            Game("2", "Tumbleweed", R("33", CatalogueRegions.Europe, "1992")),
+        ];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        var kite = (await _api.GetFileGameAsync(await FileAsync("gb/Super Kite Advance 2 - Super Kite World (USA).gb")))!;
+        var dumps = (await _api.GetEditionDumpsAsync(kite.EditionId))!;
+        Assert.Equal("GB", dumps.Platform);
+        Assert.Equal(["Super Kite Advance 2 - Super Kite World (Japan)", "Super Kite Advance 2 - Super Kite World (USA)"], dumps.Dumps.Select(d => d.Name).Order());
+        Assert.Equal(DumpStatus.Good, dumps.Dumps.Single(d => d.Name.Contains("USA")).Status);
+        Assert.NotEqual(DumpStatus.Good, dumps.Dumps.Single(d => d.Name.Contains("Japan")).Status);
+
+        // No DAT has it: the catalogue's releases stand instead.
+        var tumbleweed = (await _api.GetFileGameAsync(await FileAsync("gb/Tumbleweed (Europe).gb")))!;
+        var none = (await _api.GetEditionDumpsAsync(tumbleweed.EditionId))!;
+        Assert.Empty(none.Dumps);
+        Assert.Equal((CatalogueRegions.Europe, "1992"), (none.Releases.Single().Region, none.Releases.Single().Date));
+        Assert.Null(await _api.GetEditionDumpsAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);

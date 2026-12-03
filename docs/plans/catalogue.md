@@ -60,7 +60,7 @@ identification.
 | Catalogue | `catalogue` (new) | What a game is: its name, kind, platforms, releases by region, other names. Searched live. | the DATs |
 | Verifiers | `index`, shown as Verifiers | Whether some bytes are a known-good dump, a bad one, or an outdated one | the DATs |
 | Metadata | `metadata` | What a game is about, covers, pictures, and IDs elsewhere | unchanged |
-| Retrievers | `retrieval` (HTTP) | Where to get a copy | asked for DAT dumps |
+| Retrievers | `retrieval` (HTTP) | Where to get a copy: asked for a game by name, accepted by name | asked for DAT dumps |
 
 The catalogue decides **identity**: which game a file is. Verifiers decide **trust**: whether the file is a good copy.
 Neither decides the other's question.
@@ -158,8 +158,11 @@ identified copy. Verified is preferred everywhere a copy is chosen (Play, Open i
 
 There's no "missing" across a platform: the Library lists what you have. 1G1R still matters, in two places:
 
-- **Getting a game**: which region's copy to ask retrievers for, by your region tiers and languages, from the
-  edition's releases (looked up live when you ask) and, among verified dumps, by `DumpNames` (revision, languages).
+- **Getting a game**: retrievers are asked for the **game by name** on its platform (its name and other names), never
+  for a DAT dump. What they offer is ranked by the regions, languages and revision its name's tags give, against your
+  tiers, as dumps are today. What arrives is accepted when it's the game by the same name rules that link a library
+  file, and passes the platform's checks; it needn't match a DAT. The verifiers then check it like any other file:
+  verified, or unchecked and still yours.
 - **What you have**: the region dot on an owned game says whether your copy is the one your tiers want, from its
   releases, as today. Get fills in a wanted region.
 
@@ -167,7 +170,7 @@ There's no "missing" across a platform: the Library lists what you have. 1G1R st
 Zealand, Korea, China, Brazil and Worldwide; DATs have France, Germany, Scandinavia and dozens more. Each of Romdex's
 preference regions belongs to one catalogue region (France → Europe, USA and Canada → North America): an edition came
 out in France if it has a Europe release. Preferences keep their fine-grained regions, so nobody's tiers change.
-Retrieval doesn't use the catalogue's regions at all: a retriever is asked for the dumps your tiers want, as today.
+Retrieval doesn't use the catalogue's regions either: your tiers rank offers by the regions in their names.
 
 **An edition's dumps.** A game page lists the verifiers' dumps of the edition, with their own regions, revisions and
 languages, and a verified badge on those you have: the DAT titles on the platform's systems named as the game is (or
@@ -252,15 +255,16 @@ RetrievalTarget  + Game:      { Name, OtherNames, Ids }             ids such as 
                  + Releases:  [{ Region, Date }]                    wanted regions first
                  + Formats:   ["iso", "pkg+rap", "folder", …]       what the platform accepts, preferred first
                  + VerifiedOnly: bool
-                 Dumps        the verifiers' dumps of it, where a DAT has them; may be empty
+                 Dumps        only for plugins that fetch by checksum; may be empty, and nothing depends on it
 
 Candidate        + Region?, + Formats?                              what the plugin thinks it is
 ```
 
-A target's dumps come from the DATs by name (the edition's names searched in its platform's DATs), so a retriever that
-fetches verified dumps by checksum keeps working. A target with no dumps goes only to plugins whose manifest says they
-search by game (`search-by-game` capability). Ranking keeps today's order and adds: verified before identified, then
-the platform's format order.
+Retrievers search by the game's name. `Dumps` stays, filled from the edition's DAT dumps where there are some, only so
+that a plugin that fetches by checksum keeps working; a target with none goes only to plugins that search by name.
+Offers are ranked by your region tiers and languages from their names, then the platform's format order. An arrival is
+accepted when its name is the game's and it passes the platform's checks, not when its hashes match a DAT; with
+**Verified dumps only** on for the platform, it must also verify.
 
 ### Formats per platform
 
@@ -330,8 +334,9 @@ Each ends with the app working and its tests passing.
 4. **Views move to the catalogue**: the Library lists editions you have, game pages show releases and copies, Search
    is live, DATs become verifiers. Migration runs here. Done when everything owned before is owned after, checked over
    a migrated copy of a real database.
-5. **Retrieval and identified copies**: retrieval contract 1.1, formats per platform, verified-only setting, identified
-   copies from retrievers. Filing and Play handle the new formats.
+5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
+   their names, arrivals accepted by name and the platform's checks rather than a DAT match; formats per platform;
+   the verified-only setting. Filing and Play handle the new formats.
 6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints.
 
 ## Catalogue sources
