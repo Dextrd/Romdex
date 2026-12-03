@@ -67,6 +67,8 @@ identification.
 | Word for a game on one platform | **Edition.** |
 | Plugin types | New type `catalogue`; today's `index` type shown as **Verifiers**. |
 | How files are matched | **By name, against the catalogue.** Verifiers no longer match: they confirm or contradict a match, and say whether the file is a good dump. A file no DAT knows is still linked, and counts as owned. |
+| DATs in the interface | **Not shown.** People see games, platforms and regions; a verifier only shows as a file's verified badge and its health. Nobody matches a file to a dump by hand: a file matches one or it doesn't. |
+| File health in Review | **One "File problems" tab** for bad, outdated, incomplete and corrupted files, worded as results ("Failed verification"), not DAT terms. |
 | Stars and ratings | **On the game, shared by its platforms**, by default. A setting rates **each platform separately**, for games that differ by platform (Sonic Heroes on the PS2 is the weak one). Games the catalogue splits by platform, such as Sonic Unleashed's two different games, are two games either way. |
 
 ## Layers
@@ -124,7 +126,8 @@ IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 - **CopyLink** is what a file is: its bytes (by SHA-1, as `ManualMatch` keys them) or, for a verified dump, the dump's
   name, so the link survives a rescan, a DAT update and the dump leaving the DAT.
 - **IdentifiedCopy** is a copy no DAT vouches for. Today's `ManualMatch` with a `TitleId` ("a version no DAT lists")
-  becomes one; `ManualMatch` with a `DumpFileId` stays, since it's a statement about a dump.
+  becomes one. `ManualMatch` with a `DumpFileId` is no longer offered: verification is automatic. Existing ones are
+  migrated to the link they imply and then dropped.
 
 ## File states
 
@@ -133,7 +136,7 @@ What a file in the library is, and whether it's good, are two questions now:
 | Which game it is | How |
 | --- | --- |
 | **Linked** to an edition | matched by name or by hand (see below); the verifiers confirm or contradict it |
-| **Unknown** | nothing could say: Review → Matching, as today |
+| **Unknown** | nothing could say: Review → Matching (today's Games tab) |
 
 | Whether it's good | How |
 | --- | --- |
@@ -332,7 +335,7 @@ Done once, as a task with a summary, in stage 4:
 | `Title.IgnoredAt` | `Edition.IgnoredAt` |
 | `Title.PreferredDumpId` | `Edition.PreferredCopyId`, pointing at that dump's copy |
 | `ManualMatch` with `TitleId` | an `IdentifiedCopy` of the edition |
-| `ManualMatch` with `DumpFileId` | unchanged |
+| `ManualMatch` with `DumpFileId` | a person's `CopyLink` to the dump's edition, in the dump's regions; then dropped |
 | `WishlistEntry.TitleId` | its edition; `DumpId` unchanged |
 | `Request.TitleId`, `Download.TitleId` | its edition |
 | `DownloadDump.DumpId`, `Download.WantedDumpId` | unchanged |
@@ -363,8 +366,18 @@ Each ends with the app working and its tests passing.
    stage 5, and local games in stage 4. Not yet run on a real library. Done when most files with clean names on a real library link automatically
    (target: 90% of non-prototype dumps), and the rest are suggestions, contradictions or local games.
 4. **Views move to the catalogue**: the Library lists editions you have, game pages show releases and copies, Search
-   is live, DATs become verifiers. Migration runs here. Done when everything owned before is owned after, checked over
-   a migrated copy of a real database.
+   is live, DATs become verifiers. Migration runs here. The interface stops showing DATs:
+   - Review → **Matching** is today's Games tab. The DAT matching tab and matching a file to a dump by hand go; its
+     Hidden and Deferred lists move to the new Matching tab.
+   - Review's Bad dumps, Outdated, Incomplete and Corrupted tabs merge into one **File problems** tab, worded as
+     results, not DAT terms.
+   - **Update the catalogue** goes from the Scan menu: the catalogue is live. Verifiers refresh their DATs on their own
+     schedule, with a refresh on each verifier's page in Settings → Plugins.
+   - The Library, game pages and messages speak of platforms, games and regions, not systems, titles and DATs.
+   - Setup asks for a catalogue plugin first; verifiers are optional.
+   - A checklist of every page, menu, message and guide page that mentions DATs, dumps or systems, with what each
+     becomes. Done when it's empty, and everything owned before is owned after, checked over a migrated copy of a
+     real database.
 5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
    their names, arrivals accepted by name and the platform's checks rather than a DAT match; formats per platform;
    the verified-only setting. Filing and Play handle the new formats.
