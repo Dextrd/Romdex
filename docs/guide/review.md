@@ -106,6 +106,7 @@ yours.
 
 - **No game**: files whose name found no game, or more than one, with the games it might be. Pick one, or **Search**
   the catalogue. A file whose platform nothing says shows its suggestions, but needs a search to say which platform.
+  A file that isn't a game, such as system software or homebrew, can be **hidden** here, as under Matching.
 - **Hashes disagree**: files linked by their name whose hashes say they're another game, such as a file renamed by
   hand. **Keep** it as it is, or **Search** for the right one.
 

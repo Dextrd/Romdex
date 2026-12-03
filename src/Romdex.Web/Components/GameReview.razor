@@ -73,6 +73,11 @@ else
                                 <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform)" />
                             }
                             <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
+                            @if (file.Linked is null)
+                            {
+                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Not a game, such as system software or homebrew: hide it, as Matching's Hide does"
+                                            Disabled="_busy" OnClick="() => HideAsync(file)" />
+                            }
                         </td>
                     </tr>
                 }
@@ -211,6 +216,26 @@ else
         {
             _error = e.Message;
             Say($"Couldn't link it: {e.Message}", error: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task HideAsync(GameReviewFile file)
+    {
+        _busy = true;
+        try
+        {
+            await Api.HideFileAsync(file.FileId);
+            Say($"{System.IO.Path.GetFileName(file.Path)} is hidden: put it back from Matching's Hidden list");
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say($"Couldn't hide it: {e.Message}", error: true);
         }
         finally
         {

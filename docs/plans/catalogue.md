@@ -167,7 +167,13 @@ There's no "missing" across a platform: the Library lists what you have. 1G1R st
 Zealand, Korea, China, Brazil and Worldwide; DATs have France, Germany, Scandinavia and dozens more. Each of Romdex's
 preference regions belongs to one catalogue region (France → Europe, USA and Canada → North America): an edition came
 out in France if it has a Europe release. Preferences keep their fine-grained regions, so nobody's tiers change.
-(Open question 2.)
+Retrieval doesn't use the catalogue's regions at all: a retriever is asked for the dumps your tiers want, as today.
+
+**An edition's dumps.** A game page lists the verifiers' dumps of the edition, with their own regions, revisions and
+languages, and a verified badge on those you have: the DAT titles on the platform's systems named as the game is (or
+one of its other names, in any word order), or whose dumps Hasheous gives the game's IGDB ID, or that hold a file
+linked to the edition. This lays out what the verifiers know of a game; it never says what a file is. Where no DAT has
+the edition, the page shows the catalogue's coarse releases instead.
 
 ## Finding games
 
@@ -182,7 +188,8 @@ Some files a DAT verifies are games no catalogue has: prototypes, betas, unlicen
 discs. They're still yours, so:
 
 - A verified file that can't be linked to a catalogue game becomes a **local game** (`Game.Local`), named and regioned
-  from its DAT as titles are today, with a badge saying it's from a DAT.
+  from its DAT as titles are today, with a badge saying it's from a DAT. Local games are **hidden** until someone links
+  them in Review, where they're listed with the files that have no game.
 - Each lookup tries local games again now and then; when one links, it merges into the catalogue's game, with
   everything pointing at it.
 - A person can link one by hand in Review.
@@ -415,8 +422,8 @@ Others considered:
 
 1. **The no-sign-in default**: the owner's proxy, or Hasheous's IGDB proxy now that only search and lookups by ID are
    needed? Either way, **IGDB's agreement** for the owner's proxy (see [Before launch](#before-launch)).
-2. **Regions**: catalogue regions with Romdex's regions under them (proposed), or teach preferences catalogue regions?
+2. ~~Regions~~: settled: preferences keep their regions, each under a catalogue region; game pages show the DATs' dumps
+   where there are some, else the catalogue's regions. See [Owned, and 1G1R](#owned-and-1g1r).
 3. ~~Stars and ratings~~: settled, see [Decisions so far](#decisions-so-far).
 4. ~~Accepting identified copies by default~~: settled: files are matched by name and count as owned; verifiers check.
-5. **Local games' visibility**: should prototypes, betas and demos with no catalogue entry show by default, or be
-   hidden until linked?
+5. ~~Local games' visibility~~: settled: hidden until linked.
