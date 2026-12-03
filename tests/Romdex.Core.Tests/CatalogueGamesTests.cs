@@ -210,6 +210,17 @@ public sealed class CatalogueGamesTests : IDisposable
         Assert.True(summary.Platforms >= 6);
     }
 
+    [Fact]
+    public async Task An_API_address_without_its_version_is_an_API_404_not_the_web_app()
+    {
+        using var http = _factory.CreateSignedInClient();
+        var response = await http.GetAsync("/api/catalogue/games/search?q=Kite");
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("/api/v1", await response.Content.ReadAsStringAsync());
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await http.GetAsync("/api/v1/catalogue/games")).StatusCode);
+    }
+
     // Runs something of the catalogue of games against the made-up catalogue.
     private async Task<T> GamesAsync<T>(Func<CatalogueGames, Task<T>> run)
     {

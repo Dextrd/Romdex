@@ -87,7 +87,7 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
 
     private const string GameFields =
         "fields id,name,slug,game_type,category,parent_game,version_parent,updated_at,platforms,alternative_names.name,alternative_names.comment,"
-        + "release_dates.platform,release_dates.date,release_dates.y,release_dates.m,release_dates.date_format,release_dates.category,"
+        + "release_dates.platform,release_dates.date,release_dates.y,release_dates.m,release_dates.date_format,release_dates.category,release_dates.human,"
         + "release_dates.release_region,release_dates.region,release_dates.status;";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -206,20 +206,47 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
             ids, changed);
     }
 
-    // As precisely as its format says: a date in a quarter, or one only of its year, is its year.
+    // As precisely as its format says: a date in a quarter, or one only of its year, is its year. Many of IGDB's older
+    // dates have no format, or one of its old codes only, so the date IGDB writes for people, such as Sep 17, 2002,
+    // says how precise it is when the format doesn't.
     private static string? Date(JsonElement d, Lists lists)
     {
-        var format = Reference(d, "date_format") is { } f ? lists.Formats.GetValueOrDefault(f)
-            : Reference(d, "category") is { } c ? OldFormats.GetValueOrDefault(c) : null;
+        var format = (Reference(d, "date_format") is { } f ? lists.Formats.GetValueOrDefault(f) : null)
+                     ?? (Reference(d, "category") is { } c ? OldFormats.GetValueOrDefault(c) : null);
+        var precision = Precision(format) ?? Precision(String(d, "human"));
         var year = Reference(d, "y");
-        if (format == "TBD" || year is null or < 1950)
+        if (precision == DatePrecision.None || year is null or < 1950)
             return null;
         var month = Reference(d, "m");
-        if (format == "YYYYMMMMDD" && Reference(d, "date") is { } stamp)
+        if (precision == DatePrecision.Day && Reference(d, "date") is { } stamp)
             return DateTimeOffset.FromUnixTimeSeconds(stamp).UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        if (format is "YYYYMMMM" or "YYYYMMMMDD" && month is >= 1 and <= 12)
+        if (precision is DatePrecision.Month or DatePrecision.Day && month is >= 1 and <= 12)
             return $"{year:D4}-{month:D2}";
         return year.Value.ToString("D4", CultureInfo.InvariantCulture);
+    }
+
+    private enum DatePrecision { None, Year, Month, Day }
+
+    // From a format, such as YYYYMMMMDD, or a date as IGDB writes it for people, such as Sep 17, 2002, Sep 2002,
+    // Q3 2002, 2002 or TBD. Null when it says nothing.
+    private static DatePrecision? Precision(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        var t = text.Trim().ToUpperInvariant();
+        if (t.Contains("TBD", StringComparison.Ordinal))
+            return DatePrecision.None;
+        if (t.Contains('Q'))
+            return DatePrecision.Year;
+        if (t.StartsWith("YYYY", StringComparison.Ordinal))
+            return t.Contains("DD", StringComparison.Ordinal) ? DatePrecision.Day : t.Contains("MM", StringComparison.Ordinal) ? DatePrecision.Month : DatePrecision.Year;
+        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"^[A-Z]{3,9}\.? \d{1,2}, \d{4}$"))
+            return DatePrecision.Day;
+        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"^[A-Z]{3,9}\.? \d{4}$"))
+            return DatePrecision.Month;
+        if (System.Text.RegularExpressions.Regex.IsMatch(t, @"^\d{4}$"))
+            return DatePrecision.Year;
+        return null;
     }
 
     private static readonly Dictionary<string, CatalogueGameKind> KindNames = new(StringComparer.OrdinalIgnoreCase)

@@ -52,6 +52,25 @@ public sealed class IgdbTests
     }
 
     [Fact]
+    public async Task A_date_without_a_format_is_as_precise_as_IGDB_writes_it_for_people()
+    {
+        var igdb = new FakeIgdb
+        {
+            Games = ["""
+                { "id": 1219, "name": "Kingdom Hearts", "game_type": 0, "release_dates": [
+                  { "platform": 8, "date": 1032220800, "y": 2002, "m": 9, "human": "Sep 17, 2002", "release_region": 2 },
+                  { "platform": 8, "date": 1037836800, "y": 2002, "m": 11, "human": "Nov 2002", "release_region": 1 },
+                  { "platform": 8, "date": 1033344000, "y": 2002, "m": 9, "human": "Q3 2002", "release_region": 3 },
+                  { "platform": 8, "y": 2003, "human": "TBD", "release_region": 5 }
+                ] }
+                """],
+        };
+        var game = await igdb.Plugin().GetGameAsync("1219", default);
+
+        Assert.Equal(["2002-09-17", "2002-11", "2002", null], game!.Releases.Select(r => r.Date));
+    }
+
+    [Fact]
     public async Task A_DLC_says_which_game_it_belongs_to()
     {
         var igdb = new FakeIgdb { Games = ["""{ "id": 1002, "name": "Kite Story: Windy Day", "game_type": 1, "parent_game": 1001 }"""] };

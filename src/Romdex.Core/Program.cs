@@ -207,6 +207,12 @@ api.MapAccessEndpoints();
 api.MapWebhookEndpoints();
 app.MapPlayerFiles();
 
+// An API address that isn't one, such as one without its version, is a 404 that says so, not the web app's page.
+app.Map("/api/{**rest}", (HttpContext http) => Results.Problem(
+        $"There's no API at {http.Request.Path}. The API is under /api/v1, such as /api/v1/systems; see /api/docs.",
+        statusCode: StatusCodes.Status404NotFound))
+    .ExcludeFromDescription();
+
 // The web app: Blazor WebAssembly, served from the same origin and talking only to the public API.
 app.MapStaticAssets();
 // The page itself is checked on every visit, as /index.html is: kept by the browser, an old one would load the new
