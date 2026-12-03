@@ -96,7 +96,10 @@ IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 - **PlatformSource** pairs a catalogue's platforms with Romdex's, so a game's releases land on the right editions.
   It's a list of a few hundred platforms, read when the plugin is added and refreshed now and then; no games come with it.
 - **Game.Kind** and `ParentGameId`: DLC, expansions and updates point at their game, which replaces
-  `CatalogueImporter`'s "longest start of its name" rule for add-ons.
+  `CatalogueImporter`'s "longest start of its name" rule for add-ons. The kind is shown and used for grouping only,
+  never to leave a game out: IGDB gets it wrong at times (its Kingdom Hearts for the PS2 is an "Expanded Game"), and it
+  splits some games by region (the Japanese PS2 Kingdom Hearts is its own entry). Identifying a file must cope with
+  both, and a person can always link a file to another game.
 - **CopyLink** is what a file is: its bytes (by SHA-1, as `ManualMatch` keys them) or, for a verified dump, the dump's
   name, so the link survives a rescan, a DAT update and the dump leaving the DAT.
 - **IdentifiedCopy** is a copy no DAT vouches for. Today's `ManualMatch` with a `TitleId` ("a version no DAT lists")
