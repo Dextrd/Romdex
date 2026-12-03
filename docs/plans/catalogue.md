@@ -25,6 +25,22 @@ Romdex is about the games you have, one file at a time, not about completing a c
 - The **DATs** only **verify**: this file is a known-good dump, this one is bad, this one was good in an older DAT.
   They no longer say what exists, and their entries are no longer the Library's games.
 
+### The design in brief (the owner's)
+
+- **Catalogue plugins** give the games' details and are the source of truth.
+- **Verifiers** give DATs, whose entries are **linked to regions of the catalogue's games**: several of a DAT's regions
+  can fall under one of the catalogue's coarse ones (France, Germany and Spain under Europe). A DAT's entries that
+  aren't linked to the catalogue are ignored, for now.
+- A **scan** matches your files to **regions of the catalogue's games**: by their names, their file format (such as a
+  title ID or serial the file carries), or their hashes matching a DAT entry that's linked to the game.
+- **Searching** for games you don't own searches the catalogue, never the DATs.
+- **Getting** a game is for a region of it. Where the game is linked to a DAT, the DAT's regions are **combined** with
+  the catalogue's coarse ones and collapsed, so neither loses a region: a DAT may only have the US release of a game
+  the catalogue says also came out in Europe, and Europe is still offered.
+- A **retriever** picks a suitable file and fetches it. If it arrives whole with no apparent problem, it's **filed**.
+  It's then checked against the DATs: a match is **verified**, no match is **unverified**, and a match with something
+  unexpected (another game, or another region) goes to **Review**. A file needn't match a DAT to be accepted and filed.
+
 ## Goals
 
 1. Every game in the library is **one catalogue game**, however many DATs, regions, revisions and platforms it has,
@@ -87,7 +103,9 @@ Edition         Id, GameId, PlatformId, IgnoredAt?, PreferredCopyId?          (u
 EditionRelease  Id, EditionId, Region?, Date?, Status
 GameExternalId  GameId, Scheme, Value                (igdb, igdb-slug, …: as Melodex's crosswalk)
 
-CopyLink        Sha1 (or dump name) → EditionId, Method, Score, ConfirmedAt?
+CopyLink        Sha1 → EditionId, Region (catalogue's), DatRegion? (the DAT's, such as France), Method, Check
+DatLink         TitleId → EditionId                  a DAT title linked to a game on a platform; its dumps' regions
+                                                     fall under the catalogue's
 IdentifiedCopy  Id, EditionId, Region?, Languages?, Format, Method, CreatedAt
 IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 ```
@@ -126,13 +144,18 @@ What a file in the library is, and whether it's good, are two questions now:
 So a file can be "Kite Story (PS2), verified", "Kite Story (PS3), unverified" or "unknown, bad". **Corrupted** stays as
 it is.
 
-Identifying a file is matching it to a game by name; the verifiers then check the match.
+Identifying a file is matching it to a **region of a game** (an edition, and the region it's from); the verifiers
+then check the match.
 
 1. **A person**: Review's Search and Link, searching the catalogue live. Always wins.
 2. **A retriever's fetch**: files that arrive for a request were asked for as an edition, so they're that edition if
    they pass the platform's checks: a format the platform uses, readable containers, a plausible size and, where the
    format carries one, a matching title ID or serial. Anything that fails goes to Review.
-3. **By its name**: the file's name (or its folder's, for a disc's tracks or a set of files), without tags such as
+3. **By a DAT**: the file's hashes match a DAT entry that's linked to a game's region (see [An edition's
+   dumps](#owned-and-1g1r)): the file is that game, in that entry's region. Exact, so it's tried before the name.
+4. **By its format**: an ID the file carries, such as a PS3 or Switch title ID or a disc serial, that the catalogue or
+   a DAT knows. (Later: needs readers for each format.)
+5. **By its name**: the file's name (or its folder's, for a disc's tracks or a set of files), without tags such as
    `(USA)` or `[!]`, searched live on its platform. A match on the game's name or one of its other names links it.
    Where several games match, as IGDB's two PS2 *Kingdom Hearts* do, the regions in the name pick the one released
    there; a tie, or a close match only, is a suggestion in Review.
@@ -142,7 +165,7 @@ Then the **check**, which never changes the link, only says whether to trust it:
 | Check | When |
 | --- | --- |
 | **Confirmed** | a verifier knows the file's hashes, and its dump's name is the linked game's name or one of its other names; or a metadata plugin's IGDB ID for the hashes (Hasheous's) is the linked game |
-| **Contradicted** | the hashes say it's another game: listed in Review, with that game offered |
+| **Contradicted** | the hashes say it's another game, or another region, than its name does, or than it was fetched as: listed in Review, with what the hashes say offered |
 | **Unchecked** | nothing knows the hashes: a hack, a translation, a PKG, a dump no DAT has. Still linked and owned |
 
 A name that matches nothing leaves the file **Unknown**, in Review, where what the verifiers know of it is offered as a
@@ -158,7 +181,9 @@ identified copy. Verified is preferred everywhere a copy is chosen (Play, Open i
 
 There's no "missing" across a platform: the Library lists what you have. 1G1R still matters, in two places:
 
-- **Getting a game**: retrievers are asked for the **game by name** on its platform (its name and other names), never
+- **Getting a game** is for a region of it. The regions offered are the catalogue's releases and, where DATs are
+  linked to the game, their dumps' regions, combined and collapsed: each DAT region under its catalogue region, and a
+  catalogue region no DAT has still offered. Retrievers are asked for the **game by name** on its platform (its name and other names), never
   for a DAT dump. What they offer is ranked by the regions, languages and revision its name's tags give, against your
   tiers, as dumps are today. What arrives is accepted when it's the game by the same name rules that link a library
   file, and passes the platform's checks; it needn't match a DAT. The verifiers then check it like any other file:
