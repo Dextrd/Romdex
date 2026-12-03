@@ -50,6 +50,8 @@ identification.
 | Proxy | **Live**: it answers each request as it comes, through a Cloudflare Tunnel, with caching to keep IGDB's load down. |
 | Word for a game on one platform | **Edition.** |
 | Plugin types | New type `catalogue`; today's `index` type shown as **Verifiers**. |
+| How files are matched | **By name, against the catalogue.** Verifiers no longer match: they confirm or contradict a match, and say whether the file is a good dump. A file no DAT knows is still linked, and counts as owned. |
+| Stars and ratings | **On the game, shared by its platforms**, by default. A setting rates **each platform separately**, for games that differ by platform (Sonic Heroes on the PS2 is the weak one). Games the catalogue splits by platform, such as Sonic Unleashed's two different games, are two games either way. |
 
 ## Layers
 
@@ -111,7 +113,7 @@ What a file in the library is, and whether it's good, are two questions now:
 
 | Which game it is | How |
 | --- | --- |
-| **Linked** to an edition | identified (see below) |
+| **Linked** to an edition | matched by name or by hand (see below); the verifiers confirm or contradict it |
 | **Unknown** | nothing could say: Review → Matching, as today |
 
 | Whether it's good | How |
@@ -124,18 +126,27 @@ What a file in the library is, and whether it's good, are two questions now:
 So a file can be "Kite Story (PS2), verified", "Kite Story (PS3), unverified" or "unknown, bad". **Corrupted** stays as
 it is.
 
-Identifying a file, in order of trust:
+Identifying a file is matching it to a game by name; the verifiers then check the match.
 
-1. **A person**: Review's Search and Link, searching the catalogue live.
+1. **A person**: Review's Search and Link, searching the catalogue live. Always wins.
 2. **A retriever's fetch**: files that arrive for a request were asked for as an edition, so they're that edition if
    they pass the platform's checks: a format the platform uses, readable containers, a plausible size and, where the
    format carries one, a matching title ID or serial. Anything that fails goes to Review.
-3. **By ID**: a metadata plugin gives the dump an IGDB ID by its hash (Hasheous does today), and the catalogue is asked
-   for that game.
-4. **By its DAT name**: a verified file's DAT name, without its tags, searched live on its platform. An exact match on
-   the name or one of the game's other names links it; a close one is only a suggestion in Review.
-5. **By its file name**: the same, for a file no DAT knows. Only ever a suggestion, since names are what hacks and
-   translations borrow.
+3. **By its name**: the file's name (or its folder's, for a disc's tracks or a set of files), without tags such as
+   `(USA)` or `[!]`, searched live on its platform. A match on the game's name or one of its other names links it.
+   Where several games match, as IGDB's two PS2 *Kingdom Hearts* do, the regions in the name pick the one released
+   there; a tie, or a close match only, is a suggestion in Review.
+
+Then the **check**, which never changes the link, only says whether to trust it:
+
+| Check | When |
+| --- | --- |
+| **Confirmed** | a verifier knows the file's hashes, and its dump's name is the linked game's name or one of its other names; or a metadata plugin's IGDB ID for the hashes (Hasheous's) is the linked game |
+| **Contradicted** | the hashes say it's another game: listed in Review, with that game offered |
+| **Unchecked** | nothing knows the hashes: a hack, a translation, a PKG, a dump no DAT has. Still linked and owned |
+
+A name that matches nothing leaves the file **Unknown**, in Review, where what the verifiers know of it is offered as a
+suggestion, never applied by itself.
 
 Each lookup is a live request, so identifying a new library is a burst of them (one per game, not per file: discs and
 regions of one DAT clone group are asked about once). Later scans only ask about new files.
@@ -263,6 +274,8 @@ Filing and Play learn these formats in stage 5, not before.
 
 - **Plugins → Catalogue**: IGDB (proxy) by default, needing nothing; or IGDB with your own Twitch credentials.
 - **Platform preferences**: today's region tiers and languages, plus **Verified dumps only** (default off).
+- **Rate each platform separately** (default off): stars and ratings on each edition rather than the game. Turned on,
+  each edition starts with its game's; turned off again, the game's are shown and the editions' are kept, not lost.
 
 ## Migration
 
@@ -281,7 +294,7 @@ Done once, as a task with a summary, in stage 4:
 | `WishlistEntry.TitleId` | its edition; `DumpId` unchanged |
 | `Request.TitleId`, `Download.TitleId` | its edition |
 | `DownloadDump.DumpId`, `Download.WantedDumpId` | unchanged |
-| `Mark` (kind Game, by title ID) | the edition, or the game: open question 3 |
+| `Mark` (kind Game, by title ID) | the game's; where two titles of one game had different marks, the most recent wins, and each is also kept on its edition for the per-platform setting |
 | Preferences by DAT system name | by platform; where two DATs of one platform had different preferences, the one with the most titles wins and the owner is told |
 | `GameAbout`, `DumpArt` | `GameAbout` keyed by game; `DumpArt` unchanged |
 
@@ -303,9 +316,9 @@ Each ends with the app working and its tests passing.
      searching and keeping work against live IGDB.
    - 2b. The proxy service and the proxy plugin, run on the owner's server behind a Cloudflare Tunnel. Done when an
      install with no credentials searches and looks up the same as 2a, and repeats are answered from the proxy's cache.
-3. **Identifying the library**: files linked to editions by ID, DAT name, file name and by hand, with Review →
-   Matching searching the catalogue. Done when most verified files on a real library link automatically (target: 90%
-   of non-prototype dumps) and the rest are suggestions or local games.
+3. **Identifying the library**: files matched to editions by name and by hand, checked by the verifiers, with Review →
+   Matching searching the catalogue. Done when most files with clean names on a real library link automatically
+   (target: 90% of non-prototype dumps), and the rest are suggestions, contradictions or local games.
 4. **Views move to the catalogue**: the Library lists editions you have, game pages show releases and copies, Search
    is live, DATs become verifiers. Migration runs here. Done when everything owned before is owned after, checked over
    a migrated copy of a real database.
@@ -402,9 +415,7 @@ Others considered:
 1. **The no-sign-in default**: the owner's proxy, or Hasheous's IGDB proxy now that only search and lookups by ID are
    needed? Either way, **IGDB's agreement** for the owner's proxy (see [Before launch](#before-launch)).
 2. **Regions**: catalogue regions with Romdex's regions under them (proposed), or teach preferences catalogue regions?
-3. **Stars and ratings**: on a game across platforms, or on each edition as today?
-4. **Accepting identified copies by default**: the checks in [File states](#file-states) are the guard. Is a
-   retriever's word plus those checks enough, or should identified fetches wait in Review the first time a retriever
-   brings one?
+3. ~~Stars and ratings~~: settled, see [Decisions so far](#decisions-so-far).
+4. ~~Accepting identified copies by default~~: settled: files are matched by name and count as owned; verifiers check.
 5. **Local games' visibility**: should prototypes, betas and demos with no catalogue entry show by default, or be
    hidden until linked?
