@@ -25,7 +25,8 @@ with where and when it came out and its other names, such as its Japanese title.
 
 - **IGDB** (built in, off until you add it) reads [IGDB](https://www.igdb.com). It needs a Twitch app of your own: any
   Twitch account with two-factor authentication on can register one, free, at
-  [dev.twitch.tv/console](https://dev.twitch.tv/console), with `http://localhost` as its redirect URL. Give the plugin
+  [dev.twitch.tv/console](https://dev.twitch.tv/console): a Confidential client, with `https://localhost` as its redirect URL
+  (it's never used) and any category. Give the plugin
   its client ID and client secret. Data from IGDB.com, for non-commercial use.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
