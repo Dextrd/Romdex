@@ -15,6 +15,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   DATs and Hasheous check each link by the file's hashes: confirmed, contradicted, or unchecked for a file nothing knows,
   which is still linked. Review → Games lists files with no game, with suggestions, and files whose hashes disagree;
   link one by searching the catalogue, and Romdex never changes it.
+- Files are linked to a region of their game: their name's, or their DAT's where the name has none. Only where the
+  name finds no game does the DAT say which it is. A file whose region nothing says waits in Review, where you can link
+  it with its region or with none. Hashes that say another region flag the link. Each DAT title is linked to its game,
+  and a game's regions are the catalogue's and the DATs' combined.
 
 ## [0.1.0] - 2026-11-18
 

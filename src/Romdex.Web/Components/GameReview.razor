@@ -60,7 +60,7 @@ else
                                     @foreach (var suggestion in file.Suggestions.Take(6))
                                     {
                                         <button class="small" disabled="@(_busy || file.Platform is null)" title="@(file.Platform is null ? "Search to say its platform" : $"Link it to {suggestion.Name}")"
-                                                @onclick="() => LinkAsync(file, suggestion.CatalogueId, file.Platform!)">
+                                                @onclick="() => Choose(file, suggestion.CatalogueId, suggestion.Name, file.Platform!, suggestion.Regions)">
                                             @suggestion.Name@if (suggestion.Regions.Count > 0) { <span class="muted"> · @string.Join(", ", suggestion.Regions.Select(Region))</span> }
                                         </button>
                                     }
@@ -70,7 +70,7 @@ else
                         <td class="actions">
                             @if (file.Linked is { } kept && MayReview)
                             {
-                                <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform)" />
+                                <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform, Kept(kept))" />
                             }
                             <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
                             @if (file.Linked is null)
@@ -106,7 +106,7 @@ else
                     var platforms = linking.Platform is { } p ? [p] : game.Platforms;
                     @foreach (var platform in platforms)
                     {
-                        <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(linking, game.Id, platform)">
+                        <button class="link-result" disabled="@_busy" @onclick="() => Choose(linking, game.Id, game.Name, platform, RegionsOn(game, platform))">
                             <span class="dump-name">@game.Name</span>
                             <span class="muted small">@platform@(game.FirstReleased is { } year ? $" · {year[..4]}" : "")@(game.Kind == "Game" ? "" : $" · {game.Kind}")</span>
                         </button>
@@ -124,7 +124,36 @@ else
     </Dialog>
 }
 
+@if (_choosing is { } choosing)
+{
+    <Dialog Title="@($"Which region of {choosing.Name} is it?")" OnClose="() => _choosing = null" Class="link-dialog">
+        <p class="muted small">@System.IO.Path.GetFileName(choosing.File.Path) on @choosing.Platform</p>
+        <div class="link-results">
+            @foreach (var region in choosing.Regions)
+            {
+                <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, choosing.Platform, region)">
+                    <span class="dump-name">@Region(region)</span>
+                </button>
+            }
+            <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, choosing.Platform, null)">
+                <span class="dump-name">Don't know</span>
+                <span class="muted small">Link it to the game without a region</span>
+            </button>
+        </div>
+        @if (_error is not null)
+        {
+            <div class="notice error small">@_error</div>
+        }
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _choosing = null">Cancel</button>
+        </div>
+    </Dialog>
+}
+
 @code {
+    // A game chosen for a file, waiting for its region.
+    private sealed record Choice(GameReviewFile File, string CatalogueId, string Name, string Platform, IReadOnlyList<string> Regions);
+
     /// <summary>Called when a file is linked, so Review's counts can follow.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
@@ -133,6 +162,7 @@ else
     private bool _contradicted;
     private bool _busy;
     private GameReviewFile? _linking;
+    private Choice? _choosing;
     private string _query = "";
     private IReadOnlyList<CatalogueGameResult>? _found;
     private string? _error;
@@ -201,14 +231,30 @@ else
         }
     }
 
-    private async Task LinkAsync(GameReviewFile file, string catalogueId, string platform)
+    private void Choose(GameReviewFile file, string catalogueId, string name, string platform, IReadOnlyList<string> regions)
+    {
+        _error = null;
+        _linking = null;
+        _choosing = new Choice(file, catalogueId, name, platform, regions.Distinct().ToList());
+    }
+
+    // Where the catalogue says the game came out on the platform.
+    private static IReadOnlyList<string> RegionsOn(CatalogueGameResult game, string platform) =>
+        game.Releases.Where(r => r.Region is not null && r.Platform == platform).Select(r => r.Region!).Distinct().ToList();
+
+    // Keeping a link keeps its regions, the DATs' finer ones where it has them.
+    private static string? Kept(LinkedGame linked) =>
+        (linked.DatRegions.Count > 0 ? linked.DatRegions : linked.Regions) is { Count: > 0 } regions ? string.Join(',', regions) : null;
+
+    private async Task LinkAsync(GameReviewFile file, string catalogueId, string platform, string? region)
     {
         _busy = true;
         try
         {
-            var linked = await Api.LinkFileGameAsync(file.FileId, new LinkFileRequest(catalogueId, platform));
-            Say($"{System.IO.Path.GetFileName(file.Path)} is {linked.Name} ({linked.Platform})");
+            var linked = await Api.LinkFileGameAsync(file.FileId, new LinkFileRequest(catalogueId, platform, region));
+            Say($"{System.IO.Path.GetFileName(file.Path)} is {linked.Name} ({linked.Platform}{(linked.Regions.Count > 0 ? ", " + string.Join(", ", linked.Regions.Select(Region)) : "")})");
             _linking = null;
+            _choosing = null;
             await LoadAsync();
             await OnChanged.InvokeAsync();
         }

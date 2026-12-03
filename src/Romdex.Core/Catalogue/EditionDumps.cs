@@ -7,56 +7,65 @@ using Romdex.Core.Library;
 namespace Romdex.Core.Catalogue;
 
 /// <summary>
-/// What the verifiers know of an edition, for its game page: the DAT titles on its platform's systems named as the game
-/// is (or one of its other names, in any word order), or whose dumps a metadata plugin gave the game's IGDB ID, or that
-/// hold a file linked to the edition. It lays the DATs' dumps beside a game, with their own regions, revisions and
-/// languages; it never says what a file is. Where no DAT has the edition, the catalogue's coarse releases stand instead.
+/// The verifiers' DATs laid beside the catalogue's games: each DAT title that's a game on a platform is linked to it
+/// (<see cref="DatLink"/>), so its dumps, with their finer regions, fall under the game's regions. A title is linked
+/// when it's named as the game is (or one of its other names, in any word order), or a metadata plugin gave its dumps
+/// the game's IGDB ID; identifying links one too when only its DAT could say what a file is. A DAT's titles linked to
+/// nothing are ignored.
 /// </summary>
 public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
 {
-    /// <summary>The DAT titles that are the edition; empty when no DAT has it, or there's no such edition.</summary>
-    public async Task<IReadOnlyList<Guid>> TitlesAsync(Guid editionId, CancellationToken ct)
+    /// <summary>Links the DAT titles that are each kept edition, or the ones given; those already linked stay.</summary>
+    /// <returns>How many titles were linked now.</returns>
+    public async Task<int> LinkAsync(CancellationToken ct, IReadOnlyCollection<Guid>? editionIds = null)
     {
-        var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
+        var editions = await db.Editions.AsNoTracking().Where(e => editionIds == null || editionIds.Contains(e.Id))
             .Select(e => new
             {
-                e.Platform!.Key, e.Game!.Name, e.Game.OtherNamesJson,
+                e.Id, e.Platform!.Key, e.Game!.Name, e.Game.OtherNamesJson,
                 Igdb = e.Game.ExternalIds.Where(i => i.Scheme == "igdb").Select(i => i.Value).FirstOrDefault(),
             })
-            .FirstOrDefaultAsync(ct);
-        if (edition is null)
-            return [];
+            .ToListAsync(ct);
+        if (editions.Count == 0)
+            return 0;
+        var linked = (await db.DatLinks.AsNoTracking().Select(l => l.TitleId).ToListAsync(ct)).ToHashSet();
         var systems = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
-            .Where(s => KnownSystems.Find(s.Name)?.Short == edition.Key).Select(s => s.Id).ToList();
-        if (systems.Count == 0)
-            return [];
-
-        var names = GameNames.Of(edition.Name, edition.OtherNamesJson);
-        var titles = (await db.Titles.AsNoTracking().Where(t => systems.Contains(t.SystemId)).Select(t => new { t.Id, t.Name }).ToListAsync(ct))
-            .Where(t => names.Matches(DumpNames.Display(t.Name))).Select(t => t.Id).ToHashSet();
-
-        // Dumps a metadata plugin, such as Hasheous, gave the game's IGDB ID.
-        if (edition.Igdb is { } igdb)
+            .Select(s => (s.Id, Platform: KnownSystems.Find(s.Name)?.Short)).Where(s => s.Platform is not null)
+            .ToLookup(s => s.Platform!, s => s.Id);
+        var added = 0;
+        foreach (var platform in editions.GroupBy(e => e.Key))
         {
-            var art = await db.DumpArt.AsNoTracking().Where(a => a.IdsJson.Contains(igdb))
-                .Join(db.Dumps.Where(d => systems.Contains(d.SystemId)), a => a.DumpId, d => d.Id, (a, d) => new { d.TitleId, a.IdsJson })
-                .ToListAsync(ct);
-            titles.UnionWith(art.Where(a => Igdb(a.IdsJson) == igdb).Select(a => a.TitleId));
+            var systemIds = systems[platform.Key].ToList();
+            if (systemIds.Count == 0)
+                continue;
+            // The platform's titles by their names' keys and words, so each edition finds its own without reading them all.
+            var titles = await db.Titles.AsNoTracking().Where(t => systemIds.Contains(t.SystemId)).Select(t => new { t.Id, t.Name }).ToListAsync(ct);
+            var byKey = titles.ToLookup(t => Games.Key(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal);
+            var byWords = titles.ToLookup(t => GameNames.Words(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal);
+            foreach (var edition in platform)
+            {
+                var names = GameNames.Of(edition.Name, edition.OtherNamesJson);
+                var found = names.Keys.SelectMany(k => byKey[k]).Concat(names.WordSets.SelectMany(w => byWords[w])).ToHashSet();
+                if (edition.Igdb is { } igdb)
+                    found.UnionWith((await db.DumpArt.AsNoTracking().Where(a => a.IdsJson.Contains(igdb))
+                            .Join(db.Dumps.Where(d => systemIds.Contains(d.SystemId)), a => a.DumpId, d => d.Id, (a, d) => new { d.TitleId, a.IdsJson })
+                            .ToListAsync(ct))
+                        .Where(a => Igdb(a.IdsJson) == igdb).Select(a => a.TitleId));
+                foreach (var titleId in found.Where(linked.Add))
+                {
+                    db.DatLinks.Add(new DatLink { TitleId = titleId, EditionId = edition.Id });
+                    added++;
+                }
+            }
         }
-
-        // Titles holding a file linked to the edition.
-        var keys = await db.CopyLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.Sha1).ToListAsync(ct);
-        if (keys.Count > 0)
-            titles.UnionWith(await db.LibraryMatches.AsNoTracking()
-                .Where(m => m.ManualMatchId == null && (keys.Contains(m.Content!.Sha1) || keys.Contains(m.Content.HeaderlessSha1!)))
-                .Where(m => systems.Contains(m.DumpFile!.Dump!.SystemId))
-                .Select(m => m.DumpFile!.Dump!.TitleId).Distinct().ToListAsync(ct));
-        return titles.ToList();
+        await db.SaveChangesAsync(ct);
+        return added;
     }
 
     /// <summary>
-    /// The edition's dumps from the verifiers, wanted first, each with whether the library has it; and its releases from
-    /// the catalogue, for where no DAT has it. Null when there's no such edition.
+    /// The edition's dumps from the verifiers, wanted first, each with whether the library has it; its releases from the
+    /// catalogue; and its regions, the two combined: each DAT region under the catalogue's, and a catalogue region no
+    /// DAT has still there, so neither loses one. Null when there's no such edition.
     /// </summary>
     public async Task<EditionDumpList?> ListAsync(Guid editionId, CancellationToken ct)
     {
@@ -65,7 +74,7 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
             .FirstOrDefaultAsync(ct);
         if (edition is null)
             return null;
-        var titleIds = await TitlesAsync(editionId, ct);
+        var titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
         var dumps = new List<DumpView>();
         var preferred = new HashSet<Guid>();
         if (titleIds.Count > 0)
@@ -79,12 +88,35 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
                         preferred.UnionWith(title.Dumps.Where(d => d.Release == title.Preferred.Release).Select(d => d.Id));
                     }
         }
-        var ordered = dumps.DistinctBy(d => d.Id).OrderBy(d => !preferred.Contains(d.Id)).ThenBy(d => d.Tier).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase);
+        var ordered = dumps.DistinctBy(d => d.Id).OrderBy(d => !preferred.Contains(d.Id)).ThenBy(d => d.Tier).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
+            .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString())).ToList();
         return new EditionDumpList(edition.Id, edition.GameId, edition.Key,
-            await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct),
-            edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
-                .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString())).ToList());
+            await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct), releases,
+            Regions(releases.Select(r => r.Region).OfType<string>(), ordered.SelectMany(d => d.Regions)));
     }
+
+    /// <summary>
+    /// The catalogue's regions and the DATs' combined: each DAT region under the catalogue region it's part of, such as
+    /// France under Europe, and every region either has. In the catalogue's order of the commonest.
+    /// </summary>
+    public static IReadOnlyList<EditionRegion> Regions(IEnumerable<string> catalogue, IEnumerable<string> dats)
+    {
+        var fromCatalogue = catalogue.ToHashSet(StringComparer.Ordinal);
+        var fine = dats.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(r => (Fine: r, Coarse: LibraryIdentifier.CatalogueRegion(r))).Where(r => r.Coarse is not null)
+            .ToLookup(r => r.Coarse!, r => r.Fine, StringComparer.Ordinal);
+        return fromCatalogue.Concat(fine.Select(f => f.Key)).Distinct(StringComparer.Ordinal)
+            .OrderBy(r => Array.IndexOf(Order, r) is var i and >= 0 ? i : Order.Length).ThenBy(r => r, StringComparer.Ordinal)
+            .Select(r => new EditionRegion(r, fine[r].ToList(), fromCatalogue.Contains(r)))
+            .ToList();
+    }
+
+    private static readonly string[] Order =
+    [
+        Contracts.Plugins.Catalogue.CatalogueRegions.Worldwide, Contracts.Plugins.Catalogue.CatalogueRegions.NorthAmerica,
+        Contracts.Plugins.Catalogue.CatalogueRegions.Europe, Contracts.Plugins.Catalogue.CatalogueRegions.Japan,
+    ];
 
     private static string? Igdb(string json)
     {

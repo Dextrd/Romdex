@@ -57,7 +57,8 @@ public static class PlatformMatcher
 /// <param name="Game">The game, as the catalogue gives it.</param>
 /// <param name="Platforms">The platforms of Romdex's it came out on, by their short names, such as <c>PS2</c>.</param>
 /// <param name="KeptId">Romdex's ID for it, when Romdex keeps it.</param>
-public sealed record FoundGame(CatalogueGame Game, IReadOnlyList<string> Platforms, Guid? KeptId);
+/// <param name="PlatformOf">Romdex's short name for each of the catalogue's platforms it came out on that's one of Romdex's.</param>
+public sealed record FoundGame(CatalogueGame Game, IReadOnlyList<string> Platforms, Guid? KeptId, IReadOnlyDictionary<string, string>? PlatformOf = null);
 
 /// <summary>
 /// The catalogue of games, asked live through the first catalogue plugin that's on: searched, browsed and looked up as
@@ -264,7 +265,7 @@ public sealed class CatalogueGames
             .ToDictionaryAsync(g => g.SourceId, g => g.Id, StringComparer.Ordinal, ct);
         return games.Select(g => new FoundGame(g,
                 g.Releases.Select(r => platforms.GetValueOrDefault(r.PlatformId)).OfType<string>().Distinct().ToList(),
-                kept.TryGetValue(g.Id, out var id) ? id : null))
+                kept.TryGetValue(g.Id, out var id) ? id : null, platforms))
             .ToList();
     }
 

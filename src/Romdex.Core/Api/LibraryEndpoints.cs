@@ -58,7 +58,7 @@ public static class LibraryEndpoints
             {
                 try
                 {
-                    await identifier.LinkAsync(id, request.CatalogueId, request.Platform, ct);
+                    await identifier.LinkAsync(id, request.CatalogueId, request.Platform, ct, request.Region);
                     return Results.Ok(await identifier.LinkedAsync(id, ct));
                 }
                 catch (InvalidOperationException e)

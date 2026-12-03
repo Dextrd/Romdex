@@ -174,9 +174,9 @@ public sealed class LibraryIdentifierTests : IDisposable
     [Fact]
     public async Task Names_match_in_any_word_order_by_their_main_title_and_the_widest_release_of_several()
     {
-        _dats.Put("gba/Super Kite Advance 2 - Super Kite World.gba", [1]);
-        _dats.Put("gba/Dr Kite's Brain Training - How Old Is Your Kite.gba", [2]);
-        _dats.Put("gba/Super Kite Advance 4 - Super Kite Bros. 3.gba", [3]);
+        _dats.Put("gba/Super Kite Advance 2 - Super Kite World (Europe).gba", [1]);
+        _dats.Put("gba/Dr Kite's Brain Training - How Old Is Your Kite (Europe).gba", [2]);
+        _dats.Put("gba/Super Kite Advance 4 - Super Kite Bros. 3 (USA).gba", [3]);
         _catalogue.Games =
         [
             Game("1", "Super Kite World: Super Kite Advance 2", R("24", CatalogueRegions.Europe)),
@@ -194,9 +194,9 @@ public sealed class LibraryIdentifierTests : IDisposable
 
         await IdentifyAsync();
 
-        Assert.Equal("1", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 2 - Super Kite World.gba")))!.CatalogueId);
-        Assert.Equal("2", (await _api.GetFileGameAsync(await FileAsync("gba/Dr Kite's Brain Training - How Old Is Your Kite.gba")))!.CatalogueId);
-        Assert.Equal("3", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 4 - Super Kite Bros. 3.gba")))!.CatalogueId);
+        Assert.Equal("1", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 2 - Super Kite World (Europe).gba")))!.CatalogueId);
+        Assert.Equal("2", (await _api.GetFileGameAsync(await FileAsync("gba/Dr Kite's Brain Training - How Old Is Your Kite (Europe).gba")))!.CatalogueId);
+        Assert.Equal("3", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 4 - Super Kite Bros. 3 (USA).gba")))!.CatalogueId);
     }
 
     [Fact]
@@ -243,6 +243,101 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Empty(none.Dumps);
         Assert.Equal((CatalogueRegions.Europe, "1992"), (none.Releases.Single().Region, none.Releases.Single().Date));
         Assert.Null(await _api.GetEditionDumpsAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task A_file_whose_name_has_no_region_takes_its_DAT_s()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (Europe)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Kite Story.gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+
+        Assert.Equal(1, (await IdentifyAsync()).Linked);
+
+        var linked = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story.gb")))!;
+        Assert.Equal(("Name", "Confirmed"), (linked.Method, linked.Check));
+        Assert.Equal([CatalogueRegions.Europe], linked.Regions);
+        Assert.Equal(["Europe"], linked.DatRegions);
+    }
+
+    [Fact]
+    public async Task A_file_whose_region_nothing_says_waits_for_a_person_who_may_not_know_it_either()
+    {
+        _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+
+        Assert.Equal(0, (await IdentifyAsync()).Linked);
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal("1", Assert.Single(item.Suggestions).CatalogueId);
+
+        // A DAT's region falls under the catalogue's.
+        var france = await _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("1", "GB", "France"));
+        Assert.Equal(("Person", CatalogueRegions.Europe, "France"), (france.Method, Assert.Single(france.Regions), Assert.Single(france.DatRegions)));
+        var unknown = await _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("1", "GB"));
+        Assert.Equal(("Kite Story", 0, 0), (unknown.Name, unknown.Regions.Count, unknown.DatRegions.Count));
+        await IdentifyAsync();
+        Assert.Empty((await _api.GetFileGameAsync(item.FileId))!.Regions);
+        Assert.Empty((await _api.GetGameReviewAsync()).Items);
+        await Assert.ThrowsAsync<RomdexApiException>(() => _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("1", "GB", "Atlantis")));
+    }
+
+    [Fact]
+    public async Task Only_where_its_name_finds_nothing_does_its_DAT_say_what_a_file_is()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/ks_final_v2.gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+
+        Assert.Equal(1, (await IdentifyAsync()).Linked);
+
+        var linked = (await _api.GetFileGameAsync(await FileAsync("gb/ks_final_v2.gb")))!;
+        Assert.Equal(("Kite Story", "Dat", "Confirmed"), (linked.Name, linked.Method, linked.Check));
+        Assert.Equal([CatalogueRegions.NorthAmerica], linked.Regions);
+        await using var scope = Scope(out var db);
+        Assert.Equal(1, await db.DatLinks.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_file_whose_hashes_say_it_s_another_region_keeps_its_name_s_and_is_flagged()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Kite Story (Europe).gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var linked = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (Europe).gb")))!;
+        Assert.Equal(("Name", "Contradicted", "Kite Story (USA)"), (linked.Method, linked.Check, linked.CheckedAs));
+        Assert.Equal([CatalogueRegions.Europe], linked.Regions);
+        Assert.Single((await _api.GetGameReviewAsync(contradicted: true)).Items);
+    }
+
+    [Fact]
+    public async Task A_game_s_regions_are_the_catalogue_s_and_its_DATs_combined()
+    {
+        var usa = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.Dump(GameBoy, "Kite Story (Japan)", [".gb"], cloneOf: "Kite Story (USA)");
+        _dats.WriteDats();
+        _dats.Put("gb/Kite Story (USA).gb", usa[0].Data);
+        // The catalogue has Europe, which no DAT has; a DAT has Japan, which the catalogue doesn't.
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        var linked = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (USA).gb")))!;
+        var regions = (await _api.GetEditionDumpsAsync(linked.EditionId))!.Regions;
+        Assert.Equal([CatalogueRegions.NorthAmerica, CatalogueRegions.Europe, CatalogueRegions.Japan], regions.Select(r => r.Region));
+        Assert.Equal(["USA"], regions[0].DatRegions);
+        Assert.Equal((0, true), (regions[1].DatRegions.Count, regions[1].InCatalogue));
+        Assert.Equal(["Japan"], regions[2].DatRegions);
+        Assert.False(regions[2].InCatalogue);
     }
 
     [Fact]

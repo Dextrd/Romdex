@@ -43,6 +43,12 @@ public sealed partial class GameNames
         }
     }
 
+    /// <summary>Its names as <see cref="Games.Key"/> has them.</summary>
+    public IReadOnlySet<string> Keys => _keys;
+
+    /// <summary>Its names as <see cref="Words"/> has them.</summary>
+    public IReadOnlySet<string> WordSets => _words;
+
     /// <summary>Whether the name is one of the game's.</summary>
     public bool Matches(string name) => _keys.Contains(Games.Key(name)) || _words.Contains(Words(name));
 

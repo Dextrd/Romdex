@@ -317,7 +317,7 @@ public static class CatalogueEndpoints
         found.Game.Id, found.Game.Name, found.Game.Kind.ToString(), found.Platforms,
         found.Game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault(),
         (found.Game.OtherNames ?? []).Select(n => n.Name).ToList(),
-        found.Game.Releases.Select(r => new CatalogueGameRelease(r.PlatformId, r.Region, r.Date, r.Status.ToString())).ToList(),
+        found.Game.Releases.Select(r => new CatalogueGameRelease(r.PlatformId, r.Region, r.Date, r.Status.ToString(), found.PlatformOf?.GetValueOrDefault(r.PlatformId))).ToList(),
         found.KeptId);
 
     // How long a cover is waited for before answering 503, and how long the status waits for those it's asked about.

@@ -167,6 +167,10 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<string>("CheckedAs")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DatRegions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("EditionId")
                         .HasColumnType("TEXT");
 
@@ -177,11 +181,33 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Regions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Sha1");
 
                     b.HasIndex("EditionId");
 
                     b.ToTable("CopyLinks");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.DatLink", b =>
+                {
+                    b.Property<Guid>("TitleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LinkedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("TitleId");
+
+                    b.HasIndex("EditionId");
+
+                    b.ToTable("DatLinks");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Download", b =>
@@ -1221,6 +1247,25 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Edition");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.DatLink", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", "Edition")
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Romdex.Core.Data.Title", "Title")
+                        .WithMany()
+                        .HasForeignKey("TitleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Edition");
+
+                    b.Navigation("Title");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Download", b =>

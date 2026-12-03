@@ -392,7 +392,8 @@ public sealed record CatalogueGameResult(string Id, string Name, string Kind, IR
 /// <param name="Region">Where, such as <c>europe</c>; null when the catalogue doesn't say.</param>
 /// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>; null when it doesn't know.</param>
 /// <param name="Status">Whether it came out, such as <c>Released</c> or <c>Cancelled</c>.</param>
-public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status);
+/// <param name="Platform">Romdex's short name for the platform, such as <c>PS2</c>; null when it isn't one of Romdex's.</param>
+public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status, string? Platform = null);
 
 /// <summary>How much of the library is linked to the catalogue's games, and what the verifiers say of the links.</summary>
 /// <param name="Plugin">The catalogue plugin in use; null when none is on, and nothing is linked.</param>
@@ -408,11 +409,14 @@ public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, 
 /// <param name="GameId">Romdex's ID for the game.</param>
 /// <param name="CatalogueId">The catalogue's ID for it, such as IGDB's.</param>
 /// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
-/// <param name="Method">How it was linked: <c>Name</c>, <c>Retriever</c> or <c>Person</c>.</param>
+/// <param name="Method">How it was linked: <c>Name</c>, <c>Dat</c> (only its DAT could say), <c>Retriever</c> or <c>Person</c>.</param>
 /// <param name="Check">What the file's hashes say: <c>Confirmed</c>, <c>Contradicted</c> or <c>Unchecked</c>.</param>
 /// <param name="CheckedAs">For a contradicted link, what the hashes say it is, such as a DAT's dump name.</param>
 /// <param name="EditionId">Romdex's ID for the game on the platform: what its dumps and releases are listed by.</param>
-public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs, Guid EditionId);
+/// <param name="Regions">The catalogue's regions it's from, such as <c>europe</c>; empty when no one knows.</param>
+/// <param name="DatRegions">The DATs' finer regions it's from, such as <c>France</c>; empty when nothing said.</param>
+public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs, Guid EditionId,
+    IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions);
 
 /// <summary>A game a file might be, by its name.</summary>
 /// <param name="CatalogueId">The catalogue's ID for it.</param>
@@ -433,7 +437,11 @@ public sealed record GameReviewPage(IReadOnlyList<GameReviewFile> Items, int Tot
 /// <summary>Links a library file to a game on a platform, as someone said: Romdex never changes it.</summary>
 /// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's.</param>
 /// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
-public sealed record LinkFileRequest(string CatalogueId, string Platform);
+/// <param name="Region">
+/// The regions it's from, comma-separated: the catalogue's, such as <c>europe</c>, or a DAT's, such as <c>France</c>.
+/// Null when you don't know: it's still yours.
+/// </param>
+public sealed record LinkFileRequest(string CatalogueId, string Platform, string? Region = null);
 
 /// <summary>
 /// A game on one platform, as the verifiers and the catalogue know it: the DATs' dumps of it, each with its own regions
@@ -442,4 +450,15 @@ public sealed record LinkFileRequest(string CatalogueId, string Platform);
 /// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
 /// <param name="Dumps">The DATs' dumps of it, the ones your tiers want first; empty when no DAT has it.</param>
 /// <param name="Releases">Where and when the catalogue says it came out on the platform.</param>
-public sealed record EditionDumpList(Guid EditionId, Guid GameId, string Platform, IReadOnlyList<DumpInfo> Dumps, IReadOnlyList<CatalogueGameRelease> Releases);
+/// <param name="Regions">
+/// Its regions, the catalogue's and the DATs' combined: what getting it offers. Each DAT region is under the catalogue
+/// region it's part of; a catalogue region no DAT has is still there.
+/// </param>
+public sealed record EditionDumpList(Guid EditionId, Guid GameId, string Platform, IReadOnlyList<DumpInfo> Dumps, IReadOnlyList<CatalogueGameRelease> Releases,
+    IReadOnlyList<EditionRegion> Regions);
+
+/// <summary>One of a game's regions on a platform.</summary>
+/// <param name="Region">The catalogue's, such as <c>europe</c>.</param>
+/// <param name="DatRegions">The DATs' finer regions under it, such as <c>France</c>, that have dumps of it.</param>
+/// <param name="InCatalogue">Whether the catalogue says it came out there; false when only a DAT has it.</param>
+public sealed record EditionRegion(string Region, IReadOnlyList<string> DatRegions, bool InCatalogue);

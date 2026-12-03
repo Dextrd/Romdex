@@ -100,15 +100,18 @@ is *Super Mario Advance 2: Super Mario World*). Where two are, as IGDB has two P
 file's name pick the one released there, or else the one released much more widely. It runs after each scan; a name
 that found nothing is asked about again a month later, or straight away with **Identify now**.
 
-The verifiers never link a file; they check the link by its hashes. A DAT dump of the same hashes named as the game
-is, or Hasheous's IGDB ID for them, confirms it. A file no DAT knows, such as a translation, is still linked, and
-yours.
+A file is linked to a game in a region: the one its name's tags say, or, where its name has none, its DAT's. Only
+where its name finds no game does its DAT say which it is. A file whose region nothing says waits under **No game**.
+
+The verifiers then check each link by the file's hashes. A DAT dump of the same hashes that's the game, in a region the
+link has, confirms it. A file no DAT knows, such as a translation, is still linked, and yours.
 
 - **No game**: files whose name found no game, or more than one, with the games it might be. Pick one, or **Search**
-  the catalogue. A file whose platform nothing says shows its suggestions, but needs a search to say which platform.
+  the catalogue, then pick its region, or **Don't know**. A file whose platform nothing says shows its suggestions,
+  but needs a search to say which platform.
   A file that isn't a game, such as system software or homebrew, can be **hidden** here, as under Matching.
-- **Hashes disagree**: files linked by their name whose hashes say they're another game, such as a file renamed by
-  hand. **Keep** it as it is, or **Search** for the right one.
+- **Hashes disagree**: files linked by their name whose hashes say they're another game, or another region, such as
+  a file renamed by hand. **Keep** it as it is, or **Search** for the right one.
 
 A link you make is never changed by Romdex.
 

@@ -106,6 +106,12 @@ public enum LinkMethod
     /// <summary>A retriever brought it in for a request of that edition.</summary>
     Retriever,
 
+    /// <summary>
+    /// Its hashes match a DAT's dump linked to the game: only where its name couldn't say, as the verifiers match a file
+    /// only when nothing else can.
+    /// </summary>
+    Dat,
+
     /// <summary>Someone linked it: never changed by Romdex.</summary>
     Person,
 }
@@ -124,9 +130,9 @@ public enum LinkCheck
 }
 
 /// <summary>
-/// What a file in the library is: an edition of a game, linked by its name, a retriever or a person. Keyed on its
-/// largest content's SHA-1, as it is or without its header, so it survives the file being moved, renamed or hashed
-/// again. The verifiers never make a link; they check it.
+/// What a file in the library is: a region of an edition of a game, linked by its name, a retriever, a person, or, where
+/// nothing else could say, a DAT. Keyed on its largest content's SHA-1, so it survives the file being moved, renamed or
+/// hashed again. Romdex links a file only once it knows its region; a person can link one without.
 /// </summary>
 public class CopyLink
 {
@@ -135,6 +141,13 @@ public class CopyLink
 
     public Guid EditionId { get; set; }
     public Edition? Edition { get; set; }
+
+    /// <summary>The catalogue's regions it's from, comma-separated, such as <c>north-america</c>; empty when no one knows.</summary>
+    public string Regions { get; set; } = "";
+
+    /// <summary>The DATs' finer regions it's from, comma-separated, such as <c>France</c>; empty when its name or DAT didn't say.</summary>
+    public string DatRegions { get; set; } = "";
+
     public LinkMethod Method { get; set; }
     public LinkCheck Check { get; set; }
 
@@ -179,4 +192,18 @@ public class NameLookup
     public string CandidatesJson { get; set; } = "[]";
 
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// A DAT title that's a game on a platform: what lays the verifiers' dumps, with their finer regions, beside the
+/// catalogue's game. Made by name (the game's, or one of its other names, in any word order), by a metadata plugin's
+/// IGDB ID for its dumps, or by a file that only its DAT could identify. A DAT's titles linked to nothing are ignored.
+/// </summary>
+public class DatLink
+{
+    public Guid TitleId { get; set; }
+    public Title? Title { get; set; }
+    public Guid EditionId { get; set; }
+    public Edition? Edition { get; set; }
+    public DateTime LinkedAt { get; set; } = DateTime.UtcNow;
 }

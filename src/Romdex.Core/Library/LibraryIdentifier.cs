@@ -13,13 +13,16 @@ namespace Romdex.Core.Library;
 public sealed record NameCandidate(string Id, string Name, bool Exact, IReadOnlyList<string> Regions);
 
 /// <summary>
-/// Says which game each file in the library is, by its name: the name, without tags such as <c>(USA)</c>, is searched
-/// in the catalogue on the file's platform, and a game named so, or with that as one of its other names, is the one.
-/// Where several are, the regions in the file's name pick the one that came out there; where that doesn't settle it,
-/// they're suggestions in Review. The verifiers never make a link: they check it, by what a DAT, or a metadata plugin
-/// such as Hasheous, says of the file's hashes. A link someone made is never changed.
+/// Says which region of which game each file in the library is. First by its name: the name, without tags such as
+/// <c>(USA)</c>, is searched in the catalogue on the file's platform, and a game named so, or with that as one of its
+/// other names, is the one; where several are, the regions in the name pick the one that came out there. The name's
+/// tags say its region; where it has none, its DAT's dump of that game does. Only where its name can't say which game
+/// it is does its DAT: a file whose hashes match a dump is that dump's game, in its regions. A file whose region
+/// nothing says isn't linked: it waits in Review, where a person can link it without one. Then the verifiers check
+/// each link by the file's hashes: another game, or another region, than its link says is flagged, never changed. A
+/// link someone made is never changed.
 /// </summary>
-public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames catalogue, ILogger<LibraryIdentifier> logger)
+public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames catalogue, EditionDumps dats, ILogger<LibraryIdentifier> logger)
 {
     /// <summary>How long a name that found nothing to link waits before it's asked about again.</summary>
     public static readonly TimeSpan AskAgain = TimeSpan.FromDays(30);
@@ -40,53 +43,110 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     /// <param name="Platform">Its platform's short name, such as <c>PS2</c>; null when nothing says.</param>
     /// <param name="Name">What it's named, as searched: without tags, with articles in front.</param>
     /// <param name="Regions">The regions its name has, such as <c>USA</c>.</param>
-    internal sealed record FileFacts(Guid Id, string Path, string Key, string? Platform, string Name, IReadOnlyList<string> Regions);
+    /// <param name="Dats">The DATs' dumps its hashes match.</param>
+    internal sealed record FileFacts(Guid Id, string Path, string Key, string? Platform, string Name, IReadOnlyList<string> Regions, IReadOnlyList<DatDump> Dats);
+
+    /// <summary>A DAT's dump a file's hashes match, with its title's name as people write it, and its regions.</summary>
+    internal sealed record DatDump(Guid DumpId, Guid TitleId, string Name, string Title, IReadOnlyList<string> Regions);
 
     /// <summary>
-    /// Links each file not yet linked that its name says the game of, asking the catalogue once for each name on each
-    /// platform, then checks every link. A catalogue that can't answer stops it; the rest wait for next time.
+    /// Links each file not yet linked that its name, or else its DAT, says the game and region of, asking the catalogue
+    /// once for each name on each platform, then checks every link. A catalogue that can't answer stops it; the rest
+    /// wait for next time.
     /// </summary>
     /// <param name="retry">Whether to ask again now about names that found nothing to link, as when someone asks.</param>
     public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct, bool retry = false)
     {
         if (await catalogue.PluginAsync(ct) is not { } plugin)
             return new Result(0, 0, 0);
+        // Links Romdex made before it knew regions are made again.
+        await db.CopyLinks.Where(l => l.Method != LinkMethod.Person && l.Regions == "").ExecuteDeleteAsync(ct);
+        // The DATs' titles that are kept games, for DATs added or updated since.
+        await dats.LinkAsync(ct);
+        var datLinks = await db.DatLinks.AsNoTracking().ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);
         var linked = (await db.CopyLinks.AsNoTracking().Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var files = (await FactsAsync(ct)).Where(f => !linked.Contains(f.Key)).ToList();
         var lookups = await db.NameLookups.Where(l => l.Scheme == plugin.Scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
-        var kept = new Dictionary<string, Guid?>(StringComparer.Ordinal);
+        var editions = new Dictionary<(string, string), Guid?>();
         int linkedNow = 0, asked = 0, done = 0;
         string? error = null;
+
+        async Task<NameLookup> LookupAsync(string platform, string name)
+        {
+            var key = (platform, Games.Key(name));
+            if (!lookups.TryGetValue(key, out var lookup)
+                || lookup.Result != NameLookupResult.Found && (retry || DateTime.UtcNow - lookup.LookedUpAt > AskAgain))
+            {
+                lookups[key] = lookup = await LookUpAsync(plugin.Scheme, platform, key.Item2, name, lookup, ct);
+                asked++;
+            }
+            return lookup;
+        }
+
+        // A game's edition on the platform, kept, with the DATs' titles that are it linked.
+        async Task<Guid?> EditionOfAsync(string catalogueId, string platform)
+        {
+            if (editions.TryGetValue((catalogueId, platform), out var known))
+                return known;
+            Guid? edition = await catalogue.KeepAsync(catalogueId, ct) is { } gameId ? await EditionAsync(gameId, platform, ct) : null;
+            if (edition is { } id)
+            {
+                await dats.LinkAsync(ct, [id]);
+                foreach (var title in await db.DatLinks.AsNoTracking().Where(l => l.EditionId == id).Select(l => l.TitleId).ToListAsync(ct))
+                    datLinks[title] = id;
+            }
+            return editions[(catalogueId, platform)] = edition;
+        }
+
+        // By its name: the game, and the region its name's tags say, or else its DAT's dump of that game.
+        async Task<CopyLink?> ByNameAsync(FileFacts file, string platform)
+        {
+            var lookup = await LookupAsync(platform, file.Name);
+            if (lookup.Result != NameLookupResult.Found || Pick(Candidates(lookup), file.Regions) is not { } game
+                || await EditionOfAsync(game.Id, platform) is not { } edition)
+                return null;
+            var fine = file.Regions.Count > 0 ? file.Regions
+                : file.Dats.Where(d => datLinks.GetValueOrDefault(d.TitleId) == edition).SelectMany(d => d.Regions).Distinct().ToList();
+            return Coarse(fine).Count == 0 ? null : NewLink(file.Key, edition, fine, LinkMethod.Name);
+        }
+
+        // Only where its name can't say: the game its DAT's dump is, in the dump's regions.
+        async Task<CopyLink?> ByDatAsync(FileFacts file, string platform)
+        {
+            foreach (var dump in file.Dats)
+                if (datLinks.TryGetValue(dump.TitleId, out var edition) && Coarse(dump.Regions).Count > 0)
+                    return NewLink(file.Key, edition, dump.Regions, LinkMethod.Dat);
+            foreach (var dump in file.Dats.Where(d => Coarse(d.Regions).Count > 0).DistinctBy(d => d.TitleId))
+            {
+                var lookup = await LookupAsync(platform, dump.Title);
+                if (lookup.Result != NameLookupResult.Found || Pick(Candidates(lookup), dump.Regions) is not { } game
+                    || await EditionOfAsync(game.Id, platform) is not { } edition)
+                    continue;
+                if (!datLinks.ContainsKey(dump.TitleId))
+                {
+                    db.DatLinks.Add(new DatLink { TitleId = dump.TitleId, EditionId = edition });
+                    datLinks[dump.TitleId] = edition;
+                }
+                return NewLink(file.Key, edition, dump.Regions, LinkMethod.Dat);
+            }
+            return null;
+        }
+
         try
         {
+            // A file whose platform nothing says is only ever given suggestions.
             foreach (var group in files.GroupBy(f => (Platform: f.Platform ?? "", Key: Games.Key(f.Name))).Where(g => g.Key.Key.Length > 0))
             {
-                if (!lookups.TryGetValue(group.Key, out var lookup)
-                    || lookup.Result != NameLookupResult.Found && (retry || DateTime.UtcNow - lookup.LookedUpAt > AskAgain))
-                {
-                    lookup = await LookUpAsync(plugin.Scheme, group.Key.Platform, group.Key.Key, group.First().Name, lookup, ct);
-                    lookups[group.Key] = lookup;
-                    asked++;
-                }
-                // A file whose platform nothing says is only ever given suggestions.
-                if (lookup.Result == NameLookupResult.Found && group.Key.Platform.Length > 0)
-                {
-                    var candidates = Candidates(lookup);
+                if (group.Key.Platform.Length == 0)
+                    await LookupAsync("", group.First().Name);
+                else
                     foreach (var file in group)
-                    {
-                        if (Pick(candidates, file.Regions) is not { } game)
-                            continue;
-                        if (!kept.TryGetValue(game.Id, out var gameId))
-                            kept[game.Id] = gameId = await catalogue.KeepAsync(game.Id, ct);
-                        if (gameId is not null && await EditionAsync(gameId.Value, group.Key.Platform, ct) is { } edition
-                            && linked.Add(file.Key))
+                        if ((await ByNameAsync(file, group.Key.Platform) ?? await ByDatAsync(file, group.Key.Platform)) is { } link && linked.Add(link.Sha1))
                         {
-                            db.CopyLinks.Add(new CopyLink { Sha1 = file.Key, EditionId = edition, Method = LinkMethod.Name });
+                            db.CopyLinks.Add(link);
                             linkedNow++;
                         }
-                    }
-                    await db.SaveChangesAsync(ct);
-                }
+                await db.SaveChangesAsync(ct);
                 done += group.Count();
                 progress?.Report($"{done:N0} of {files.Count:N0} files looked at, {linkedNow:N0} linked");
             }
@@ -101,13 +161,48 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         return new Result(files.Count, linkedNow, asked, error);
     }
 
+    private static CopyLink NewLink(string key, Guid edition, IReadOnlyCollection<string> fine, LinkMethod method) => new()
+    {
+        Sha1 = key, EditionId = edition, Method = method,
+        Regions = string.Join(',', Coarse(fine)),
+        DatRegions = string.Join(',', fine.Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase)),
+    };
+
+    /// <summary>The catalogue's regions the DATs' finer ones are part of, such as Europe for France.</summary>
+    internal static IReadOnlyList<string> Coarse(IEnumerable<string> fine) => fine.Select(CatalogueRegion).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+
+    // Whether two lists of the catalogue's regions meet: a worldwide one meets any.
+    private static bool Overlap(IReadOnlyCollection<string> a, IReadOnlyCollection<string> b) =>
+        a.Contains(CatalogueRegions.Worldwide) || b.Contains(CatalogueRegions.Worldwide) || a.Intersect(b, StringComparer.Ordinal).Any();
+
+    private static readonly HashSet<string> CatalogueRegionNames = new(StringComparer.Ordinal)
+    {
+        CatalogueRegions.Worldwide, CatalogueRegions.NorthAmerica, CatalogueRegions.Europe, CatalogueRegions.Japan, CatalogueRegions.Asia,
+        CatalogueRegions.Australia, CatalogueRegions.NewZealand, CatalogueRegions.Korea, CatalogueRegions.China, CatalogueRegions.Brazil,
+    };
+
     /// <summary>
-    /// Links a file to a game on a platform, as someone said: Romdex never changes it. The game is looked up and kept.
+    /// Links a file to a game on a platform, as someone said, in a region or none: Romdex never changes it. The game is
+    /// looked up and kept.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The file, the game or its edition on the platform isn't there.</exception>
-    public async Task<CopyLink> LinkAsync(Guid fileId, string catalogueId, string platform, CancellationToken ct)
+    /// <param name="region">The catalogue's regions, such as <c>europe</c>, or a DAT's, such as <c>France</c>, comma-separated; null when they don't know.</param>
+    /// <exception cref="InvalidOperationException">The file, the game, its edition on the platform or the region isn't there.</exception>
+    public async Task<CopyLink> LinkAsync(Guid fileId, string catalogueId, string platform, CancellationToken ct, string? region = null)
     {
         var key = await KeyAsync(fileId, ct) ?? throw new InvalidOperationException("That file isn't in the library, or hasn't been read yet.");
+        List<string> coarse = [], fine = [];
+        foreach (var each in (region ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (CatalogueRegionNames.Contains(each))
+                coarse.Add(each);
+            else if (CatalogueRegion(each) is { } of && DumpNames.KnownRegions.FirstOrDefault(r => r.Equals(each, StringComparison.OrdinalIgnoreCase)) is { } known)
+            {
+                coarse.Add(of);
+                fine.Add(known);
+            }
+            else
+                throw new InvalidOperationException($"{each} isn't a region Romdex knows.");
+        }
         var gameId = await catalogue.KeepAsync(catalogueId, ct) ?? throw new InvalidOperationException("The catalogue doesn't have that game, or no catalogue plugin is on.");
         var edition = await EditionAsync(gameId, platform, ct)
                       ?? throw new InvalidOperationException($"The catalogue doesn't have that game on {platform}.");
@@ -115,17 +210,21 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         if (link is null)
             db.CopyLinks.Add(link = new CopyLink { Sha1 = key, EditionId = edition });
         link.EditionId = edition;
+        link.Regions = string.Join(',', coarse.Distinct());
+        link.DatRegions = string.Join(',', fine.Distinct());
         link.Method = LinkMethod.Person;
         link.LinkedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        await dats.LinkAsync(ct, [edition]);
         await CheckAsync(ct, key);
         return link;
     }
 
     /// <summary>
-    /// Says of each link, or of the one given, whether the file's hashes confirm it, contradict it or say nothing: a
-    /// DAT's dump of the hashes named as the game is, or one of its other names, confirms it, as does a metadata
-    /// plugin's IGDB ID for the dump that is the game's.
+    /// Says of each link, or of the one given, whether the file's hashes confirm it, contradict it or say nothing. A
+    /// DAT's dump of the hashes that's the linked game (linked to it, named as it is, or given its IGDB ID by a metadata
+    /// plugin) in a region the link has, confirms it; one of the game in another region, or of another game,
+    /// contradicts it. A link with no region is confirmed by any dump of its game.
     /// </summary>
     public async Task CheckAsync(CancellationToken ct, string? only = null)
     {
@@ -141,11 +240,13 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         // What the DATs matched the bytes to, by the hashes they matched on, as they are or without their header.
         var dumps = (await db.LibraryMatches.AsNoTracking()
                 .Where(m => m.ManualMatchId == null && (keys.Contains(m.Content!.Sha1) || keys.Contains(m.Content.HeaderlessSha1!)))
-                .Select(m => new { m.Content!.Sha1, m.Content.HeaderlessSha1, DumpId = m.DumpFile!.DumpId, m.DumpFile.Dump!.Name })
+                .Select(m => new { m.Content!.Sha1, m.Content.HeaderlessSha1, DumpId = m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, m.DumpFile.Dump.Regions })
                 .ToListAsync(ct))
-            .SelectMany(m => new[] { (Key: m.Sha1, m.DumpId, m.Name), (Key: m.HeaderlessSha1 ?? "", m.DumpId, m.Name) })
+            .SelectMany(m => new[] { (Key: m.Sha1, m.DumpId, m.TitleId, m.Name, m.Regions), (Key: m.HeaderlessSha1 ?? "", m.DumpId, m.TitleId, m.Name, m.Regions) })
             .Where(m => keys.Contains(m.Key)).Distinct().ToLookup(m => m.Key, StringComparer.Ordinal);
         var dumpIds = dumps.SelectMany(d => d.Select(x => x.DumpId)).Distinct().ToList();
+        var titleIds = dumps.SelectMany(d => d.Select(x => x.TitleId)).Distinct().ToList();
+        var datLinks = await db.DatLinks.AsNoTracking().Where(l => titleIds.Contains(l.TitleId)).ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);
         var igdbOf = (await db.DumpArt.AsNoTracking().Where(a => dumpIds.Contains(a.DumpId) && a.IdsJson.Contains("\"igdb\"")).ToListAsync(ct))
             .Select(a => (a.DumpId, Igdb: Igdb(a.IdsJson))).Where(a => a.Igdb is not null).ToDictionary(a => a.DumpId, a => a.Igdb!);
 
@@ -154,14 +255,18 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             var game = games[gameId];
             var names = GameNames.Of(game.Name, game.OtherNamesJson);
             var known = dumps[link.Sha1].ToList();
-            var ids = known.Select(d => igdbOf.GetValueOrDefault(d.DumpId)).OfType<string>().Distinct().ToList();
+            var same = known.Where(d => datLinks.TryGetValue(d.TitleId, out var edition) ? edition == link.EditionId
+                    : names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title)) || game.Igdb is not null && igdbOf.GetValueOrDefault(d.DumpId) == game.Igdb)
+                .ToList();
+            var regions = link.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries);
             if (known.Count == 0)
                 (link.Check, link.CheckedAs) = (LinkCheck.Unchecked, null);
-            else if (known.Any(d => names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title)))
-                     || game.Igdb is not null && ids.Contains(game.Igdb))
+            else if (same.Count == 0)
+                (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, known[0].Name);
+            else if (regions.Length == 0 || same.Any(d => Overlap(regions, Coarse(d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)))))
                 (link.Check, link.CheckedAs) = (LinkCheck.Confirmed, null);
             else
-                (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, known[0].Name);
+                (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, same[0].Name);
         }
         await db.SaveChangesAsync(ct);
     }
@@ -183,9 +288,10 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
 
     private async Task<Dictionary<string, Romdex.Client.LinkedGame>> LinkedAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
         (await db.CopyLinks.AsNoTracking().Where(l => keys.Contains(l.Sha1))
-            .Select(l => new { l.Sha1, l.EditionId, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs })
+            .Select(l => new { l.Sha1, l.EditionId, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs, l.Regions, l.DatRegions })
             .ToListAsync(ct))
-        .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs, l.EditionId),
+        .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs, l.EditionId,
+                l.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries), l.DatRegions.Split(',', StringSplitOptions.RemoveEmptyEntries)),
             StringComparer.Ordinal);
 
     /// <summary>
@@ -307,6 +413,12 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
                 .Select(m => new { m.Content!.LibraryFileId, System = m.DumpFile!.Dump!.SystemId, m.DumpFile.Dump.Kinds }).Distinct().ToListAsync(ct))
             .ToLookup(m => m.LibraryFileId);
         var systems = await db.Systems.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.BiosForId }, ct);
+        // The DATs' own matches, not links people made, with what each dump is.
+        var datDumps = (await db.LibraryMatches.AsNoTracking().Where(m => m.ManualMatchId == null)
+                .Select(m => new { m.Content!.LibraryFileId, m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, Title = m.DumpFile.Dump.Title!.Name, m.DumpFile.Dump.Regions })
+                .Distinct().ToListAsync(ct))
+            .ToLookup(m => m.LibraryFileId, m => new DatDump(m.DumpId, m.TitleId, m.Name, DumpNames.Display(m.Title),
+                m.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
 
         string? PlatformOfDat(Guid systemId) =>
             systems.TryGetValue(systemId, out var s) && s.BiosForId is null ? KnownSystems.Find(s.Name)?.Short : null;
@@ -349,7 +461,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             var (name, regions) = NameOf(file.Path);
             if (name.Length == 0)
                 continue;
-            facts.Add(new FileFacts(file.Id, file.Path, key, byDat.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions));
+            facts.Add(new FileFacts(file.Id, file.Path, key, byDat.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions,
+                datDumps[file.Id].DistinctBy(d => d.DumpId).ToList()));
         }
         return facts;
     }

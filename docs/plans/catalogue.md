@@ -103,9 +103,10 @@ Edition         Id, GameId, PlatformId, IgnoredAt?, PreferredCopyId?          (u
 EditionRelease  Id, EditionId, Region?, Date?, Status
 GameExternalId  GameId, Scheme, Value                (igdb, igdb-slug, …: as Melodex's crosswalk)
 
-CopyLink        Sha1 → EditionId, Region (catalogue's), DatRegion? (the DAT's, such as France), Method, Check
+CopyLink        Sha1 → EditionId, Regions (catalogue's; empty when a person didn't know), DatRegions (the DATs',
+                such as France), Method (Name, Dat, Retriever, Person), Check, CheckedAs?
 DatLink         TitleId → EditionId                  a DAT title linked to a game on a platform; its dumps' regions
-                                                     fall under the catalogue's
+                                                     fall under the catalogue's. Built (`EditionDumps.LinkAsync`)
 IdentifiedCopy  Id, EditionId, Region?, Languages?, Format, Method, CreatedAt
 IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 ```
@@ -151,20 +152,25 @@ then check the match.
 2. **A retriever's fetch**: files that arrive for a request were asked for as an edition, so they're that edition if
    they pass the platform's checks: a format the platform uses, readable containers, a plausible size and, where the
    format carries one, a matching title ID or serial. Anything that fails goes to Review.
-3. **By a DAT**: the file's hashes match a DAT entry that's linked to a game's region (see [An edition's
-   dumps](#owned-and-1g1r)): the file is that game, in that entry's region. Exact, so it's tried before the name.
-4. **By its format**: an ID the file carries, such as a PS3 or Switch title ID or a disc serial, that the catalogue or
+3. **By its format**: an ID the file carries, such as a PS3 or Switch title ID or a disc serial, that the catalogue or
    a DAT knows. (Later: needs readers for each format.)
-5. **By its name**: the file's name (or its folder's, for a disc's tracks or a set of files), without tags such as
+4. **By its name**: the file's name (or its folder's, for a disc's tracks or a set of files), without tags such as
    `(USA)` or `[!]`, searched live on its platform. A match on the game's name or one of its other names links it.
    Where several games match, as IGDB's two PS2 *Kingdom Hearts* do, the regions in the name pick the one released
-   there; a tie, or a close match only, is a suggestion in Review.
+   there; a tie, or a close match only, is a suggestion in Review. Its region is its name's tags, or, with none, the
+   region of its DAT dump of that game. The name is trusted: a DAT that says otherwise flags it, never relinks it.
+5. **By a DAT**, only when nothing above finds a game: the file's hashes match a DAT entry, and that entry's title is
+   linked to a game (see [An edition's dumps](#owned-and-1g1r)), or its name finds one; the file is that game, in that
+   entry's region.
+
+A file whose region nothing says isn't linked by Romdex: it waits in Review, where a person can link it to a game
+with its region, or with none when they don't know it.
 
 Then the **check**, which never changes the link, only says whether to trust it:
 
 | Check | When |
 | --- | --- |
-| **Confirmed** | a verifier knows the file's hashes, and its dump's name is the linked game's name or one of its other names; or a metadata plugin's IGDB ID for the hashes (Hasheous's) is the linked game |
+| **Confirmed** | a verifier knows the file's hashes, its dump's title is linked to the game (or named as it is, or a metadata plugin such as Hasheous gives it the game's IGDB ID), and the dump's regions are the link's (a link with no region takes any) |
 | **Contradicted** | the hashes say it's another game, or another region, than its name does, or than it was fetched as: listed in Review, with what the hashes say offered |
 | **Unchecked** | nothing knows the hashes: a hack, a translation, a PKG, a dump no DAT has. Still linked and owned |
 

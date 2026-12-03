@@ -100,6 +100,7 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
     public DbSet<GameExternalId> GameExternalIds => Set<GameExternalId>();
     public DbSet<CopyLink> CopyLinks => Set<CopyLink>();
     public DbSet<NameLookup> NameLookups => Set<NameLookup>();
+    public DbSet<DatLink> DatLinks => Set<DatLink>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -302,6 +303,13 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
             e.HasOne(x => x.Edition).WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<NameLookup>(e => e.HasKey(x => new { x.Platform, x.Key }));
+        modelBuilder.Entity<DatLink>(e =>
+        {
+            e.HasKey(x => x.TitleId);
+            e.HasIndex(x => x.EditionId);
+            e.HasOne(x => x.Title).WithMany().HasForeignKey(x => x.TitleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Edition).WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         // Store enums as their names so the database stays readable and reordering members is safe.
         foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(t => t.GetProperties()))
