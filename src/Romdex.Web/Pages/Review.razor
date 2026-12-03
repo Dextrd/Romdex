@@ -5,6 +5,7 @@
 @page "/review/corrupted"
 @page "/review/couldnt-fetch"
 @page "/review/games"
+@page "/review/problems"
 @implements IDisposable
 @inject RomdexClient Api
 @inject AuthState Auth
@@ -17,8 +18,9 @@
 <PageTitle>Review · Romdex</PageTitle>
 
 <h1>Review</h1>
-@* What the DATs don't explain, a tab for each thing that can be done about it. Hashes decide what a file is, so nothing
-   here is a guess at a match: these are the exceptions. *@
+@* What needs a person, a tab for each thing that can be done about it. With a catalogue plugin on: Matching, for files
+   no game could be found for; File problems, for files whose bytes aren't right; and Couldn't fetch. Without one, as
+   before the catalogue: the DATs' matching, and a tab for each problem, until a catalogue is required. *@
 <nav class="page-tabs review-tabs" aria-label="Review">
     @foreach (var (tab, label, count) in Tabs)
     {
@@ -28,9 +30,44 @@
     }
 </nav>
 
-@if (Tab == Games)
+@if (Catalogue && Tab == Matching)
 {
-    <GameReview OnChanged="LoadGamesAsync" />
+    <p class="muted">
+        Files Romdex couldn't say the game and region of by their names, and files whose contents say they're another game or
+        region than their names do. Pick the game each is, or search for it. <strong>Hide</strong> files that aren't games, such
+        as system software or homebrew. Every file stays in your library folder until you delete it.
+    </p>
+    @NoTool()
+    @foreach (var arrival in _heldUnmatched)
+    {
+        <div class="card review-item" @key="arrival.Id">
+            <div>
+                <div class="label">Arrived</div>
+                <div class="dump-name">@arrival.Name</div>
+                <div class="muted small">@arrival.Source · @Format.Ago(arrival.UpdatedAt)</div>
+            </div>
+            <div>
+                <div class="label">What's wrong</div>
+                <div class="small">@arrival.Message</div>
+            </div>
+            <div class="review-actions">
+                <IconButton Icon="retry" Requires="@UserPermissions.Download" Title="Retry: identify it again" Disabled="_busy" OnClick="() => RetryAsync(arrival)" />
+                <IconButton Icon="discard" Requires="@UserPermissions.Download" Title="Reject: throw its files away" Disabled="_busy" OnClick="() => RejectAsync(arrival)" />
+                <IconButton Icon="open" Title="Details: its files and their hashes" OnClick="@(() => Nav.NavigateTo($"activity/fetches?open={arrival.Id}"))" />
+            </div>
+        </div>
+    }
+    <GameReview OnChanged="LoadAsync" />
+    @SetAside()
+}
+else if (Catalogue && Tab == Problems)
+{
+    <p class="muted">
+        Files whose contents aren't right, whatever game they are: each is still linked to its game. <strong>Replace</strong>
+        fetches a verified copy, and deletes this one once it's in. <strong>Set aside</strong> keeps one as it is, off this list.
+    </p>
+    @NoTool()
+    <FileProblems OnChanged="LoadAsync" />
 }
 else
 {
@@ -83,11 +120,9 @@ else
     }
 </p>
 
-@if (_summary?.NoTool is { } noTool && Tab is Corrupted or Matching)
+@if (Tab is Corrupted or Matching)
 {
-    <div class="notice">
-        @Format.Count(noTool.Files, "file waits", "files wait") for a tool to read it, so @(noTool.Files == 1 ? "it isn't" : "they aren't") listed here: @noTool.Message
-    </div>
+    @NoTool()
 }
 
 @if (!Loaded)
@@ -400,31 +435,9 @@ else
     }
 }
 
-@if (Tab == Matching && (_deferred is { Total: > 0 } || _hidden is { Total: > 0 }))
+@if (Tab == Matching)
 {
-    @foreach (var (list, title, hint) in new[] { (_deferred, "Deferred", "Off the list for now; each scan still matches them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
-    {
-        @if (list is { Total: > 0 })
-        {
-            <h2 class="section">@title <span class="muted small">@list.Total.ToString("N0") · @hint</span></h2>
-            <div class="card">
-                <table class="table">
-                    <tbody>
-                        @foreach (var file in list.Items)
-                        {
-                            <tr @key="file.FileId">
-                                <td class="path">@file.Path</td>
-                                <td class="num hide-narrow">@Format.Size(file.Size)</td>
-                                <td class="actions">
-                                    <IconButton Icon="putback" Requires="@UserPermissions.Review" Title="Put back: match it again, and list it here if it still matches nothing" Disabled="_busy" OnClick="() => PutBackAsync(file)" />
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-    }
+    @SetAside()
 }
 
 @if (_linking is { } linking)
@@ -456,6 +469,52 @@ else
     private const string Corrupted = "corrupted";
     private const string CouldntFetch = "couldnt-fetch";
     private const string Games = "games";
+    private const string Problems = "problems";
+
+    // Whether a catalogue plugin is on: Review is then Matching against the catalogue, File problems and Couldn't fetch.
+    private bool Catalogue => _games?.Plugin is not null;
+
+    // Arrivals nothing could say what they are, with Matching while a catalogue's on.
+    private IReadOnlyList<DownloadInfo> _heldUnmatched = [];
+
+    private RenderFragment NoTool() => __builder =>
+    {
+        if (_summary?.NoTool is not { } noTool)
+            return;
+        <div class="notice">
+            @Format.Count(noTool.Files, "file waits", "files wait") for a tool to read it, so @(noTool.Files == 1 ? "it isn't" : "they aren't") listed here: @noTool.Message
+        </div>
+    };
+
+    // Files someone deferred or hid, to put back.
+    private RenderFragment SetAside() => __builder =>
+    {
+        if (_deferred is not { Total: > 0 } && _hidden is not { Total: > 0 })
+            return;
+        @foreach (var (list, title, hint) in new[] { (_deferred, Catalogue ? "Set aside" : "Deferred", Catalogue ? "Off Review's lists, as they are." : "Off the list for now; each scan still matches them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
+        {
+            @if (list is { Total: > 0 })
+            {
+                <h2 class="section">@title <span class="muted small">@list.Total.ToString("N0") · @hint</span></h2>
+                <div class="card">
+                    <table class="table">
+                        <tbody>
+                            @foreach (var file in list.Items)
+                            {
+                                <tr @key="file.FileId">
+                                    <td class="path">@file.Path</td>
+                                    <td class="num hide-narrow">@Format.Size(file.Size)</td>
+                                    <td class="actions">
+                                        <IconButton Icon="putback" Requires="@UserPermissions.Review" Title="Put back: list it again where it belongs" Disabled="_busy" OnClick="() => PutBackAsync(file)" />
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    };
 
     // How much of the library the catalogue gave no game, or whose hashes disagree: the Games tab, while one's on.
     private LibraryGamesSummary? _games;
@@ -478,16 +537,20 @@ else
 
     private string Tab => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last() switch
     {
-        BadDumps => BadDumps,
-        Outdated => Outdated,
-        Incomplete => Incomplete,
-        Corrupted => Corrupted,
         CouldntFetch => CouldntFetch,
-        Games => Games,
+        BadDumps or Outdated or Incomplete or Corrupted or Problems when Catalogue => Problems,
+        var tab and (BadDumps or Outdated or Incomplete or Corrupted) => tab,
         _ => Matching,
     };
 
-    private IEnumerable<(string Tab, string Label, int Count)> Tabs =>
+    private IEnumerable<(string Tab, string Label, int Count)> Tabs => Catalogue
+        ?
+        [
+            (Matching, "Matching", _games!.Unknown + _games.Contradicted + _heldUnmatched.Count),
+            (Problems, "File problems", (_summary?.BadDumps ?? 0) + (_summary?.Outdated ?? 0) + (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
+            (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
+        ]
+        :
     [
         (Matching, "Matching", _summary?.Matching ?? 0),
         (BadDumps, "Bad dumps", _summary?.BadDumps ?? 0),
@@ -495,7 +558,6 @@ else
         (Incomplete, "Incomplete", _summary?.Incomplete ?? 0),
         (Corrupted, "Corrupted", _summary?.Corrupted ?? 0),
         (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
-        .. _games?.Plugin is null ? [] : new[] { (Games, "Games", _games.Unknown + _games.Contradicted) },
     ];
 
     private bool MayReview => Auth.May(UserPermissions.Review);
@@ -503,7 +565,7 @@ else
 
     private bool Loaded => _loadedTab == Tab && Tab switch
     {
-        Games => true,
+        Matching or Problems when Catalogue => true,
         Incomplete => _dumps is not null,
         CouldntFetch => _couldntFetch is not null,
         _ => _files is not null,
@@ -584,14 +646,17 @@ else
 
     private async Task LoadAsync()
     {
-        var tab = Tab;
         try
         {
-            var summary = Api.GetReviewSummaryAsync();
             await LoadGamesAsync();
+            var tab = Tab;
+            var summary = Api.GetReviewSummaryAsync();
             switch (tab)
             {
-                case Games:
+                case Problems:
+                    break;
+                case Matching when Catalogue:
+                    _heldUnmatched = (await Api.ListUnmatchedAsync(0, 1)).Arrivals;
                     break;
                 case Incomplete:
                     _dumps = await DumpsAsync(0);

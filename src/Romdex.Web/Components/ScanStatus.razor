@@ -6,7 +6,8 @@
 
 @*
     Shows the scan button, or what a scan or catalogue update is doing, with a menu of the other things done to the
-    whole library: updating the catalogue and reviewing files. Reloads when tasks change.
+    whole library: reviewing files and, until a catalogue plugin is on, updating the DATs (with one on, the catalogue
+    is asked live and verifiers update on their schedule, or from Plugins). Reloads when tasks change.
 *@
 <div class="row small scan-status">
     @if (Running is { } task)
@@ -24,8 +25,8 @@
     @if (Auth.May(UserPermissions.Scan))
     {
     <div class="split-button">
-        <button class="primary" disabled="@(Running is not null)" title="Read new and changed files, and match them against the catalogue" @onclick="ScanAsync">Scan</button>
-        <button class="primary more" disabled="@(Running is not null)" title="Update the catalogue, and more" aria-label="Update the catalogue, and more" aria-haspopup="menu"
+        <button class="primary" disabled="@(Running is not null)" title="Read new and changed files, and say which game each is" @onclick="ScanAsync">Scan</button>
+        <button class="primary more" disabled="@(Running is not null)" title="More" aria-label="More" aria-haspopup="menu"
                 aria-expanded="@(_menu ? "true" : "false")" @onclick="() => _menu = !_menu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
@@ -34,11 +35,14 @@
             <div class="menu-backdrop" @onclick="() => _menu = false"></div>
             <div class="menu right scan-menu" role="menu">
                 <button type="button" role="menuitem" @onclick="ScanAsync">
-                    Scan for changes<span class="muted small">Read new and changed files, and match them</span>
+                    Scan for changes<span class="muted small">Read new and changed files, and say which game each is</span>
                 </button>
-                <button type="button" role="menuitem" @onclick="RefreshAsync">
-                    Update the catalogue<span class="muted small">Read the DATs again, and what the catalogue plugins know@(_status?.CatalogueUpdatedAt is { } at ? $"; last updated {Format.Ago(at)}" : "")</span>
-                </button>
+                @if (!_liveCatalogue)
+                {
+                    <button type="button" role="menuitem" @onclick="RefreshAsync">
+                        Update the catalogue<span class="muted small">Read the DATs again@(_status?.CatalogueUpdatedAt is { } at ? $"; last updated {Format.Ago(at)}" : "")</span>
+                    </button>
+                }
                 @if (Auth.May(UserPermissions.Review) && ToReview > 0)
                 {
                     <hr />
@@ -56,6 +60,7 @@
     private LibraryStatus? _status;
     private IReadOnlyList<TaskInfo> _active = [];
     private bool _menu;
+    private bool _liveCatalogue;
     private string? _error;
 
     // Only the tasks this button starts; downloads and conversions show on their own pages.
@@ -67,6 +72,14 @@
     {
         Events.Received += OnEvent;
         await RefreshStatusAsync();
+        try
+        {
+            _liveCatalogue = (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            // The menu keeps its update.
+        }
     }
 
     private void OnEvent(string type)

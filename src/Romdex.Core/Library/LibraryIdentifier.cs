@@ -278,8 +278,12 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var facts = await FactsAsync(ct);
         var checks = await ChecksAsync(ct);
         var linked = facts.Where(f => checks.ContainsKey(f.Key)).Select(f => checks[f.Key]).ToList();
-        return new Romdex.Client.LibraryGamesSummary(plugin?.Scheme, facts.Count, linked.Count, facts.Count - linked.Count,
-            linked.Count(c => c == LinkCheck.Confirmed), linked.Count(c => c == LinkCheck.Contradicted), linked.Count(c => c == LinkCheck.Unchecked));
+        // Review lists neither those unknown nor those contradicted once someone has set them aside.
+        var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
+        var listed = facts.Where(f => !deferred.Contains(f.Id)).ToList();
+        return new Romdex.Client.LibraryGamesSummary(plugin?.Scheme, facts.Count, linked.Count, listed.Count(f => !checks.ContainsKey(f.Key)),
+            linked.Count(c => c == LinkCheck.Confirmed), listed.Count(f => checks.GetValueOrDefault(f.Key) == LinkCheck.Contradicted && checks.ContainsKey(f.Key)),
+            linked.Count(c => c == LinkCheck.Unchecked));
     }
 
     /// <summary>The game a file is linked to; null when it isn't.</summary>

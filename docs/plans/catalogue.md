@@ -378,6 +378,34 @@ Each ends with the app working and its tests passing.
    - A checklist of every page, menu, message and guide page that mentions DATs, dumps or systems, with what each
      becomes. Done when it's empty, and everything owned before is owned after, checked over a migrated copy of a
      real database.
+
+   Built in parts, each behind "a catalogue plugin is on" until the migration makes one required:
+
+   | Part | What | State |
+   | --- | --- | --- |
+   | 4a | Review: Matching on the catalogue, File problems, set aside, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
+   | 4b | Library lists the editions you have, by platform | |
+   | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | |
+   | 4d | Migration; a catalogue plugin required; setup asks for one first | |
+
+   The checklist, by where DATs, dumps or systems show today (✓ done):
+
+   | Where | Becomes |
+   | --- | --- |
+   | ✓ Review's tabs and texts | Matching, File problems, Couldn't fetch (4a) |
+   | ✓ Scan menu: Update the catalogue | gone with a catalogue on; Update on each verifier in Plugins (4a) |
+   | ✓ Plugins: Catalogue and Verifiers texts | the catalogue matches by name; verifiers check (4a) |
+   | ✓ Setup: last step and Plugins intro | scan to see your games; verifiers check them (4a) |
+   | Setup: Games step ("the DATs it's checked against") | the library folder only; verifiers in Plugins (4d) |
+   | Library page, its tabs, filters and tiles; `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | platforms and editions (4b) |
+   | `SystemPage` | a platform's page (4b) |
+   | `TitleDetails`, `LinkDialog` | the edition's page; the link dialog goes (4c) |
+   | Search | live catalogue search (4c) |
+   | `WishlistView`, `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition and region (4d; retrieval wording in stage 5) |
+   | `RegionPreferences`, `RegionTiers`, `RegionSettings`, `FetchingSettings` | by platform and catalogue region (4d) |
+   | `LibraryFormatPanel`, `FormatPreview`, `FoldersStep` | by platform (4d) |
+   | Tools, About, Help | wording (4d) |
+   | Guide pages | as each part lands |
 5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
    their names, arrivals accepted by name and the platform's checks rather than a DAT match; formats per platform;
    the verified-only setting. Filing and Play handle the new formats.

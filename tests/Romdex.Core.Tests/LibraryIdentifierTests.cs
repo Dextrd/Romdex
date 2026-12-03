@@ -341,6 +341,23 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task With_a_catalogue_Review_counts_files_with_no_game_and_not_those_set_aside()
+    {
+        _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
+        _dats.Put("gb/Paper Plane.gb", [4, 5, 6]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+        await IdentifyAsync();
+        Assert.Equal(2, (await _api.GetLibraryStatusAsync()).ToReview);
+
+        await _api.DeferFileAsync(await FileAsync("gb/Paper Plane.gb"));
+
+        Assert.Equal(1, (await _api.GetLibraryGamesAsync()).Unknown);
+        Assert.Equal(1, (await _api.GetLibraryStatusAsync()).ToReview);
+        Assert.Equal("gb/Kite Story.gb", Assert.Single((await _api.GetGameReviewAsync()).Items).Path);
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);

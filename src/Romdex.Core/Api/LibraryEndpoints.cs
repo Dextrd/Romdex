@@ -15,7 +15,7 @@ public static class LibraryEndpoints
     {
         var library = api.MapGroup("/library").WithTags("Library");
 
-        library.MapGet("", async (RomdexDbContext db, ReviewService review, CancellationToken ct) =>
+        library.MapGet("", async (RomdexDbContext db, ReviewService review, LibraryIdentifier identifier, CancellationToken ct) =>
             {
                 var files = await db.LibraryFiles.CountAsync(ct);
                 var bytes = files == 0 ? 0 : await db.LibraryFiles.SumAsync(f => f.Size, ct);
@@ -25,7 +25,12 @@ public static class LibraryEndpoints
                     .MaxAsync(t => t.FinishedAt, ct);
                 var updated = await db.Systems.MaxAsync(s => (DateTime?)s.ImportedAt, ct);
                 var waiting = await review.SummarizeAsync(ct);
-                var toReview = waiting.BadDumps + waiting.Matching + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
+                var problems = waiting.BadDumps + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
+                // With a catalogue on, Matching is files with no game, or whose hashes disagree, and arrivals nothing knows.
+                var toReview = await identifier.SummarizeAsync(ct) is { Plugin: not null } games
+                    ? problems + games.Unknown + games.Contradicted
+                      + await db.Downloads.CountAsync(d => d.State == Data.DownloadState.NeedsReview && d.RequestId == null && d.HeldFor == HoldReason.Unmatched, ct)
+                    : problems + waiting.Matching;
                 return new LibraryStatus(files, bytes, unknown, unreadable, scanned, updated, toReview);
             })
             .WithName("GetLibraryStatus").WithSummary("What the library holds, and when it was last scanned and the catalogue last updated.");

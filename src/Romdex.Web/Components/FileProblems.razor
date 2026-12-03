@@ -1,0 +1,301 @@
+@inject RomdexClient Api
+@inject AuthState Auth
+@inject NavigationManager Nav
+@inject RequestTracker Tracker
+@inject Notices Notices
+
+@*
+    Review's File problems tab: files whose bytes aren't right, whatever game they are. Failed verification (named as a
+    verified copy, with other contents), no longer verified (a verifier's list changed under it), missing files (a game
+    with some of its files), and unreadable. Each is still linked to its game by its name: these are about the copy,
+    not which game it is. Replace fetches a good copy; Set aside takes one off the list, as it is.
+*@
+<div class="library-bar review-bar">
+    <div class="toolbar one-line">
+        <input class="filter" type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
+    </div>
+</div>
+
+@if (_bad is null || _outdated is null || _missing is null || _unreadable is null)
+{
+    <Loading />
+}
+else if (Total == 0)
+{
+    <div class="empty card">No problems: every file could be read, and none differs from the verified copy it's named as.</div>
+}
+else
+{
+    @Files(_bad, "Failed verification", "Named as a verified copy, but with other contents: most likely damaged or modified, or a hack under its name.", Kind.Bad)
+    @Files(_outdated, "No longer verified", "Verified before, until a verifier's list changed, such as after a redump.", Kind.Outdated)
+
+    @if (_missing.Total + _missing.Arrivals.Count > 0)
+    {
+        <h2 class="section">Missing files <span class="muted small">@((_missing.Total + _missing.Arrivals.Count).ToString("N0")) · Some of a game's files are here, but not all, such as a disc missing a track.</span></h2>
+        @foreach (var arrival in _missing.Arrivals.Where(a => Matches(a.Name)))
+        {
+            @Arrival(arrival)
+        }
+        @foreach (var dump in _missing.Items.Where(d => Matches(d.Dump.Name, d.System)))
+        {
+            <div class="card review-item" @key="dump.Dump.Id">
+                <div>
+                    <div class="label">Copy</div>
+                    <a class="dump-name" href="titles/@dump.TitleId">@dump.Dump.Name</a>
+                    <div class="muted small">@dump.System</div>
+                    @foreach (var place in dump.Have)
+                    {
+                        <div class="muted small path">@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</div>
+                    }
+                </div>
+                <div>
+                    <div class="label">Missing</div>
+                    @foreach (var name in dump.Missing)
+                    {
+                        <div class="small path">@name</div>
+                    }
+                </div>
+                <div class="review-actions">
+                    <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Get: fetch the whole copy" Disabled="@(_busy || _fetching.Contains(dump.Dump.Id))"
+                                OnClick="@(() => FetchAsync(dump.Dump.Id, dump.TitleId, dump.Have.Select(h => h.FileId).Distinct().ToList(), dump.Dump.Name, "what you had of it"))" />
+                    <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Keep as it is: count it as whole while only these files are missing" Disabled="_busy"
+                                OnClick="@(() => DoAsync(() => Api.KeepIncompleteAsync(dump.Dump.Id), $"{dump.Dump.Name} is kept as it is."))" />
+                    <IconButton Icon="discard" Requires="@UserPermissions.Review" Title="Delete: take what the library has of it out, if those files hold nothing else" Disabled="_busy"
+                                OnClick="@(() => DoAsync(() => Api.DeleteIncompleteAsync(dump.Dump.Id), $"What the library had of {dump.Dump.Name} was deleted."))" />
+                </div>
+            </div>
+        }
+        @More(_missing.Items.Count, _missing.Total, () => MoreAsync(Kind.Missing))
+    }
+
+    @Files(_unreadable, "Unreadable", "Couldn't be read: damaged, or not what its extension says. Each scan tries every one again.", Kind.Unreadable)
+}
+
+@if (_deleting is { } deleting)
+{
+    <Dialog Title="@($"Delete {System.IO.Path.GetFileName(deleting.Path)}?")" OnClose="() => _deleting = null" Alert="true">
+        <p>
+            It's taken out of the library and thrown away; it can't be put back. @(deleting.Entry is null ? "" : "It's an archive: everything in it goes.")
+            Downloads keeps a note of it.
+        </p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _deleting = null">Cancel</button>
+            <button class="danger" disabled="@_busy" @onclick="() => DeleteAsync(deleting)">@if (_busy) { <span class="spinner"></span> }Delete</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    /// <summary>Called when something here changes, so Review's counts can follow.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private enum Kind { Bad, Outdated, Missing, Unreadable }
+
+    private ReviewFilePage? _bad;
+    private ReviewFilePage? _outdated;
+    private ReviewDumpPage? _missing;
+    private ReviewFilePage? _unreadable;
+    private string _filter = "";
+    private bool _busy;
+    private ReviewFile? _deleting;
+    private readonly HashSet<Guid> _fetching = [];
+
+    private int Total => (_bad?.Total ?? 0) + (_bad?.Arrivals.Count ?? 0) + (_outdated?.Total ?? 0) + (_missing?.Total ?? 0) + (_missing?.Arrivals.Count ?? 0)
+                         + (_unreadable?.Total ?? 0) + (_unreadable?.Arrivals.Count ?? 0);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _bad = await Api.ListBadDumpsAsync();
+            _outdated = await Api.ListOutdatedAsync();
+            _missing = await Api.ListIncompleteAsync();
+            _unreadable = await Api.ListCorruptedAsync();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say($"Couldn't load the file problems: {e.Message}", error: true);
+        }
+    }
+
+    private async Task MoreAsync(Kind kind)
+    {
+        try
+        {
+            switch (kind)
+            {
+                case Kind.Bad when _bad is not null:
+                    var bad = await Api.ListBadDumpsAsync(_bad.Items.Count);
+                    _bad = _bad with { Items = [.. _bad.Items, .. bad.Items], Total = bad.Total };
+                    break;
+                case Kind.Outdated when _outdated is not null:
+                    var outdated = await Api.ListOutdatedAsync(_outdated.Items.Count);
+                    _outdated = _outdated with { Items = [.. _outdated.Items, .. outdated.Items], Total = outdated.Total };
+                    break;
+                case Kind.Missing when _missing is not null:
+                    var missing = await Api.ListIncompleteAsync(_missing.Items.Count);
+                    _missing = _missing with { Items = [.. _missing.Items, .. missing.Items], Total = missing.Total };
+                    break;
+                case Kind.Unreadable when _unreadable is not null:
+                    var unreadable = await Api.ListCorruptedAsync(_unreadable.Items.Count);
+                    _unreadable = _unreadable with { Items = [.. _unreadable.Items, .. unreadable.Items], Total = unreadable.Total };
+                    break;
+            }
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+        }
+    }
+
+    private bool Matches(params string?[] texts) =>
+        _filter.Trim() is not { Length: > 0 } filter || texts.Any(t => t?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);
+
+    private RenderFragment Files(ReviewFilePage page, string title, string hint, Kind kind) => __builder =>
+    {
+        var count = page.Total + page.Arrivals.Count;
+        if (count == 0)
+            return;
+        <h2 class="section">@title <span class="muted small">@count.ToString("N0") · @hint</span></h2>
+        @foreach (var arrival in page.Arrivals.Where(a => Matches(a.Name)))
+        {
+            @Arrival(arrival)
+        }
+        @foreach (var file in page.Items.Where(f => Matches(f.Path, f.Entry, f.LooksLike?.Name, f.Was?.Dump)))
+        {
+            <div class="card review-item" @key="(kind, file.FileId, file.Entry)">
+                <div>
+                    <div class="label">File</div>
+                    <div class="dump-name path">@System.IO.Path.GetFileName(file.Entry ?? file.Path)</div>
+                    <div class="muted small path">@file.Path@(file.Entry is null ? "" : $" → {file.Entry}") · @Format.Size(file.Size)</div>
+                </div>
+                <div>
+                    @switch (kind)
+                    {
+                        case Kind.Bad:
+                            <div class="label">Named as</div>
+                            <a class="dump-name" href="titles/@file.LooksLike!.TitleId">@file.LooksLike.Name</a>
+                            <div class="muted small">Its contents differ from the verified copy's.</div>
+                            break;
+                        case Kind.Outdated:
+                            var was = file.Was!;
+                            <div class="label">Was</div>
+                            @if (was.Now is { } now) { <a class="dump-name" href="titles/@now.TitleId">@was.Dump</a> }
+                            else { <div class="dump-name">@was.Dump</div> }
+                            <div class="muted small">@(was.Now is null ? "No verifier lists it now." : "The verified copy has changed.")</div>
+                            break;
+                        default:
+                            <div class="label">What's wrong</div>
+                            <div class="small error full">@file.Error</div>
+                            @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was <a href="titles/@looks.TitleId">@looks.Name</a>.</div> }
+                            break;
+                    }
+                </div>
+                <div class="review-actions">
+                    @if ((kind == Kind.Bad ? file.LooksLike : kind == Kind.Outdated ? file.Was?.Now : file.LooksLike) is { TitleId: { } titleId } good)
+                    {
+                        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Replace: fetch a verified copy, and delete this one once it's in"
+                                    Disabled="@(_busy || _fetching.Contains(good.Id))" OnClick="() => FetchAsync(good.Id, titleId, [file.FileId], good.Name, System.IO.Path.GetFileName(file.Path))" />
+                    }
+                    @if (kind != Kind.Unreadable)
+                    {
+                        <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Set aside: keep it as it is, off this list" Disabled="_busy"
+                                    OnClick="@(() => DoAsync(() => Api.DeferFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is kept as it is."))" />
+                    }
+                    @if (file.Entry is null)
+                    {
+                        <IconButton Icon="retry" Requires="@UserPermissions.Review" Title="Send to Downloads: take it out of the library to be identified again" Disabled="_busy"
+                                    OnClick="@(() => DoAsync(() => Api.ReclaimLibraryFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is on its way through Downloads."))" />
+                    }
+                    <IconButton Icon="discard" Requires="@UserPermissions.Review"
+                                Title="@(file.Entry is null ? "Delete: take it out of the library and throw it away" : "Delete: take the whole archive out of the library and throw it away")"
+                                Disabled="_busy" OnClick="() => _deleting = file" />
+                </div>
+            </div>
+        }
+        @More(page.Items.Count, page.Total, () => MoreAsync(kind))
+    };
+
+    private RenderFragment Arrival(DownloadInfo arrival) => __builder =>
+    {
+        <div class="card review-item" @key="arrival.Id">
+            <div>
+                <div class="label">Arrived</div>
+                <div class="dump-name">@arrival.Name</div>
+                <div class="muted small">@arrival.Source · @Format.Ago(arrival.UpdatedAt)</div>
+            </div>
+            <div>
+                <div class="label">What's wrong</div>
+                <div class="small">@arrival.Message</div>
+            </div>
+            <div class="review-actions">
+                <IconButton Icon="retry" Requires="@UserPermissions.Download" Title="Retry: identify it again" Disabled="_busy"
+                            OnClick="@(() => DoAsync(() => Api.RetryDownloadAsync(arrival.Id), $"{arrival.Name} is being identified again."))" />
+                <IconButton Icon="discard" Requires="@UserPermissions.Download" Title="Reject: throw its files away" Disabled="_busy" OnClick="() => DoAsync(() => Api.RejectDownloadAsync(arrival.Id))" />
+                <IconButton Icon="open" Title="Details: its files and their hashes" OnClick="@(() => Nav.NavigateTo($"activity/fetches?open={arrival.Id}"))" />
+            </div>
+        </div>
+    };
+
+    private RenderFragment More(int loaded, int total, Func<Task> more) => __builder =>
+    {
+        if (loaded >= total)
+            return;
+        <div class="toolbar">
+            <button @onclick="more">Show more</button>
+            <span class="muted small">@loaded.ToString("N0") of @total.ToString("N0")</span>
+        </div>
+    };
+
+    private async Task DoAsync(Func<Task> action, string? done = null)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            if (done is not null)
+                Say(done);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task DeleteAsync(ReviewFile file)
+    {
+        await DoAsync(() => Api.DeleteLibraryFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} was deleted.");
+        _deleting = null;
+    }
+
+    // What's fetched here replaces the files it's for: they're deleted once it's filed and verifies.
+    private async Task FetchAsync(Guid dumpId, Guid titleId, IReadOnlyList<Guid> replaces, string name, string replaced)
+    {
+        _fetching.Add(dumpId);
+        try
+        {
+            var fetch = await Api.FetchTitleAsync(titleId, dumpId, replaces);
+            Tracker.Asked(name, fetch, replaced);
+            if (fetch.Download is { } started)
+                Say($"{started.Source} is fetching {started.Name}. It's checked and filed once it arrives, and what it replaces is deleted then.");
+            else
+                Say($"Nothing could be fetched: {string.Join(" ", fetch.Problems)}", error: true);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+            _fetching.Remove(dumpId);
+        }
+    }
+
+    private void Say(string message, bool error = false) =>
+        Notices.Show(new Notice($"problems:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
+}

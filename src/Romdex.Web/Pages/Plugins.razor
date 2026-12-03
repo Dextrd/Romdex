@@ -20,10 +20,12 @@ else
 
     <div class="plugin-sections">
         @Section(PluginType.Catalogue, "Catalogue",
-            "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. For now it sits beside the DATs, which still decide what you have. The first that's on is used.",
+            "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. Your files are matched to its games by their names. The first that's on is used.",
             "No catalogue of games yet. The DATs decide what exists, as they always have.", CatalogueStatus)
         @Section(PluginType.Index, "Verifiers",
-            "Which files are good dumps: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which, until the catalogue takes over, also decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
+            _catalogue?.Plugin is not null
+                ? "Which files are good copies: every verified dump of each system, from No-Intro and Redump DATs. Each file's checksums are checked against these, to say whether it's verified, and whether it's the game its name says. They update on the schedule in Settings, or now with Update. Where two have the same system, the first wins."
+                : "Which files are good dumps: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which, until a catalogue is on, also decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
             "No verifiers. Romdex can list your files, but can't tell what any of them are until you add one.")
         @Section(PluginType.Metadata, "Metadata",
             "Look up games by checksum, for the names people know them by, their covers, what they're about, their reviews and ratings, and screenshots. They only change how games are shown, never what exists or what you have. The first that knows a game is used.",
@@ -308,6 +310,10 @@ else
                 <IconButton Icon="power" On="plugin.Enabled" Title="@(plugin.Enabled ? "On: click to turn it off" : "Off: click to turn it on")"
                             Disabled="_busy" OnClick="() => SetEnabledAsync(plugin, !plugin.Enabled)" />
                 <IconButton Icon="test" Title="Test the connection" Disabled="_busy" OnClick="() => TestAsync(plugin)" />
+                @if (plugin.Type == PluginType.Index && plugin.Enabled)
+                {
+                    <IconButton Icon="retry" Title="Update: read the verifiers' lists again now; it's under Activity" Disabled="_busy" OnClick="UpdateVerifiersAsync" />
+                }
                 @if (plugin.Manifest is not { UsesSettingsOf: not null } && Configurable(plugin))
                 {
                     <IconButton Icon="settings" Title="Settings" OnClick="() => Edit(plugin)" />
@@ -390,6 +396,8 @@ else
     });
 
     private Task TestAsync(PluginInfo plugin) => RunAsync(() => Api.TestPluginAsync(plugin.Id));
+
+    private Task UpdateVerifiersAsync() => RunAsync(() => Api.RefreshCatalogueAsync());
 
     private Task SetEnabledAsync(PluginInfo plugin, bool enabled) => RunAsync(() => Api.UpdatePluginAsync(plugin.Id, new UpdatePlugin(Enabled: enabled)));
 

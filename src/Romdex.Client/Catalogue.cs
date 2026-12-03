@@ -399,9 +399,9 @@ public sealed record CatalogueGameRelease(string PlatformId, string? Region, str
 /// <param name="Plugin">The catalogue plugin in use; null when none is on, and nothing is linked.</param>
 /// <param name="Files">Files that could be linked: read, not hidden, and not a BIOS.</param>
 /// <param name="Linked">Of those, how many are linked to a game.</param>
-/// <param name="Unknown">How many aren't: in Review, with suggestions where there are some.</param>
+/// <param name="Unknown">How many aren't, not counting those set aside: in Review, with suggestions where there are some.</param>
 /// <param name="Confirmed">Links a DAT, or a metadata plugin, confirms by the file's hashes.</param>
-/// <param name="Contradicted">Links the hashes say are wrong: in Review.</param>
+/// <param name="Contradicted">Links the hashes say are wrong, not counting those set aside: in Review.</param>
 /// <param name="Unchecked">Links nothing knows the hashes of, such as a hack's or a translation's. Still owned.</param>
 public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, int Unknown, int Confirmed, int Contradicted, int Unchecked);
 
