@@ -1,0 +1,375 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Romdex.Client;
+using Romdex.Contracts.Plugins.Catalogue;
+using Romdex.Core.Data;
+using Romdex.Core.Plugins;
+using Romdex.Core.Tasks;
+
+namespace Romdex.Core.Catalogue;
+
+/// <summary>
+/// Which of a catalogue's platforms are which of Romdex's (<see cref="KnownSystems"/>), by their names: the
+/// catalogue's name, short name and other names against the system's short name, DAT names and other names, compared
+/// as <see cref="Games.Key"/> compares game names. Several of a catalogue's platforms can be one of Romdex's, as IGDB's
+/// NES and Family Computer both are the NES; one that's as like two of Romdex's as each other is neither.
+/// </summary>
+public static class PlatformMatcher
+{
+    public static IReadOnlyDictionary<string, KnownSystem> Map(IEnumerable<CataloguePlatform> platforms)
+    {
+        var keys = KnownSystems.All.ToDictionary(s => s, Keys);
+        var mapped = new Dictionary<string, KnownSystem>(StringComparer.Ordinal);
+        foreach (var platform in platforms)
+        {
+            var names = Names(platform).Select(Games.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+            var scored = keys.Select(k => (System: k.Key, Score: k.Value.Count(names.Contains), Named: k.Value.Contains(Games.Key(platform.Name))))
+                .Where(s => s.Score > 0)
+                // A system the platform's own name is one of wins over one it only shares a short name with.
+                .OrderByDescending(s => s.Named).ThenByDescending(s => s.Score).ToList();
+            if (scored.Count == 0 || scored.Count > 1 && scored[1].Named == scored[0].Named && scored[1].Score == scored[0].Score)
+                continue;
+            mapped[platform.Id] = scored[0].System;
+        }
+        return mapped;
+    }
+
+    private static IEnumerable<string> Names(CataloguePlatform platform)
+    {
+        IEnumerable<string> all = [platform.Name, .. platform.Abbreviation is { } a ? new[] { a } : [], .. platform.AlsoKnownAs ?? []];
+        // IGDB writes some as two names at once, such as Sega Mega Drive/Genesis.
+        return all.SelectMany(n => n.Contains('/') ? [n, .. n.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)] : new[] { n });
+    }
+
+    private static HashSet<string> Keys(KnownSystem system)
+    {
+        IEnumerable<string> all =
+        [
+            system.Short, system.Name, .. system.Also ?? [],
+            // A DAT's name with its maker, such as Sega - Mega Drive - Genesis, and without, such as Mega Drive - Genesis.
+            .. system.Dats, .. system.Dats.Select(d => d.Contains(" - ", StringComparison.Ordinal) ? d[(d.IndexOf(" - ", StringComparison.Ordinal) + 3)..] : d),
+        ];
+        return all.Select(Games.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+    }
+}
+
+/// <summary>A game the catalogue has, as a live search or look-up found it.</summary>
+/// <param name="Game">The game, as the catalogue gives it.</param>
+/// <param name="Platforms">The platforms of Romdex's it came out on, by their short names, such as <c>PS2</c>.</param>
+/// <param name="KeptId">Romdex's ID for it, when Romdex keeps it.</param>
+public sealed record FoundGame(CatalogueGame Game, IReadOnlyList<string> Platforms, Guid? KeptId);
+
+/// <summary>
+/// The catalogue of games, asked live through the first catalogue plugin that's on: searched, browsed and looked up as
+/// they're needed, never synced. Romdex keeps only the games something of the user's points to, such as a file in the
+/// library, and looks those up again now and then. Games are updated in place by the catalogue's IDs, so Romdex's IDs for
+/// them never change. Which of the catalogue's platforms are which of Romdex's is read once, and again now and then.
+/// </summary>
+public sealed class CatalogueGames
+{
+    private readonly RomdexDbContext db;
+    private readonly Func<CancellationToken, Task<ICataloguePlugin?>> active;
+    private readonly ILogger<CatalogueGames> logger;
+
+    public CatalogueGames(RomdexDbContext db, CataloguePlugins plugins, ILogger<CatalogueGames> logger)
+        : this(db, async ct => (await plugins.GetActiveAsync(ct))?.Plugin, logger)
+    {
+    }
+
+    /// <summary>With the catalogue plugin in use given, such as a made-up one in tests.</summary>
+    internal CatalogueGames(RomdexDbContext db, Func<CancellationToken, Task<ICataloguePlugin?>> active, ILogger<CatalogueGames> logger)
+    {
+        this.db = db;
+        this.active = active;
+        this.logger = logger;
+    }
+
+    /// <summary>How long a kept game goes before it's looked up again, for renames and new releases.</summary>
+    public static readonly TimeSpan LookUpEvery = TimeSpan.FromDays(30);
+
+    /// <summary>How long the catalogue's platforms go before they're read again.</summary>
+    public static readonly TimeSpan PlatformsEvery = TimeSpan.FromDays(7);
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private static string PairedSetting(string scheme) => $"catalogue.platforms:{scheme}";
+
+    /// <summary>The catalogue plugin in use, if one is on.</summary>
+    public Task<ICataloguePlugin?> PluginAsync(CancellationToken ct) => active(ct);
+
+    /// <summary>
+    /// Pairs the catalogue's platforms with Romdex's and saves them; nothing about their games. Done when they've never
+    /// been read or <see cref="PlatformsEvery"/> has gone by, unless <paramref name="force"/>d.
+    /// </summary>
+    /// <returns>How many of the catalogue's platforms are Romdex's.</returns>
+    public async Task<int> PairPlatformsAsync(ICataloguePlugin plugin, CancellationToken ct, bool force = false)
+    {
+        var setting = await db.Settings.FindAsync([PairedSetting(plugin.Scheme)], ct);
+        if (!force && setting is not null && JsonSerializer.Deserialize<DateTime>(setting.ValueJson) is var at && DateTime.UtcNow - at < PlatformsEvery)
+            return await db.PlatformSources.CountAsync(s => s.Scheme == plugin.Scheme, ct);
+
+        var listed = await plugin.ListPlatformsAsync(ct);
+        var mapped = PlatformMatcher.Map(listed);
+        var platforms = await db.Platforms.ToDictionaryAsync(p => p.Key, StringComparer.OrdinalIgnoreCase, ct);
+        var sources = await db.PlatformSources.Where(s => s.Scheme == plugin.Scheme).ToDictionaryAsync(s => s.SourceId, StringComparer.Ordinal, ct);
+        foreach (var platform in listed)
+        {
+            if (!mapped.TryGetValue(platform.Id, out var system))
+            {
+                logger.LogDebug("{Scheme} platform {Platform} ({Id}) isn't one Romdex knows", plugin.Scheme, platform.Name, platform.Id);
+                continue;
+            }
+            if (!platforms.TryGetValue(system.Short, out var row))
+            {
+                row = new Platform { Key = system.Short, Name = system.Name };
+                platforms[system.Short] = row;
+                db.Platforms.Add(row);
+            }
+            if (!sources.TryGetValue(platform.Id, out var source))
+            {
+                source = new PlatformSource { Scheme = plugin.Scheme, SourceId = platform.Id, Name = platform.Name, PlatformId = row.Id };
+                sources[platform.Id] = source;
+                db.PlatformSources.Add(source);
+            }
+            source.Name = platform.Name;
+            source.PlatformId = row.Id;
+        }
+        // One the catalogue no longer has, or that's no longer taken for any of Romdex's.
+        db.PlatformSources.RemoveRange(sources.Values.Where(s => !mapped.ContainsKey(s.SourceId)));
+        var now = JsonSerializer.Serialize(DateTime.UtcNow);
+        if (setting is null)
+            db.Settings.Add(new Setting { Key = PairedSetting(plugin.Scheme), ValueJson = now });
+        else
+            setting.ValueJson = now;
+        await db.SaveChangesAsync(ct);
+        return mapped.Count;
+    }
+
+    /// <summary>
+    /// Searches the catalogue live, on one of Romdex's platforms or any. Nothing found is kept. Null when no catalogue
+    /// plugin is on.
+    /// </summary>
+    /// <param name="platform">A platform's short name, such as <c>PS2</c>; null for any.</param>
+    public async Task<IReadOnlyList<FoundGame>?> SearchAsync(string text, string? platform, int limit, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return null;
+        await PairPlatformsAsync(plugin, ct);
+        List<string>? platformIds = null;
+        if (platform is not null)
+        {
+            platformIds = await db.PlatformSources.Where(s => s.Scheme == plugin.Scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct);
+            if (platformIds.Count == 0)
+                return [];
+        }
+        return await DescribeAsync(plugin.Scheme, await plugin.SearchAsync(text, platformIds, limit, ct), ct);
+    }
+
+    /// <summary>One game, looked up live, without keeping it. Null when the catalogue doesn't have it, or none is on.</summary>
+    public async Task<FoundGame?> LookUpAsync(string id, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return null;
+        await PairPlatformsAsync(plugin, ct);
+        return await plugin.GetGameAsync(id, ct) is { } game ? (await DescribeAsync(plugin.Scheme, [game], ct))[0] : null;
+    }
+
+    /// <summary>
+    /// Keeps a game: looks it up live and saves it, with an edition on each of Romdex's platforms it came out on, unless
+    /// it's kept already and was looked up within <see cref="LookUpEvery"/>. Its parent game, for a DLC, isn't kept with
+    /// it, but is pointed at if it's kept. Null when the catalogue doesn't have it, or none is on.
+    /// </summary>
+    /// <returns>Romdex's ID for the game.</returns>
+    public async Task<Guid?> KeepAsync(string id, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return null;
+        if (await db.Games.AsNoTracking().Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => new { g.Id, g.LookedUpAt }).FirstOrDefaultAsync(ct)
+                is { } kept && DateTime.UtcNow - kept.LookedUpAt < LookUpEvery)
+            return kept.Id;
+        await PairPlatformsAsync(plugin, ct);
+        if (await plugin.GetGameAsync(id, ct) is not { } game)
+            return null;
+        await SaveAsync(plugin.Scheme, [game], ct);
+        await LinkParentsAsync(ct);
+        return await db.Games.Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => (Guid?)g.Id).FirstAsync(ct);
+    }
+
+    /// <summary>What looking kept games up again did.</summary>
+    /// <param name="LookedUp">Games looked up again.</param>
+    /// <param name="Gone">Games the catalogue no longer has: kept as they were, as something points to them.</param>
+    /// <param name="Error">Why it stopped before the end, if it did; what's left is tried next time.</param>
+    public sealed record RefreshResult(int LookedUp, int Gone, string? Error = null);
+
+    /// <summary>
+    /// Looks up again each kept game not looked up within <see cref="LookUpEvery"/>, oldest first, and reads the
+    /// catalogue's platforms again if they're due. A catalogue that can't answer stops it; the rest wait for next time.
+    /// </summary>
+    public async Task<RefreshResult> RefreshAsync(IProgress<int>? progress, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return new RefreshResult(0, 0);
+        int lookedUp = 0, gone = 0;
+        try
+        {
+            await PairPlatformsAsync(plugin, ct);
+            var due = DateTime.UtcNow - LookUpEvery;
+            var ids = await db.Games.AsNoTracking().Where(g => g.Scheme == plugin.Scheme && !g.Local && g.LookedUpAt < due)
+                .OrderBy(g => g.LookedUpAt).Select(g => g.SourceId).ToListAsync(ct);
+            foreach (var id in ids)
+            {
+                if (await plugin.GetGameAsync(id, ct) is { } game)
+                    await SaveAsync(plugin.Scheme, [game], ct);
+                else
+                {
+                    // Kept as it was, but not asked about again until it's due.
+                    gone++;
+                    await db.Games.Where(g => g.Scheme == plugin.Scheme && g.SourceId == id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(g => g.LookedUpAt, DateTime.UtcNow), ct);
+                    logger.LogInformation("{Scheme} no longer has game {Id}: kept as it was", plugin.Scheme, id);
+                }
+                lookedUp++;
+                progress?.Report(lookedUp);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(e, "Couldn't look kept games up again in {Scheme}", plugin.Scheme);
+            db.ChangeTracker.Clear();
+            return new RefreshResult(lookedUp, gone, e.Message);
+        }
+        finally
+        {
+            await LinkParentsAsync(ct);
+        }
+        return new RefreshResult(lookedUp, gone);
+    }
+
+    /// <summary>Points each game at the game it belongs to or is a version of, where Romdex keeps that game.</summary>
+    public async Task LinkParentsAsync(CancellationToken ct) =>
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE Games SET
+                ParentGameId = (SELECT p.Id FROM Games p WHERE p.Scheme = Games.Scheme AND p.SourceId = Games.ParentSourceId),
+                VersionOfGameId = (SELECT v.Id FROM Games v WHERE v.Scheme = Games.Scheme AND v.SourceId = Games.VersionOfSourceId);
+            """, ct);
+
+    // Each game with the platforms of Romdex's it came out on, and whether Romdex keeps it.
+    private async Task<IReadOnlyList<FoundGame>> DescribeAsync(string scheme, IReadOnlyList<CatalogueGame> games, CancellationToken ct)
+    {
+        var platformIds = games.SelectMany(g => g.Releases).Select(r => r.PlatformId).Distinct().ToList();
+        var platforms = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && platformIds.Contains(s.SourceId))
+            .Select(s => new { s.SourceId, s.Platform!.Key }).ToDictionaryAsync(s => s.SourceId, s => s.Key, StringComparer.Ordinal, ct);
+        var ids = games.Select(g => g.Id).ToList();
+        var kept = await db.Games.AsNoTracking().Where(g => g.Scheme == scheme && ids.Contains(g.SourceId))
+            .ToDictionaryAsync(g => g.SourceId, g => g.Id, StringComparer.Ordinal, ct);
+        return games.Select(g => new FoundGame(g,
+                g.Releases.Select(r => platforms.GetValueOrDefault(r.PlatformId)).OfType<string>().Distinct().ToList(),
+                kept.TryGetValue(g.Id, out var id) ? id : null))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Saves games: each with its other names and IDs, and an edition on each platform of Romdex's it came out on,
+    /// holding its releases there. A platform the catalogue no longer lists it on loses its edition.
+    /// </summary>
+    internal async Task SaveAsync(string scheme, IReadOnlyList<CatalogueGame> games, CancellationToken ct)
+    {
+        var platformsBySource = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme)
+            .ToDictionaryAsync(s => s.SourceId, s => s.PlatformId, StringComparer.Ordinal, ct);
+        var ids = games.Select(g => g.Id).Distinct().ToList();
+        var existing = await db.Games.Where(g => g.Scheme == scheme && ids.Contains(g.SourceId))
+            .Include(g => g.Editions).ThenInclude(e => e.Releases).Include(g => g.ExternalIds)
+            .AsSplitQuery().ToDictionaryAsync(g => g.SourceId, StringComparer.Ordinal, ct);
+        var now = DateTime.UtcNow;
+        foreach (var game in games.DistinctBy(g => g.Id))
+        {
+            if (!existing.TryGetValue(game.Id, out var row))
+            {
+                row = new Game { Scheme = scheme, SourceId = game.Id, Name = game.Name };
+                existing[game.Id] = row;
+                db.Games.Add(row);
+            }
+            row.Name = game.Name;
+            row.Kind = game.Kind;
+            row.ParentSourceId = game.ParentId;
+            row.VersionOfSourceId = game.VersionOfId;
+            row.OtherNamesJson = JsonSerializer.Serialize(game.OtherNames ?? [], Json);
+            row.ChangedAt = game.Changed?.UtcDateTime;
+            row.LookedUpAt = now;
+
+            var externalIds = (game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0)
+                .ToDictionary(i => i.Key.ToLowerInvariant(), i => i.Value, StringComparer.Ordinal);
+            externalIds[scheme] = game.Id;
+            foreach (var gone in row.ExternalIds.Where(i => !externalIds.ContainsKey(i.Scheme)).ToList())
+            {
+                row.ExternalIds.Remove(gone);
+                db.GameExternalIds.Remove(gone);
+            }
+            foreach (var (idScheme, value) in externalIds)
+                if (row.ExternalIds.FirstOrDefault(i => i.Scheme == idScheme) is { } id)
+                    id.Value = value;
+                else
+                {
+                    // Added to the context, not only the list: a row whose key is already set would be taken for one to update.
+                    var added = new GameExternalId { GameId = row.Id, Scheme = idScheme, Value = value };
+                    row.ExternalIds.Add(added);
+                    db.GameExternalIds.Add(added);
+                }
+
+            var byPlatform = game.Releases
+                .Where(r => platformsBySource.ContainsKey(r.PlatformId))
+                .GroupBy(r => platformsBySource[r.PlatformId]).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var gone in row.Editions.Where(e => !byPlatform.ContainsKey(e.PlatformId)).ToList())
+            {
+                row.Editions.Remove(gone);
+                db.Editions.Remove(gone);
+            }
+            foreach (var (platformId, releases) in byPlatform)
+            {
+                if (row.Editions.FirstOrDefault(e => e.PlatformId == platformId) is not { } edition)
+                {
+                    edition = new Edition { GameId = row.Id, PlatformId = platformId };
+                    row.Editions.Add(edition);
+                    db.Editions.Add(edition);
+                }
+                db.EditionReleases.RemoveRange(edition.Releases);
+                edition.Releases.Clear();
+                // A dateless, regionless release only says it's on the platform: kept only when there's nothing more.
+                var known = releases.Where(r => r.Region is not null || r.Date is not null).ToList();
+                foreach (var release in (known.Count > 0 ? known : releases.Take(1)).DistinctBy(r => (r.Region, r.Date, r.Status)))
+                {
+                    var added = new EditionRelease { EditionId = edition.Id, Region = release.Region, Date = release.Date, Status = release.Status };
+                    edition.Releases.Add(added);
+                    db.EditionReleases.Add(added);
+                }
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
+}
+
+/// <summary>
+/// Looks the kept games up again in the catalogue, those not looked up in 30 days, and reads its platforms again when
+/// they're due. Follows each catalogue update. A catalogue that can't answer stops it; the rest wait for next time.
+/// </summary>
+public sealed class CatalogueGamesRefreshTask(CatalogueGames games) : ITaskHandler
+{
+    public const string TaskKind = "catalogue-games-refresh";
+
+    public string Kind => TaskKind;
+
+    public string Title(string? payload) => "Catalogue look-ups";
+
+    public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
+    {
+        if (await games.PluginAsync(ct) is null)
+        {
+            progress.Report("No catalogue plugin is on");
+            return;
+        }
+        var result = await games.RefreshAsync(new Progress<int>(n => progress.Report($"{n:N0} games looked up again")), ct);
+        progress.Report($"{result.LookedUp:N0} games looked up again" + (result.Gone > 0 ? $", {result.Gone:N0} the catalogue no longer has" : "")
+                        + (result.Error is { } error ? $"; stopped: {error}" : ""));
+    }
+}

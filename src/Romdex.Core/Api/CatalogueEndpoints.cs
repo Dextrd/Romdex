@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Romdex.Client;
+using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Core.Access;
+using Romdex.Core.Plugins;
 using Romdex.Core.Catalogue;
 using Romdex.Core.Data;
 using Romdex.Core.Library;
@@ -255,29 +257,61 @@ public static class CatalogueEndpoints
             .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("RefreshCatalogue")
             .WithSummary("Fetches new DATs where a plugin can, and imports every DAT that changed. Asking while one is queued returns that one.");
 
-        api.MapGet("/catalogue/games", async (RomdexDbContext db, CatalogueSync sync, CancellationToken ct) =>
-            {
-                var wanted = await sync.WantedAsync(ct);
-                var platforms = await db.Platforms.AsNoTracking().Include(p => p.Sources).ToListAsync(ct);
-                var counts = await db.Editions.GroupBy(e => e.PlatformId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
-                var list = platforms
-                    .Select(p => new CatalogueOfGamesPlatform(p.Key, p.Name, p.Sources.Select(s => s.Name).Order(StringComparer.OrdinalIgnoreCase).ToList(),
-                        counts.GetValueOrDefault(p.Id), p.Sources.Max(s => s.SyncedAt), wanted.Contains(p.Key)))
-                    .OrderByDescending(p => p.Synced).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase).ToList();
-                return new CatalogueOfGames(await db.Games.CountAsync(ct), list);
-            })
+        api.MapGet("/catalogue/games", async (RomdexDbContext db, CataloguePlugins plugins, CancellationToken ct) =>
+                new CatalogueOfGames(
+                    (await plugins.GetActiveAsync(ct))?.Instance.Name,
+                    await db.Games.CountAsync(ct),
+                    await db.PlatformSources.Select(s => s.PlatformId).Distinct().CountAsync(ct)))
             .WithTags("Catalogue").WithName("GetCatalogueOfGames")
-            .WithSummary("The catalogue of games, from the catalogue plugin, such as IGDB: how many games Romdex has from it, and each of Romdex's platforms "
-                         + "it has, with its games and when they were last synced. Only platforms the DATs have are synced.");
+            .WithSummary("The catalogue of games in use, which is asked live, how many games Romdex keeps from it (those something of yours "
+                         + "points to), and how many of Romdex's platforms it has.");
 
-        api.MapPost("/catalogue/sync", async (TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
-                titles.ToInfo(await queue.EnqueueAsync(CatalogueSyncTask.TaskKind, null, ct)))
-            .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("SyncCatalogue")
-            .WithSummary("Reads the games of each platform the DATs have from the catalogue plugin: all of them the first time and every 30 days, what "
-                         + "changed in between. Asking while one is queued returns that one.");
+        api.MapGet("/catalogue/games/search", async (string q, string? platform, int? limit, CatalogueGames games, CancellationToken ct) =>
+            {
+                if (string.IsNullOrWhiteSpace(q))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Say what to look for."] });
+                try
+                {
+                    return await games.SearchAsync(q.Trim(), platform, Math.Clamp(limit ?? 20, 1, 100), ct) is { } found
+                        ? Results.Ok(found.Select(ToResult).ToList())
+                        : Results.Problem("No catalogue plugin is on.", statusCode: StatusCodes.Status409Conflict);
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .WithTags("Catalogue").WithName("SearchCatalogueOfGames")
+            .WithSummary("Searches the catalogue of games live, such as IGDB, for games named like q, on one of Romdex's platforms by its short name "
+                         + "(such as PS2) or any. Nothing found is kept. 409 when no catalogue plugin is on, 503 when it can't answer for now.")
+            .Produces<List<CatalogueGameResult>>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("/catalogue/games/{id}", async (string id, CatalogueGames games, CancellationToken ct) =>
+            {
+                try
+                {
+                    return await games.LookUpAsync(id, ct) is { } found ? Results.Ok(ToResult(found)) : Results.NotFound();
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .WithTags("Catalogue").WithName("LookUpCatalogueGame")
+            .WithSummary("One game in the catalogue of games, by the catalogue's ID for it, looked up live and not kept. 404 when the catalogue "
+                         + "doesn't have it or none is on, 503 when it can't answer for now.")
+            .Produces<CatalogueGameResult>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         return api;
     }
+
+    private static CatalogueGameResult ToResult(FoundGame found) => new(
+        found.Game.Id, found.Game.Name, found.Game.Kind.ToString(), found.Platforms,
+        found.Game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault(),
+        (found.Game.OtherNames ?? []).Select(n => n.Name).ToList(),
+        found.Game.Releases.Select(r => new CatalogueGameRelease(r.PlatformId, r.Region, r.Date, r.Status.ToString())).ToList(),
+        found.KeptId);
 
     // How long a cover is waited for before answering 503, and how long the status waits for those it's asked about.
     private static readonly TimeSpan CoverPatience = TimeSpan.FromMilliseconds(100);

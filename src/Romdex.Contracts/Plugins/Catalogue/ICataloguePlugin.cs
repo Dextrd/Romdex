@@ -2,7 +2,8 @@ namespace Romdex.Contracts.Plugins.Catalogue;
 
 /// <summary>
 /// Catalogue plugin contract (version 1.0): what games exist, on which platforms, released where and when and under what
-/// names. One entry for each game, however many platforms, regions and dumps it has. Whether some bytes are a good dump
+/// names. One entry for each game, however many platforms, regions and dumps it has. Romdex asks live: to say what a
+/// file in the library is, and to find a game to get; it keeps only the games something of the user's points to. Whether some bytes are a good dump
 /// of one isn't a catalogue's job: that's a verifier's, an <see cref="Index.IIndexPlugin"/>'s. Nor are covers and
 /// reviews: see <see cref="Metadata.IMetadataPlugin"/>. Caching and rate limiting live in the core, so implementations
 /// should ask their source directly and not keep answers on their own.
@@ -23,7 +24,7 @@ public interface ICataloguePlugin : IPlugin
 
     /// <summary>
     /// One page of the games with a release on a platform, in an order that stays the same between pages, with how to
-    /// ask for the next.
+    /// ask for the next: for browsing a platform. Romdex asks live and doesn't keep what's listed.
     /// </summary>
     /// <param name="platformId">A <see cref="CataloguePlatform.Id"/>.</param>
     /// <param name="changedSince">Only games that changed after this, for a refresh; null for all of them.</param>
@@ -36,10 +37,10 @@ public interface ICataloguePlugin : IPlugin
 
     /// <summary>Games whose name, or one of their other names, is like the text, the likeliest first.</summary>
     /// <param name="text">What to look for, such as a name as a DAT gives it.</param>
-    /// <param name="platformId">Only games with a release on this platform; null for any.</param>
+    /// <param name="platformIds">Only games with a release on one of these platforms; null or empty for any.</param>
     /// <param name="limit">The most to return.</param>
     /// <param name="cancellationToken">Stops the search.</param>
-    Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, string? platformId, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, IReadOnlyList<string>? platformIds, int limit, CancellationToken cancellationToken);
 }
 
 /// <summary>A platform as the source has it, such as <c>PlayStation 2</c>.</summary>

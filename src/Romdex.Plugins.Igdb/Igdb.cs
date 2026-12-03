@@ -152,12 +152,12 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
         return page.EnumerateArray().Select(g => Game(g, lists)).FirstOrDefault();
     }
 
-    public async Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, string? platformId, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, IReadOnlyList<string>? platformIds, int limit, CancellationToken cancellationToken)
     {
         var query = Quote(text);
         if (query.Length <= 2)
             return [];
-        var where = platformId is null ? "" : $" where platforms = ({Number(platformId)});";
+        var where = platformIds is not { Count: > 0 } ? "" : $" where platforms = ({string.Join(",", platformIds.Select(Number))});";
         var page = await QueryAsync("games", $"search {query}; {GameFields}{where} limit {Math.Clamp(limit, 1, PageSize)};", cancellationToken);
         var lists = await ListsAsync(cancellationToken);
         return page.EnumerateArray().Select(g => Game(g, lists)).ToList();

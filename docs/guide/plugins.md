@@ -7,7 +7,7 @@ There are six kinds, and each does one job:
 
 | Kind | Its job | Without one |
 | --- | --- | --- |
-| [Catalogue](#catalogue) | Says what games exist on each platform, one entry each, such as from IGDB | The DATs decide what exists, as they always have |
+| [Catalogue](#catalogue) | Says what each game is, one entry each, asked live, such as from IGDB | The DATs name your games, as they always have |
 | [Verifiers](#verifiers) | Say which files are good dumps: every verified dump of each system, from DATs | Romdex can't tell what your files are |
 | [Metadata](#metadata) | Names, covers, screenshots and what each game is: when it came out, who made it, its reviews | Games show by their DAT names, without covers or details |
 | [Retrievers](#retrievers) | Bring new dumps in | Nothing new comes in through Romdex |
@@ -15,23 +15,23 @@ There are six kinds, and each does one job:
 | [Players](#players) | Play the games you have, in the browser | Games don't play in the browser |
 
 Only the verifiers decide what you have, what's missing and what's bad. The others never change that. The catalogue
-of games is new: for now it's synced beside the DATs, and will take over deciding what exists in a later release.
+of games is new: for now it sits beside the DATs, and will take over saying what each of your games is in a later
+release, while the DATs go on saying whether each file is a good dump.
 
 ## Catalogue
 
-A catalogue plugin lists what games exist on each platform: one entry for each game, however many DATs, regions and
-platforms it has, with where and when each came out and its other names, such as its Japanese title. Only the first
-that's on is used.
+A catalogue plugin says what each game is: one entry for each game, however many DATs, regions and platforms it has,
+with where and when it came out and its other names, such as its Japanese title. Only the first that's on is used.
 
 - **IGDB** (built in, off until you add it) reads [IGDB](https://www.igdb.com). It needs a Twitch app of your own: any
   Twitch account with two-factor authentication on can register one, free, at
   [dev.twitch.tv/console](https://dev.twitch.tv/console), with `http://localhost` as its redirect URL. Give the plugin
   its client ID and client secret. Data from IGDB.com, for non-commercial use.
 
-Romdex syncs the games of each platform your DATs have: all of them the first time and every 30 days, and only what
-changed in between. It follows each catalogue update, or you can sync now from the Catalogue section under
-**Settings → Plugins**, which says how many games Romdex has and when they were last synced. Each sync is a task under
-**Activity**, with a row for each platform. If IGDB is busy, what was synced is kept and the rest waits for next time.
+Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
+yours points to, such as a file in your library, and looks each of those up again every 30 days, after each catalogue
+update, as a task under **Activity**. If IGDB is busy, what Romdex keeps stays as it is and the rest waits for next
+time. The Catalogue section under **Settings → Plugins** says how many games Romdex keeps.
 
 A platform of IGDB's is matched to Romdex's by its names, so IGDB's *Family Computer* and *Nintendo Entertainment
 System* are both the NES.

@@ -20,7 +20,7 @@ else
 
     <div class="plugin-sections">
         @Section(PluginType.Catalogue, "Catalogue",
-            "What games exist on each platform, one entry each, with where and when each came out, such as from IGDB. It's synced for the platforms your DATs have. For now it sits beside the DATs, which still decide what you have and what's missing. The first that's on is used.",
+            "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. For now it sits beside the DATs, which still decide what you have. The first that's on is used.",
             "No catalogue of games yet. The DATs decide what exists, as they always have.", CatalogueStatus)
         @Section(PluginType.Index, "Verifiers",
             "Which files are good dumps: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which, until the catalogue takes over, also decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
@@ -194,30 +194,17 @@ else
         _catalogue = _plugins.Any(p => p.Type == PluginType.Catalogue) ? await Api.GetCatalogueOfGamesAsync() : null;
     }
 
-    // How much of the catalogue of games Romdex has, and a way to sync it now.
+    // How many games Romdex keeps from the catalogue of games.
     private CatalogueOfGames? _catalogue;
-    private bool _syncQueued;
 
     private RenderFragment CatalogueStatus => __builder =>
     {
-        if (_catalogue is not { } catalogue)
+        if (_catalogue is not { Plugin: not null } catalogue)
             return;
-        var synced = catalogue.Platforms.Where(p => p.Synced).ToList();
-        var last = synced.Max(p => p.SyncedAt);
-        var text = catalogue.Games == 0
-            ? synced.Count == 0 ? "Not synced yet. Add DATs for your platforms, then sync." : $"Not synced yet: {synced.Count} of your platforms to sync."
-            : $"{catalogue.Games:N0} games, on {synced.Count} of your platforms" + (last is { } at ? $", last synced {Format.Ago(at)}" : "") + ".";
-        <div class="panel-empty small catalogue-status">
-            <span class="muted">@text</span>
-            <button class="small" disabled="@(_busy || _syncQueued)" @onclick="SyncAsync">@(_syncQueued ? "Sync queued" : "Sync now")</button>
-        </div>
+        var text = $"Asked live, on {catalogue.Platforms} of Romdex's platforms. "
+                   + (catalogue.Kept == 0 ? "No games kept yet." : $"{catalogue.Kept:N0} games kept, for what your library points to.");
+        <div class="panel-empty small muted catalogue-status">@text</div>
     };
-
-    private Task SyncAsync() => RunAsync(async () =>
-    {
-        await Api.SyncCatalogueAsync();
-        _syncQueued = true;
-    });
 
     private IEnumerable<Template> Templates(PluginType type) => type == PluginType.Retrieval
         ? KnownSources

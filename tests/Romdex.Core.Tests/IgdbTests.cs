@@ -100,11 +100,11 @@ public sealed class IgdbTests
     public async Task Searching_quotes_the_text_so_it_can_t_change_the_query()
     {
         var igdb = new FakeIgdb { Games = [KiteStory] };
-        var found = await igdb.Plugin().SearchAsync("Kite \"Story\"; limit 1", "8", 10, default);
+        var found = await igdb.Plugin().SearchAsync("Kite \"Story\"; limit 1", ["8", "11"], 10, default);
 
         Assert.Single(found);
         Assert.StartsWith("search \"Kite \\\"Story\\\"; limit 1\";", igdb.Bodies["games"][^1]);
-        Assert.Contains("where platforms = (8); limit 10;", igdb.Bodies["games"][^1]);
+        Assert.Contains("where platforms = (8,11); limit 10;", igdb.Bodies["games"][^1]);
     }
 
     [Fact]

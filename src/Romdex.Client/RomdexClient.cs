@@ -224,16 +224,28 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
-    /// <summary>The catalogue of games: how much of it Romdex has, platform by platform.</summary>
+    /// <summary>The catalogue of games in use, and how many games Romdex keeps from it.</summary>
     public async Task<CatalogueOfGames> GetCatalogueOfGamesAsync(CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<CatalogueOfGames>($"{Api}/catalogue/games", RomdexJson.Options, ct))!;
 
-    /// <summary>Syncs the catalogue of games from the catalogue plugin, as a task.</summary>
-    public async Task<TaskInfo> SyncCatalogueAsync(CancellationToken ct = default)
+    /// <summary>Searches the catalogue of games live, on a platform by its short name, such as <c>PS2</c>, or any.</summary>
+    public async Task<IReadOnlyList<CatalogueGameResult>> SearchCatalogueOfGamesAsync(string q, string? platform = null, int limit = 20,
+        CancellationToken ct = default)
     {
-        using var response = await http.PostAsync($"{Api}/catalogue/sync", null, ct);
+        var query = $"q={Uri.EscapeDataString(q)}&limit={limit}" + (platform is null ? "" : $"&platform={Uri.EscapeDataString(platform)}");
+        using var response = await http.GetAsync($"{Api}/catalogue/games/search?{query}", ct);
         await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
+        return (await response.Content.ReadFromJsonAsync<List<CatalogueGameResult>>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>One game in the catalogue of games, looked up live; null when it doesn't have it.</summary>
+    public async Task<CatalogueGameResult?> LookUpCatalogueGameAsync(string id, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/catalogue/games/{Uri.EscapeDataString(id)}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<CatalogueGameResult>(RomdexJson.Options, ct);
     }
 
     // ---- Library ----

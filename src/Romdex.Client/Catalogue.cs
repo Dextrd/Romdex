@@ -369,16 +369,27 @@ public sealed record ChoosePreferred(Guid? DumpId);
 /// <param name="ToReview">Everything waiting under Review's tabs: files, dumps and arrivals, not counting those set aside.</param>
 public sealed record LibraryStatus(int Files, long Bytes, int Unknown, int Unreadable, DateTime? ScannedAt, DateTime? CatalogueUpdatedAt, int ToReview = 0);
 
-/// <summary>The catalogue of games, from a catalogue plugin such as IGDB: how much of it Romdex has, platform by platform.</summary>
-/// <param name="Games">Games Romdex has from it.</param>
-/// <param name="Platforms">Romdex's platforms the catalogue has, those whose games are synced first.</param>
-public sealed record CatalogueOfGames(int Games, IReadOnlyList<CatalogueOfGamesPlatform> Platforms);
+/// <summary>The catalogue of games in use, which Romdex asks live, and how many games it keeps from it.</summary>
+/// <param name="Plugin">The catalogue plugin in use; null when none is on.</param>
+/// <param name="Kept">Games Romdex keeps: those something of yours points to, such as a file in your library.</param>
+/// <param name="Platforms">Romdex's platforms the catalogue has.</param>
+public sealed record CatalogueOfGames(string? Plugin, int Kept, int Platforms);
 
-/// <summary>One of Romdex's platforms in the catalogue of games.</summary>
-/// <param name="Key">Its short name, such as <c>PS2</c>.</param>
-/// <param name="Name">Its name.</param>
-/// <param name="Sources">The catalogue's names for the platforms that are it, such as IGDB's <c>Family Computer</c> and <c>Nintendo Entertainment System</c>.</param>
-/// <param name="Games">Its games.</param>
-/// <param name="SyncedAt">When its games were last read; null if they haven't been.</param>
-/// <param name="Synced">Whether its games are synced: those of platforms the DATs have.</param>
-public sealed record CatalogueOfGamesPlatform(string Key, string Name, IReadOnlyList<string> Sources, int Games, DateTime? SyncedAt, bool Synced);
+/// <summary>A game in the catalogue of games, as a live search or look-up found it.</summary>
+/// <param name="Id">The catalogue's ID for it.</param>
+/// <param name="Name">The name people know it by.</param>
+/// <param name="Kind">What sort of game it is, such as <c>Game</c>, <c>Dlc</c> or <c>Bundle</c>.</param>
+/// <param name="Platforms">Romdex's platforms it came out on, by their short names, such as <c>PS2</c>.</param>
+/// <param name="FirstReleased">When it first came out anywhere, as precisely as the catalogue knows.</param>
+/// <param name="OtherNames">Its other names, such as its Japanese title.</param>
+/// <param name="Releases">Where and when it came out, by the catalogue's platform IDs.</param>
+/// <param name="KeptId">Romdex's ID for it, when Romdex keeps it.</param>
+public sealed record CatalogueGameResult(string Id, string Name, string Kind, IReadOnlyList<string> Platforms, string? FirstReleased,
+    IReadOnlyList<string> OtherNames, IReadOnlyList<CatalogueGameRelease> Releases, Guid? KeptId);
+
+/// <summary>A game coming out on one platform, in one region.</summary>
+/// <param name="PlatformId">The catalogue's ID for the platform.</param>
+/// <param name="Region">Where, such as <c>europe</c>; null when the catalogue doesn't say.</param>
+/// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>; null when it doesn't know.</param>
+/// <param name="Status">Whether it came out, such as <c>Released</c> or <c>Cancelled</c>.</param>
+public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status);

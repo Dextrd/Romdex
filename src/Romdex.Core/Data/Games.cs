@@ -2,10 +2,10 @@ using Romdex.Contracts.Plugins.Catalogue;
 
 namespace Romdex.Core.Data;
 
-// The catalogue of games, filled from a catalogue plugin such as IGDB: what games exist, on which platforms, released
-// where and when. One entry for each game, however many DATs, regions and platforms it has. It sits beside the DAT
-// catalogue (systems, titles, dumps) until the views move to it; see docs/plans/catalogue.md. Rows are updated in place
-// by the source's IDs, so Romdex's own IDs, and what refers to them, survive every sync.
+// The games Romdex keeps from the catalogue plugin, such as IGDB, which it otherwise asks live: those something of the
+// user's points to, such as a file in the library. One entry for each game, however many DATs, regions and platforms it
+// has. It sits beside the DAT catalogue (systems, titles, dumps) until the views move to it; see docs/plans/catalogue.md.
+// Rows are updated in place by the source's IDs, so Romdex's own IDs, and what refers to them, survive each look-up.
 
 /// <summary>
 /// A platform Romdex knows (<c>KnownSystems</c>), such as the PS2. Several DATs, and several of a catalogue's platforms,
@@ -20,7 +20,7 @@ public class Platform
     public List<PlatformSource> Sources { get; set; } = [];
 }
 
-/// <summary>One of a catalogue's platforms that is a platform of Romdex's, and when its games were last synced.</summary>
+/// <summary>One of a catalogue's platforms that is a platform of Romdex's: how a game's releases find their editions.</summary>
 public class PlatformSource
 {
     public Guid PlatformId { get; set; }
@@ -31,13 +31,12 @@ public class PlatformSource
     public required string SourceId { get; set; }
     /// <summary>The catalogue's name for it, such as <c>Family Computer</c>.</summary>
     public required string Name { get; set; }
-    /// <summary>When its games were last read, all of them or what changed; null until they first are.</summary>
-    public DateTime? SyncedAt { get; set; }
-    /// <summary>When all of its games were last read: what changed is read in between, and all of them again now and then.</summary>
-    public DateTime? FullSyncAt { get; set; }
 }
 
-/// <summary>A game: one work, across every platform and region it came out on.</summary>
+/// <summary>
+/// A game: one work, across every platform and region it came out on. Kept while something points to it, and looked up
+/// again now and then.
+/// </summary>
 public class Game
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -56,7 +55,10 @@ public class Game
     public string OtherNamesJson { get; set; } = "[]";
     /// <summary>When the catalogue last changed it, if it says.</summary>
     public DateTime? ChangedAt { get; set; }
-    public DateTime SyncedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>When it was last looked up in the catalogue.</summary>
+    public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
+    /// <summary>A game no catalogue has, made from what a DAT says of a file the library has, such as a prototype.</summary>
+    public bool Local { get; set; }
     public List<Edition> Editions { get; set; } = [];
     public List<GameExternalId> ExternalIds { get; set; } = [];
 }

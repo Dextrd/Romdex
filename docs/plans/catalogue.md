@@ -1,7 +1,6 @@
-# Plan: a catalogue of games, with DATs as verifiers
+# Plan: a live catalogue of games, with DATs as verifiers
 
-Status: **draft for discussion**. Nothing here is built. The catalogue source is still to be chosen (see
-[Choosing a source](#choosing-a-source)); everything else is written so that choice can be made late.
+Status: **agreed in outline, being built.** Stage 2a is built: see [Stages](#stages).
 
 ## Why
 
@@ -16,173 +15,167 @@ job they were made for, saying that some bytes are a known-good dump, but poor a
   verified dump can't be fetched at all, and platforms whose games come in other shapes (PS3 PKG + RAP, Switch NSP/XCI,
   extracted folders) barely work.
 
+## The idea
+
+Romdex is about the games you have, one file at a time, not about completing a console. So:
+
+- The **catalogue** (IGDB, through a plugin) is asked **live**: to say what a file in the library is, and to find a game
+  to request. Romdex keeps only the games something of yours points to: a file in the library, a wishlist entry, a
+  request. Nothing is synced platform by platform, and there's no list of every game a platform has to be "missing".
+- The **DATs** only **verify**: this file is a known-good dump, this one is bad, this one was good in an older DAT.
+  They no longer say what exists, and their entries are no longer the Library's games.
+
 ## Goals
 
-1. A **catalogue** that is exhaustive for the platforms the owner enables and **atomic**: one entry per game, however
-   many DATs, regions, revisions and platforms it has.
-2. DATs kept, in a narrower role: **verifiers**. A file in a DAT is a verified dump of a catalogue release; a file not in
-   any DAT can still be a copy of a game.
-3. Retrievers ask for **a game on a platform**, in any format that platform uses, preferring verified dumps.
-4. No library loses what it has: owned stays owned, and ignores, preferences, links, wishlists and requests carry over.
+1. Every game in the library is **one catalogue game**, however many DATs, regions, revisions and platforms it has,
+   with its releases, other names and IDs, looked up live and kept while you have it.
+2. DATs kept as **verifiers**. A file in a DAT is a verified dump; a file in no DAT can still be a game you have.
+3. Requests and the wishlist are for **a game on a platform**, found by searching the catalogue live, and retrievers
+   ask for it in any format that platform uses, preferring verified dumps.
+4. No library loses what it has: what you own stays owned, and your links, ignores, preferences, wishlist and requests
+   carry over.
 
-Not goals: changing how files are hashed, filed or played; changing metadata plugins beyond where their IDs feed linking.
+Not goals: changing how files are hashed, filed or played; changing metadata plugins beyond where their IDs feed
+identification.
 
 ## Decisions so far
 
 | Question | Answer |
 | --- | --- |
-| Keep a permanent "DATs only, no online catalogue" mode? | **No.** The DAT-derived catalogue stays only through migration; afterwards a catalogue plugin is required. DAT entries no catalogue has still show (see [Local games](#local-games)). |
+| Live, or a synced copy? | **Live.** The catalogue is asked when something needs it; only games the library, wishlist or requests point to are kept. |
+| Missing games | **No platform-wide "missing".** The Library is what you have. Finding a game you don't have is a live search or browse of the catalogue. |
+| Keep a permanent "DATs only, no online catalogue" mode? | **No.** After migration a catalogue plugin is required. Files a DAT knows but the catalogue doesn't still show (see [Local games](#local-games)). |
 | Default for dumps no DAT lists ("identified")? | **Accept by default.** A verified dump is always preferred when one is offered; each platform can be set to verified only. |
 | Catalogue source | **IGDB**, through two plugins: one that uses the user's own Twitch credentials, and one, the default, that goes through a proxy the owner hosts, so nobody has to sign in. See [Catalogue sources](#catalogue-sources). |
-| Proxy: live or snapshots? | **Live**: the proxy answers each request as it comes, through a Cloudflare Tunnel, with caching to keep IGDB's load down. |
+| Proxy | **Live**: it answers each request as it comes, through a Cloudflare Tunnel, with caching to keep IGDB's load down. |
+| Word for a game on one platform | **Edition.** |
+| Plugin types | New type `catalogue`; today's `index` type shown as **Verifiers**. |
 
 ## Layers
 
 | Layer | Plugin type | Answers | Today |
 | --- | --- | --- | --- |
-| Catalogue | `catalogue` (new) | What games exist, on which platforms, released where and when, under what names | the DATs |
-| Verifiers | `verifier` (today's `index`) | Whether some bytes are a known-good dump, and which | the DATs |
+| Catalogue | `catalogue` (new) | What a game is: its name, kind, platforms, releases by region, other names. Searched live. | the DATs |
+| Verifiers | `index`, shown as Verifiers | Whether some bytes are a known-good dump, a bad one, or an outdated one | the DATs |
 | Metadata | `metadata` | What a game is about, covers, pictures, and IDs elsewhere | unchanged |
 | Retrievers | `retrieval` (HTTP) | Where to get a copy | asked for DAT dumps |
 
-The catalogue decides **existence** (owned, missing, ignored, 1G1R's unit). Verifiers decide **trust** (verified,
-bad, outdated). Neither decides the other's question.
-
-Naming: Melodex calls its catalogue plugins *index* plugins, so in the long run `index` is the natural name for the new
-type. Renaming the existing contract now would break every DAT plugin's manifest, so the proposal is: new type
-`catalogue`, today's `index` type shown as **Verifiers** in the UI and accepted under both names in manifests. Worth a
-decision (open question 4).
+The catalogue decides **identity**: which game a file is. Verifiers decide **trust**: whether the file is a good copy.
+Neither decides the other's question.
 
 ## Vocabulary
 
 | Term | Means | Today's nearest |
 | --- | --- | --- |
-| **Platform** | A console or computer, as Romdex knows it (`KnownSystems`). Several DATs can feed one platform. | `CatalogueSystem`, one per DAT |
-| **Game** | One work in the catalogue, such as *Sonic Heroes*. Atomic across platforms. | `Games`, worked out each time |
-| **Edition** | A game on one platform: what a platform page lists, what's owned or missing. | `Title` |
-| **Release** | An edition in one region on one date, under the name it had there. | implied by dump regions |
-| **Dump** | A DAT entry. Verifier data, linked to an edition. | `Dump` |
+| **Platform** | A console or computer, as Romdex knows it (`KnownSystems`). Several DATs, and several of a catalogue's platforms, can feed one. | `CatalogueSystem`, one per DAT |
+| **Game** | One work in the catalogue, such as *Sonic Heroes*, across platforms. Kept while something points to it. | `Games`, worked out each time |
+| **Edition** | A game on one platform: what the Library lists, what's owned, wished for or requested. | `Title` |
+| **Release** | An edition in one region on one date. | implied by dump regions |
+| **Dump** | A DAT entry: verifier data. | `Dump` |
 | **Copy** | Something the library has of an edition: a verified dump, or an identified set of files. | a whole `Dump` |
-
-*Edition* is the word for "game on a platform" so that *title* can go; open to a better word.
 
 ## Data model
 
-New tables, beside today's (which keep working until stage 6):
-
 ```
 Platform        Id, Key (KnownSystems short name), Name
-PlatformSource  Scheme, SourceId → PlatformId, Name, SyncedAt?, FullSyncAt?        (several per platform)
-Game            Id, Scheme + SourceId (unique), Name, SortName, Kind, ParentGameId?, FirstReleased?,
-                AlternateNamesJson, ExternalIdsJson, Local (bool), UpdatedAt
-Edition         Id, GameId, PlatformId, Name?, IgnoredAt?, PreferredCopyId?          (unique: GameId+PlatformId)
-Release         Id, EditionId, Region, Date?, Name?, Status                           (released, cancelled, …)
-Crosswalk       Scheme, Value → GameId            (igdb:…, launchbox:…, wikidata:…, as Melodex's Crosswalk)
+PlatformSource  Scheme, SourceId → PlatformId, Name                          (several per platform)
+Game            Id, Scheme + SourceId (unique), Name, Kind, ParentGameId?, VersionOfGameId?,
+                OtherNamesJson, ChangedAt?, LookedUpAt, Local (bool)
+Edition         Id, GameId, PlatformId, IgnoredAt?, PreferredCopyId?          (unique: GameId+PlatformId)
+EditionRelease  Id, EditionId, Region?, Date?, Status
+GameExternalId  GameId, Scheme, Value                (igdb, igdb-slug, …: as Melodex's crosswalk)
 
-DumpLink        SystemName, TitleKey, DumpName? → EditionId, Method, Score, ConfirmedAt?
+CopyLink        Sha1 (or dump name) → EditionId, Method, Score, ConfirmedAt?
 IdentifiedCopy  Id, EditionId, Region?, Languages?, Format, Method, CreatedAt
 IdentifiedFile  CopyId, Sha1, Role (image, key, update, …)
 ```
 
-As built in stage 2a, `Release` is `EditionRelease`, `Crosswalk` is `GameExternalIds`, and `SortName`,
-`FirstReleased`, `Local`, `IgnoredAt` and `PreferredCopyId` wait for the stages that use them.
-
-Notes:
-
-- **ProviderId** as in Melodex: `igdb:1234`. A second catalogue plugin later merges through `Crosswalk`, so the
-  schema doesn't assume one source. Version 1 runs one catalogue plugin at a time.
-- **Game.Kind**: main game, DLC, expansion, bundle, remake, remaster, port, mod, episode, as the source has them.
-  DLC and expansions point at their game with `ParentGameId`, which replaces `CatalogueImporter`'s "longest start of
-  its name" rule for add-ons.
-- **DumpLink** is keyed on names, like `PastMatch`, so links survive a DAT re-import, a DAT being replaced by another
-  source's, and the dump leaving the DAT. A link without `DumpName` covers a whole clone group (today's `Title.Key`);
-  one with it overrides for a single dump, for clone groups that mix games.
-- **IdentifiedCopy** is a copy no DAT vouches for: the files, by SHA-1 as `ManualMatch` keys them, and what they are.
-  Today's `ManualMatch` with a `TitleId` ("a version no DAT lists") becomes one; `ManualMatch` with a `DumpFileId`
-  stays as it is, since it's a statement about a dump.
+- **What's kept.** A game is fetched live the first time something points to it: a library file identified as it, a
+  wishlist entry, a request, an ignore. It's kept while anything points to it, and dropped once nothing does. A kept
+  game is looked up again now and then (every 30 days), so renames and new releases reach it.
+- **PlatformSource** pairs a catalogue's platforms with Romdex's, so a game's releases land on the right editions.
+  It's a list of a few hundred platforms, read when the plugin is added and refreshed now and then; no games come with it.
+- **Game.Kind** and `ParentGameId`: DLC, expansions and updates point at their game, which replaces
+  `CatalogueImporter`'s "longest start of its name" rule for add-ons.
+- **CopyLink** is what a file is: its bytes (by SHA-1, as `ManualMatch` keys them) or, for a verified dump, the dump's
+  name, so the link survives a rescan, a DAT update and the dump leaving the DAT.
+- **IdentifiedCopy** is a copy no DAT vouches for. Today's `ManualMatch` with a `TitleId` ("a version no DAT lists")
+  becomes one; `ManualMatch` with a `DumpFileId` stays, since it's a statement about a dump.
 
 ## File states
 
-| State | Means | How |
-| --- | --- | --- |
-| **Verified** | Its hashes are a DAT dump's file, and the dump is linked to an edition | `LibraryMatcher`, unchanged |
-| **Identified** | Part of an identified copy of an edition, but in no DAT | hash lookup, retriever, name match, or a person |
-| **Unknown** | Neither | today's Review → Matching |
-| **Bad** | Named as a dump file, but its hashes differ | unchanged |
+What a file in the library is, and whether it's good, are two questions now:
 
-**Outdated** and **Corrupted** stay as they are. A verified dump whose clone group isn't linked yet counts as owned of
-a [local game](#local-games), never as unknown, so nothing a DAT recognises today drops out of the library.
+| Which game it is | How |
+| --- | --- |
+| **Linked** to an edition | identified (see below) |
+| **Unknown** | nothing could say: Review → Matching, as today |
 
-Identification, in order of trust:
+| Whether it's good | How |
+| --- | --- |
+| **Verified** | its hashes are a DAT dump's file |
+| **Bad** | named as a dump file, but its hashes differ |
+| **Outdated** | a DAT matched it before, and a newer one doesn't |
+| **Unverified** | no DAT knows it: a PKG, a NSP, a hack, a dump of a game no DAT has |
 
-1. **A person**: Review's Search and Link, as today, but to an edition rather than a dump.
-2. **A retriever's fetch**: files that arrive for a request were asked for as an edition. If no DAT matches them, they
-   become an identified copy of it, provided they pass the platform's checks: a format the platform uses, readable
-   containers, a plausible size and, where the format carries one, a matching title ID or serial. Anything that fails
-   goes to Review as today.
-3. **Hash lookup**: a metadata plugin's `LookUpAsync` already returns IGDB IDs for hashes (Hasheous); with the
-   catalogue's crosswalk that names an edition.
-4. **Name**: a file named as an edition's release, by `NameSuggestions`' word matching. Only ever a **suggestion** in
-   Review, never automatic, since names are what hacks and translations borrow.
+So a file can be "Kite Story (PS2), verified", "Kite Story (PS3), unverified" or "unknown, bad". **Corrupted** stays as
+it is.
 
-## Ownership and 1G1R
+Identifying a file, in order of trust:
+
+1. **A person**: Review's Search and Link, searching the catalogue live.
+2. **A retriever's fetch**: files that arrive for a request were asked for as an edition, so they're that edition if
+   they pass the platform's checks: a format the platform uses, readable containers, a plausible size and, where the
+   format carries one, a matching title ID or serial. Anything that fails goes to Review.
+3. **By ID**: a metadata plugin gives the dump an IGDB ID by its hash (Hasheous does today), and the catalogue is asked
+   for that game.
+4. **By its DAT name**: a verified file's DAT name, without its tags, searched live on its platform. An exact match on
+   the name or one of the game's other names links it; a close one is only a suggestion in Review.
+5. **By its file name**: the same, for a file no DAT knows. Only ever a suggestion, since names are what hacks and
+   translations borrow.
+
+Each lookup is a live request, so identifying a new library is a burst of them (one per game, not per file: discs and
+regions of one DAT clone group are asked about once). Later scans only ask about new files.
+
+## Owned, and 1G1R
 
 An edition is **owned** when the library has a whole copy of it: a whole verified dump (every disc, as today) or an
 identified copy. Verified is preferred everywhere a copy is chosen (Play, Open in RomM, the copy a page shows first).
 
-1G1R splits in two:
+There's no "missing" across a platform: the Library lists what you have. 1G1R still matters, in two places:
 
-- **Which regions an edition came out in** comes from its catalogue releases, not from which dumps happen to exist.
-  This is what the region dots and *wanted missing* use, and it's more accurate than today: a game released in Europe
-  with no Europe dump yet is now visibly missing there.
-- **Which copy within a region** is still chosen among dumps by `DumpNames` (revision, languages, kinds), since those
-  details only exist in DAT names. `DumpNames` doesn't go away; it becomes verifier-side parsing.
+- **Getting a game**: which region's copy to ask retrievers for, by your region tiers and languages, from the
+  edition's releases (looked up live when you ask) and, among verified dumps, by `DumpNames` (revision, languages).
+- **What you have**: the region dot on an owned game says whether your copy is the one your tiers want, from its
+  releases, as today. Get fills in a wanted region.
 
 **Region vocabulary.** Catalogues are coarser than DATs: IGDB has North America, Europe, Japan, Asia, Australia, New
-Zealand, Korea, China, Brazil and Worldwide; DATs have France, Germany, Scandinavia and dozens more. Proposal: the
-catalogue contract uses a small fixed list of **catalogue regions**, and each of Romdex's preference regions belongs to
-one (France → Europe, USA and Canada → North America). An edition "came out in France" if it has a Europe release; a
-dump of `(France)` covers the Europe release. Preferences keep their current fine-grained regions, so nobody's tiers
-change. (Open question 5.)
+Zealand, Korea, China, Brazil and Worldwide; DATs have France, Germany, Scandinavia and dozens more. Each of Romdex's
+preference regions belongs to one catalogue region (France → Europe, USA and Canada → North America): an edition came
+out in France if it has a Europe release. Preferences keep their fine-grained regions, so nobody's tiers change.
+(Open question 2.)
+
+## Finding games
+
+- **Search** searches the catalogue live: every game IGDB has, owned or not, optionally on one platform, with Get and
+  Wish on each result. Owned games show as owned.
+- **Browse a platform** pages through a platform's games live, for looking around, never stored.
+- A game's page for a game you don't own is looked up live, and kept only if you wish for it or request it.
 
 ## Local games
 
-The catalogue won't have everything the DATs do: prototypes, betas, unlicensed and homebrew carts, demos, kiosk discs,
-and plenty of obscure Japanese releases. Since the DAT-only mode goes, these need a home:
+Some files a DAT verifies are games no catalogue has: prototypes, betas, unlicensed and homebrew carts, demos, kiosk
+discs. They're still yours, so:
 
-- A clone group that can't be linked becomes a **local game** (`Game.Local`): named, kinded and regioned from its DAT
-  as titles are today, on its platform, with a badge saying it's from a DAT rather than the catalogue.
-- Local games follow the platform's preferences like any other (prototypes and betas hidden by default, as now).
-- Each catalogue sync tries to link local games again; when one links, it merges into the catalogue's game and
-  everything pointing at it (ignores, wishlist, requests) moves with it.
-- A person can link or merge one by hand in Review (see [Linking](#linking-dats-to-the-catalogue)).
-
-This also means migration loses nothing: before any linking, every title is a local game.
-
-## Linking DATs to the catalogue
-
-Each DAT clone group (or single dump, for overrides) is linked to an edition. Methods, most trusted first, each
-recorded on the `DumpLink` with a score:
-
-1. **Person.** Always wins and is never undone by a sync.
-2. **Crosswalk ID.** A metadata plugin gave a dump an ID the catalogue knows, such as Hasheous's IGDB ID (already in
-   `DumpArt.IdsJson`). Automatic.
-3. **Clone group.** Dumps Retool's or the DAT's clone lists put together share a link. A group whose dumps' IDs
-   disagree is not linked automatically and goes to Review.
-4. **Exact name.** The DAT title's key (`Games.Key`) equals the name or an alternate name of exactly one game released
-   on that platform. Automatic.
-5. **Close name.** `NameSuggestions`' word match against names and alternate names on that platform. A **suggestion**
-   only, in a new Review tab.
-
-**Review → Links** (new tab): clone groups with a suggestion or a conflict, each with the DAT name, its suggested
-edition, how alike they are, and Accept, Search, Make local and Ignore. **Accept all** works as under Matching, with
-the same warning below 65%.
-
-Compilations (one dump, several games) link to the catalogue's bundle game where it has one, otherwise stay local.
+- A verified file that can't be linked to a catalogue game becomes a **local game** (`Game.Local`), named and regioned
+  from its DAT as titles are today, with a badge saying it's from a DAT.
+- Each lookup tries local games again now and then; when one links, it merges into the catalogue's game, with
+  everything pointing at it.
+- A person can link one by hand in Review.
 
 ## Contracts
 
-### Catalogue plugin (new, contract 1.0)
+### Catalogue plugin (contract 1.0)
 
 Built in stage 2a: `src/Romdex.Contracts/Plugins/Catalogue/ICataloguePlugin.cs`.
 
@@ -193,12 +186,12 @@ public interface ICataloguePlugin : IPlugin
 
     Task<IReadOnlyList<CataloguePlatform>> ListPlatformsAsync(CancellationToken ct);
 
-    /// One page of the platform's games, changed since `changedSince` (all when null); `Next` asks for the following one.
+    /// One page of a platform's games, for browsing; `Next` asks for the following one.
     Task<CataloguePage> ListGamesAsync(string platformId, DateTimeOffset? changedSince, string? cursor, CancellationToken ct);
 
     Task<CatalogueGame?> GetGameAsync(string gameId, CancellationToken ct);
 
-    /// For Review's Search and Link: by name, optionally on one platform.
+    /// Search and Review's Link, and identifying files by name: by name, optionally on one platform.
     Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, string? platformId, int limit, CancellationToken ct);
 }
 
@@ -210,21 +203,18 @@ record CatalogueGame(string Id, string Name, CatalogueGameKind Kind, IReadOnlyLi
 record CatalogueRelease(string PlatformId, string? Region, string? Date, CatalogueReleaseStatus Status);
 ```
 
-- Platforms are mapped to Romdex's platforms (`KnownSystems`) by name, short name and other names. Several of a
-  catalogue's platforms can be one of Romdex's (IGDB's NES and Family Computer are both the NES). A way for the owner
-  to fix a mapping is still to come.
-- Paged with a cursor rather than an async stream, so the contract maps straight onto the proxy's `GET` requests and a
-  platform of several thousand games never sits in memory. `changedSince` lets a refresh fetch only what changed; every
-  30 days all of a platform's games are read again, for what that misses.
+- Platforms are paired with Romdex's (`KnownSystems`) by name, short name and other names. Several of a catalogue's
+  platforms can be one of Romdex's (IGDB's NES and Family Computer are both the NES). A way to fix a pairing by hand is
+  still to come.
 - Same conventions as the other contracts: `null` for not found, `CatalogueUnavailableException` for try later, no
   caching in the plugin, rate limits from the manifest.
-- Not yet done: a game the catalogue deletes isn't removed from Romdex's copy. Nothing refers to games yet, so this
-  waits for stage 3.
+- To add when identification needs it: `GetGamesAsync(ids)`, many games in one request, for looking up a new library
+  and refreshing kept games without a request per game.
 
-### Verifier plugin (today's index contract, 1.0 → 1.1)
+### Verifier plugin (today's index contract)
 
-Unchanged in shape. 1.1 only adds an optional `IndexSystem.Platform` hint (a `KnownSystems` short name), so a DAT whose
-name Romdex doesn't recognise can still be put under the right platform. Manifests may say `verifier` or `index`.
+Unchanged. What the core does with it changes: its dumps verify files, and are no longer imported as the Library's
+titles.
 
 ### Metadata plugin
 
@@ -236,19 +226,20 @@ names alongside the DAT names, so sources that only know catalogue names can ans
 Old plugins ignore the new fields and keep working with `Dumps` as today.
 
 ```
-RetrievalTarget  + Game:      { Name, AlternateNames, Ids }          ids such as igdb, by scheme
+RetrievalTarget  + Game:      { Name, OtherNames, Ids }             ids such as igdb, by scheme
                  + Platform:  { Short, Name }
-                 + Releases:  [{ Region, Name, Date }]              wanted regions first
+                 + Releases:  [{ Region, Date }]                    wanted regions first
                  + Formats:   ["iso", "pkg+rap", "folder", …]       what the platform accepts, preferred first
                  + VerifiedOnly: bool
-                 Dumps        unchanged: the verifier's dumps, may now be empty
+                 Dumps        the verifiers' dumps of it, where a DAT has them; may be empty
 
 Candidate        + Region?, + Formats?                              what the plugin thinks it is
 ```
 
-A target with no dumps (a game no DAT lists, or a platform with no DAT) is only sent to plugins whose manifest says
-they search by game (`search-by-game` capability), so a hash-only retriever is never asked for something it can't
-verify. Ranking keeps today's order and adds: verified before identified, then the platform's format order.
+A target's dumps come from the DATs by name (the edition's names searched in its platform's DATs), so a retriever that
+fetches verified dumps by checksum keeps working. A target with no dumps goes only to plugins whose manifest says they
+search by game (`search-by-game` capability). Ranking keeps today's order and adds: verified before identified, then
+the platform's format order.
 
 ### Formats per platform
 
@@ -267,26 +258,19 @@ Filing and Play learn these formats in stage 5, not before.
 
 ## Settings
 
-- **Plugins → Catalogue**: IGDB (proxy) by default, needing nothing; or IGDB with your own Twitch credentials. Which platforms to sync (default: those with a DAT or with games
-  in the library), and how often to refresh (default weekly).
-- **Platform preferences**: today's region tiers and languages, plus **Verified dumps only** (default off, per the
-  decision above).
-
-## Size and syncing
-
-Only enabled platforms are synced. For scale: IGDB has a few hundred thousand games overall, but a single platform is
-hundreds to low thousands (PS2 about 4,000), so a full first sync of a typical setup is tens of thousands of games: a
-few minutes at a source's usual rate limit, and a few MB in SQLite. Later syncs ask only for what changed. A sync is a
-scheduled task, like today's DAT refresh, and runs the linker afterwards.
+- **Plugins → Catalogue**: IGDB (proxy) by default, needing nothing; or IGDB with your own Twitch credentials.
+- **Platform preferences**: today's region tiers and languages, plus **Verified dumps only** (default off).
 
 ## Migration
 
-Done once, as a scheduled task with a summary, after stage 4 is in:
+Done once, as a task with a summary, in stage 4:
 
 | Today | Becomes |
 | --- | --- |
 | `CatalogueSystem` (one per DAT) | verifier systems, grouped under `Platform` by `KnownSystems` |
-| `Title` | an `Edition`, via its `DumpLink`; a local game where unlinked |
+| `Title` the library has | an `Edition`, by identifying its files; a local game where none links |
+| `Title` with a wishlist entry, request or ignore | an `Edition`, looked up by its name |
+| Any other `Title` | gone: it was only the DAT's list |
 | `Title.IgnoredAt` | `Edition.IgnoredAt` |
 | `Title.PreferredDumpId` | `Edition.PreferredCopyId`, pointing at that dump's copy |
 | `ManualMatch` with `TitleId` | an `IdentifiedCopy` of the edition |
@@ -294,34 +278,36 @@ Done once, as a scheduled task with a summary, after stage 4 is in:
 | `WishlistEntry.TitleId` | its edition; `DumpId` unchanged |
 | `Request.TitleId`, `Download.TitleId` | its edition |
 | `DownloadDump.DumpId`, `Download.WantedDumpId` | unchanged |
-| `Mark` (kind Game, by title ID) | the edition, or the game: open question 7 |
+| `Mark` (kind Game, by title ID) | the edition, or the game: open question 3 |
 | Preferences by DAT system name | by platform; where two DATs of one platform had different preferences, the one with the most titles wins and the owner is told |
 | `GameAbout`, `DumpArt` | `GameAbout` keyed by game; `DumpArt` unchanged |
 
-Two titles that link to the same edition (No-Intro and Redump PSP entries of one game, say) merge: an ignore on either
-ignores both, wishlists merge, the most recent preference wins. The summary lists every merge.
+Two titles that become the same edition (No-Intro and Redump PSP entries of one game, say) merge: an ignore on either
+ignores both, wishlists merge, the most recent preference wins. The summary lists every merge, and every title it
+couldn't look up.
 
-API: endpoints keyed by title ID keep answering for a release, mapping old IDs to editions, and are marked deprecated.
+API: endpoints keyed by title ID keep answering for an edition, mapping old IDs, and are marked deprecated.
 
 ## Stages
 
 Each ends with the app working and its tests passing.
 
 1. **This design**, agreed.
-2. **Catalogue contract and the IGDB plugins**, syncing into the new tables beside the DAT catalogue. No UI beyond the
-   plugins' setup and a sync count.
-   - 2a. **Built, but not yet run against live IGDB.** The IGDB plugin, with the owner's own Twitch credentials. Done when a sync of the owner's platforms is
-     complete and refreshes incrementally.
+2. **Catalogue contract and the IGDB plugins**: the plugins, platform pairing, and looking games up live and keeping
+   them. No UI beyond the plugins' setup.
+   - 2a. **Built, not yet run against live IGDB.** The IGDB plugin with the owner's own Twitch credentials; platform
+     pairing; a live search through the API; looking up a game and keeping it, and refreshing what's kept. Done when
+     searching and keeping work against live IGDB.
    - 2b. The proxy service and the proxy plugin, run on the owner's server behind a Cloudflare Tunnel. Done when an
-     install with no credentials syncs the same catalogue as 2a, and a second sync of the same platform reaches IGDB
-     only for what changed.
-3. **Linking**, with Review → Links. Done when most clone groups link automatically on a real library (target: 90%
-   of verified, non-prototype dumps) and the rest show as suggestions or local games.
-4. **Views move to the catalogue**: platform pages list editions, game pages list releases and copies, 1G1R and region
-   dots use catalogue releases, DATs become verifiers. Migration runs here. Done when every owned title before is
-   owned after, checked by a test over a migrated copy of a real database.
+     install with no credentials searches and looks up the same as 2a, and repeats are answered from the proxy's cache.
+3. **Identifying the library**: files linked to editions by ID, DAT name, file name and by hand, with Review →
+   Matching searching the catalogue. Done when most verified files on a real library link automatically (target: 90%
+   of non-prototype dumps) and the rest are suggestions or local games.
+4. **Views move to the catalogue**: the Library lists editions you have, game pages show releases and copies, Search
+   is live, DATs become verifiers. Migration runs here. Done when everything owned before is owned after, checked over
+   a migrated copy of a real database.
 5. **Retrieval and identified copies**: retrieval contract 1.1, formats per platform, verified-only setting, identified
-   copies from retrievers, hash lookup and Review. Filing and Play handle the new formats.
+   copies from retrievers. Filing and Play handle the new formats.
 6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints.
 
 ## Catalogue sources
@@ -352,7 +338,7 @@ IGDB queries through, so the credentials can't be used through it for anything e
 
 ```
 GET /v1/platforms                                     → CataloguePlatform[]
-GET /v1/platforms/{id}/games?since=&cursor=           → { games: CatalogueGame[], next: cursor? }
+GET /v1/platforms/{id}/games?cursor=                  → { games: CatalogueGame[], next: cursor? }
 GET /v1/games/{id}                                    → CatalogueGame, or 404
 GET /v1/search?q=&platform=&limit=                    → CatalogueGame[]
 GET /v1/health                                        → HealthReport
@@ -360,18 +346,17 @@ GET /v1/health                                        → HealthReport
 
 All `GET`, so they can be cached. Live, but kept cheap:
 
-- **Its own cache.** Each answer the proxy gets from IGDB is kept (SQLite), for a day for platform pages and games
-  and an hour for searches. A thousand installs syncing PS2 the same week cost IGDB one sync, not a thousand.
+- **Its own cache.** Each answer the proxy gets from IGDB is kept (SQLite), for a day for games and platform pages
+  and an hour for searches. Popular games are looked up by many installs; IGDB is asked once a day.
 - **One request at a time for the same thing.** Identical requests in flight wait for the first, rather than each
   going to IGDB.
 - **Cloudflare in front.** Served through a Cloudflare Tunnel, so the home server's IP and ports stay hidden.
-  Responses carry `Cache-Control` headers (a day for platform pages and games), so Cloudflare answers repeats without
-  reaching the home server at all.
+  Responses carry `Cache-Control` headers, so Cloudflare answers repeats without reaching the home server at all.
 - **IGDB's limit kept.** One queue to IGDB at its limit of about 4 requests a second. When the queue is too long, or
   IGDB is down, the proxy answers `503` with `Retry-After`, which the proxy plugin turns into
-  `CatalogueUnavailableException`. The core then backs off and keeps the catalogue it has, so an outage only delays
-  updates.
-- **Fair use.** A rate limit per IP, generous enough for a first sync of every platform.
+  `CatalogueUnavailableException`. The core then backs off and keeps the games it has, so an outage only delays
+  identifying new files and searching.
+- **Fair use.** A rate limit per IP, generous enough for identifying a new library.
 
 Its own domain (a cheap one on Cloudflare) rather than the owner's personal one, so it can move or change hands
 without breaking anyone's settings: the proxy plugin's only setting is its URL, defaulting to that domain.
@@ -390,18 +375,20 @@ For reference, and for any later catalogue plugin:
 
 | Need | Why |
 | --- | --- |
-| Games per platform, listable in full | sync and "missing" |
-| Releases with region and date | region tiers and dots |
-| Alternate and regional names | linking DAT names, which are often the Japanese or European title |
+| Search by name, on a platform | Search, Review's Link, identifying files by name |
+| Games by ID | identifying files by a hash lookup's ID, refreshing kept games |
+| Releases with region and date | region tiers and dots, what to ask retrievers for |
+| Alternate and regional names | matching DAT names, which are often the Japanese or European title |
 | Game kinds and parent games | DLC, bundles, ports |
-| A changed-since query | weekly refresh |
 | IDs others use (IGDB especially) | Hasheous's hash → IGDB lookup, the crosswalk |
-| Terms that allow storing it locally in a self-hosted app | the whole design keeps a local copy |
+| Terms that allow keeping what's looked up | games the library has are kept |
 
 Others considered:
 
-- **Hasheous** proxies IGDB with an app key meant to be shipped, and already gives IGDB IDs by hash, but its IGDB proxy
-  only gets games by ID and searches; it can't list a platform's games, so it can't make the catalogue exhaustive.
+- **Hasheous** proxies IGDB with an app key meant to be shipped, and already gives IGDB IDs by hash. Its IGDB proxy
+  only gets games by ID and searches, which was why it was set aside when the plan was to sync whole platforms. Live,
+  that's all the catalogue needs, so a Hasheous plugin could be a no-sign-in default that needs no proxy of the owner's
+  (open question 1).
 - **LaunchBox Games DB** is a free downloadable XML dump that works offline; its licence is unclear and its regional
   data thinner.
 - **Wikidata** is openly licensed, but patchy on regional releases.
@@ -409,13 +396,12 @@ Others considered:
 
 ## Open questions
 
-1. **IGDB's agreement** to the proxy (see [Before launch](#before-launch)).
-2. **Word for "game on a platform"**: edition, or something else?
-3. **Accepting identified copies by default**: the checks in [File states](#file-states) are the guard. Is a
+1. **The no-sign-in default**: the owner's proxy, or Hasheous's IGDB proxy now that only search and lookups by ID are
+   needed? Either way, **IGDB's agreement** for the owner's proxy (see [Before launch](#before-launch)).
+2. **Regions**: catalogue regions with Romdex's regions under them (proposed), or teach preferences catalogue regions?
+3. **Stars and ratings**: on a game across platforms, or on each edition as today?
+4. **Accepting identified copies by default**: the checks in [File states](#file-states) are the guard. Is a
    retriever's word plus those checks enough, or should identified fetches wait in Review the first time a retriever
    brings one?
-4. **Renaming**: new type `catalogue` and today's `index` shown as Verifiers (proposed), or rename now?
-5. **Regions**: catalogue regions with Romdex's regions under them (proposed), or teach preferences catalogue regions?
-6. **Local games' visibility**: should prototypes, betas and demos with no catalogue entry show by default, as they do
-   today when the preferences allow, or be hidden until linked?
-7. **Stars and ratings**: on a game across platforms, or on each edition as today?
+5. **Local games' visibility**: should prototypes, betas and demos with no catalogue entry show by default, or be
+   hidden until linked?

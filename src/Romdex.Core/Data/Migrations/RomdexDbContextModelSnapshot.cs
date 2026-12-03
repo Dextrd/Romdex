@@ -446,6 +446,12 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Local")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("LookedUpAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -466,9 +472,6 @@ namespace Romdex.Core.Data.Migrations
 
                     b.Property<string>("SourceId")
                         .IsRequired()
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("SyncedAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("VersionOfGameId")
@@ -803,17 +806,11 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<string>("SourceId")
                         .HasColumnType("TEXT");
 
-                    b.Property<DateTime?>("FullSyncAt")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("PlatformId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("SyncedAt")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Scheme", "SourceId");
