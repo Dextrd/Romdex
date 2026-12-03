@@ -1,0 +1,66 @@
+@*
+    Games you have, as the catalogue sees them: one for each platform, as a grid of covers or a table. Each says which
+    regions your copies are from and whether a verifier vouches for one; with ShowPlatform, which platform it's on.
+*@
+
+@if (Grid)
+{
+    <div class="tiles game-tiles">
+        @foreach (var edition in Editions)
+        {
+            <div class="tile-wrap" @key="edition.EditionId">
+                <a class="tile game-tile owned" href="editions/@edition.EditionId" title="@($"{edition.Name} · {Verification(edition)}")">
+                    <Cover Url="@edition.Cover" />
+                    <div class="tile-name"><span class="tile-name-text">@edition.Name</span></div>
+                    <div class="small tile-sub">
+                        <span class="tile-status">@Verification(edition)</span>@(ShowPlatform ? $" · {edition.Platform}" : "")@(edition.Regions.Count > 0 ? $" · {Regions.Short(edition.Regions)}" : "")
+                    </div>
+                </a>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="card">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Game</th>
+                    @if (ShowPlatform) { <th class="hide-narrow">Platform</th> }
+                    <th class="hide-narrow">Regions</th>
+                    <th>Copies</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var edition in Editions)
+                {
+                    <tr @key="edition.EditionId">
+                        <td><a class="game-name" href="editions/@edition.EditionId"><Cover Url="@edition.Cover" /><span>@edition.Name</span></a></td>
+                        @if (ShowPlatform)
+                        {
+                            <td class="hide-narrow small nowrap"><a class="muted" href="platforms/@Uri.EscapeDataString(edition.Platform)">@edition.Platform</a></td>
+                        }
+                        <td class="hide-narrow small muted">@(edition.Regions.Count > 0 ? Regions.Long(edition.Regions) : "Unknown")</td>
+                        <td><span class="badge @(edition.Verified > 0 ? "owned" : "neutral")" title="@Copies(edition)">@Verification(edition)</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LibraryEdition> Editions { get; set; } = [];
+
+    /// <summary>Whether to say which platform each is on, for every platform's games together.</summary>
+    [Parameter] public bool ShowPlatform { get; set; }
+
+    /// <summary>A grid of covers rather than a table.</summary>
+    [Parameter] public bool Grid { get; set; }
+
+    private static string Verification(LibraryEdition edition) => edition.Verified > 0 ? "Verified" : "Unverified";
+
+    private static string Copies(LibraryEdition edition) =>
+        $"{Format.Count(edition.Files, "file", "files")}, {(edition.Verified == edition.Files ? "all" : edition.Verified.ToString("N0"))} verified";
+}

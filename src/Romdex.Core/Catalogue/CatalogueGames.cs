@@ -296,6 +296,8 @@ public sealed class CatalogueGames
             row.VersionOfSourceId = game.VersionOfId;
             row.OtherNamesJson = JsonSerializer.Serialize(game.OtherNames ?? [], Json);
             row.ChangedAt = game.Changed?.UtcDateTime;
+            // Only an https address is fetched: a plugin can't point Romdex at a file or another scheme.
+            row.CoverUrl = Uri.TryCreate(game.Cover, UriKind.Absolute, out var cover) && cover.Scheme == Uri.UriSchemeHttps ? cover.AbsoluteUri : null;
             row.LookedUpAt = now;
 
             var externalIds = (game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0)

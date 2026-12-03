@@ -256,6 +256,19 @@ public sealed class RomdexClient(HttpClient http)
         return await response.Content.ReadFromJsonAsync<LinkedGame>(RomdexJson.Options, ct);
     }
 
+    /// <summary>Each platform the library has a game on, as the catalogue sees it.</summary>
+    public async Task<IReadOnlyList<LibraryPlatform>> ListLibraryPlatformsAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<List<LibraryPlatform>>($"{Api}/library/platforms", RomdexJson.Options, ct))!;
+
+    /// <summary>The games the library has, as the catalogue sees them; on one platform, or named as <paramref name="q"/> is.</summary>
+    public async Task<LibraryEditionPage> ListLibraryEditionsAsync(string? platform = null, string? q = null, string? sort = null, bool descending = false,
+        int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<LibraryEditionPage>(
+            $"{Api}/library/editions?skip={skip}&take={take}&descending={(descending ? "true" : "false")}"
+            + (platform is { Length: > 0 } ? $"&platform={Uri.EscapeDataString(platform)}" : "")
+            + (q is { Length: > 0 } ? $"&q={Uri.EscapeDataString(q)}" : "")
+            + (sort is { Length: > 0 } ? $"&sort={Uri.EscapeDataString(sort)}" : ""), RomdexJson.Options, ct))!;
+
     /// <summary>Links a library file to a game on a platform, as you say.</summary>
     public async Task<LinkedGame> LinkFileGameAsync(Guid fileId, LinkFileRequest request, CancellationToken ct = default)
     {

@@ -11,17 +11,23 @@
 <PageTitle>Library · Romdex</PageTitle>
 
 <h1>Library</h1>
-<LibraryTabs Current="@_view" />
+<LibraryTabs Current="@_view" Platforms="_catalogue" />
 <p class="muted">@(_view switch
     {
+        "games" when _catalogue => "Every game you have, on each platform, and whether a verifier vouches for a copy.",
         "games" => "Every game in your library, checked against the DATs.",
         "wishlist" => "Games you'd like, to get when you're ready.",
+        _ when _catalogue => "Every platform you have games on.",
         _ => "Every system you have games for, checked against its DAT.",
     })</p>
 
 @if (_view == "wishlist")
 {
     <WishlistView />
+}
+else if (_catalogue)
+{
+    <CatalogueLibrary View="@(_view == "games" ? "games" : "platforms")" />
 }
 else if (!_loaded)
 {
@@ -188,6 +194,9 @@ else
 
     private string _view = "systems";
     private bool _loaded;
+
+    // Whether a catalogue plugin is on: the Library is then the catalogue's games you have, by platform.
+    private bool _catalogue;
     private IReadOnlyList<SystemSummary> _systems = [];
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
     private LibraryStatus? _status;
@@ -274,7 +283,16 @@ else
         }
         await ShowAsync(ViewAt(Nav.Uri));
         _layout = await Layout.GetAsync();
-        await LoadAsync();
+        try
+        {
+            _catalogue = (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            // As before the catalogue, until it answers.
+        }
+        if (!_catalogue)
+            await LoadAsync();
         _loaded = true;
     }
 
@@ -290,7 +308,8 @@ else
             {
                 await ShowAsync(view);
                 StateHasChanged();
-                await LoadAsync();
+                if (!_catalogue)
+                    await LoadAsync();
                 StateHasChanged();
             });
     }
@@ -318,6 +337,8 @@ else
 
     private async Task ChangedAsync()
     {
+        if (_catalogue)
+            return;
         await LoadAsync();
         StateHasChanged();
     }

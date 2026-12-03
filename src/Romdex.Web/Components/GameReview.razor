@@ -323,12 +323,7 @@ else
         }
     }
 
-    private static string Region(string region) => region switch
-    {
-        "north-america" => "North America",
-        "new-zealand" => "New Zealand",
-        _ => region.Length == 0 ? region : char.ToUpperInvariant(region[0]) + region[1..],
-    };
+    private static string Region(string region) => Regions.Name(region);
 
     private void Say(string message, bool error = false) =>
         Notices.Show(new Notice($"games:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);

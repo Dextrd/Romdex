@@ -40,8 +40,8 @@ public static class ContractVersions
     /// <summary>Players: where games play, in the browser.</summary>
     public static readonly ContractVersion Player = new(1, 0);
 
-    /// <summary>Catalogue plugins: what games exist.</summary>
-    public static readonly ContractVersion Catalogue = new(1, 0);
+    /// <summary>Catalogue plugins: what games exist. 1.1 adds each game's cover.</summary>
+    public static readonly ContractVersion Catalogue = new(1, 1);
 
     /// <summary>The version the core supports for a given plugin type.</summary>
     public static ContractVersion For(PluginType type) => type switch

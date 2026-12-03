@@ -71,6 +71,14 @@ it can be bookmarked. **Scan**, at the top, reads your library, and **Update the
 reads the DATs again. Both run by themselves each night, as [Scheduled tasks](configuration.md#scheduled-tasks) says.
 A scan hashes each file once; later scans only hash what's new or changed.
 
+With a catalogue plugin on, such as IGDB, the Library is what you have as the catalogue sees it. **Platforms** lists
+every platform you have a game on, with how many games and how many of those have a verified copy; each opens its
+games. **Games** lists every game you have, one for each platform, with its cover, the regions your copies are from,
+and **Verified** where a verifier vouches for one of them or **Unverified** where none does, such as a translation.
+Search finds a game by any of its names, such as its Japanese title. A game opens its page, with its regions: the
+catalogue's and the verifiers' together, each verified region, such as France, under the catalogue's, such as Europe.
+A game's cover is the catalogue's, or, where it has none, a metadata plugin's.
+
 The button with three lines sorts a tab, and the one beside it reverses the order: systems by name, games owned or
 missing, how complete, partial or bad, or how many games their DAT has; games by name, system, region dot or status,
 verified first or bad first. Each tab's sort is kept in this browser.

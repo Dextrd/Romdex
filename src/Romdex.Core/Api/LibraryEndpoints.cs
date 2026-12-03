@@ -129,6 +129,72 @@ public static class LibraryEndpoints
             .WithName("ListUnknown")
             .WithSummary("Files that couldn't be read, then files, and files inside archives, that match nothing in the catalogue. They're never renamed or moved.");
 
+        library.MapGet("/platforms", (LibraryEditions editions, CancellationToken ct) => editions.PlatformsAsync(ct))
+            .WithName("ListLibraryPlatforms")
+            .WithSummary("Each platform the library has a game on, as the catalogue sees it: how many games, how many of those a verifier vouches "
+                         + "for a copy of, and how many files.");
+
+        library.MapGet("/editions", (LibraryEditions editions, string? platform, string? q, string? sort, bool? descending, int? skip, int? take,
+                CancellationToken ct) => editions.EditionsAsync(platform, q, sort, descending ?? false, skip ?? 0, take ?? 100, ct))
+            .WithName("ListLibraryEditions")
+            .WithSummary("The games the library has, one for each platform, as the catalogue sees them; on one platform, by its short name, such "
+                         + "as PS2; named as q is, in any of their names. Sorted by name (the default), platform or added (when the latest copy was).");
+
+        api.MapGet("/platforms/{key}/art", async (string key, HttpContext http, SystemArt art, CancellationToken ct) =>
+            {
+                if (KnownSystems.All.FirstOrDefault(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)) is not { } system
+                    || await art.GetAsync(system.Dats[0], ct) is not { } path)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, max-age=604800";
+                return Results.File(path, "image/png", lastModified: File.GetLastWriteTimeUtc(path));
+            })
+            .WithTags("Library").WithName("GetPlatformArt")
+            .WithSummary("A picture of the platform: libretro's drawing of the console, from RetroArch's Systematic theme (CC BY 4.0), fetched the first "
+                         + "time it's asked for, then kept. 404 when libretro has none.")
+            .Produces(StatusCodes.Status200OK, contentType: "image/png").Produces(StatusCodes.Status404NotFound);
+
+        api.MapGet("/editions/{id:guid}/cover", async (Guid id, HttpContext http, RomdexDbContext db, GameImages images, CoverCache covers, CancellationToken ct) =>
+            {
+                var edition = await db.Editions.AsNoTracking().Where(e => e.Id == id)
+                    .Select(e => new { e.Game!.CoverUrl, Titles = db.DatLinks.Where(l => l.EditionId == e.Id).Select(l => l.TitleId).ToList() })
+                    .FirstOrDefaultAsync(ct);
+                if (edition is null)
+                    return Results.NotFound();
+                var found = edition.CoverUrl is { } url ? await images.GetAsync(url, ct) : null;
+                // Else a metadata plugin's, by a DAT title that's the game on the platform. As a title's cover, one not
+                // looked up yet answers 503 at once rather than hold up the page's other requests.
+                foreach (var titleId in edition.Titles)
+                {
+                    if (found is not null)
+                        break;
+                    var finding = covers.GetAsync(titleId, ct);
+                    if (await Task.WhenAny(finding, Task.Delay(CoverPatience, ct)) != finding)
+                    {
+                        http.Response.Headers.RetryAfter = "2";
+                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    }
+                    found = await finding;
+                }
+                if (found is null)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, max-age=0, stale-while-revalidate=604800";
+                return Results.File(found.Path, found.ContentType, lastModified: found.UpdatedAt,
+                    entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{found.UpdatedAt.Ticks:x}\""));
+            })
+            .WithTags("Library").WithName("GetEditionCover")
+            .WithSummary("A game's cover on a platform: the catalogue's, such as IGDB's, or else a metadata plugin's, such as Hasheous's, for a DAT "
+                         + "title that's the game. Fetched the first time it's asked for, then kept. 404 when there's none; 503 with Retry-After "
+                         + "while a metadata plugin's is still being looked up.")
+            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg").Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
+
         return api;
     }
+
+    // How long a metadata plugin's cover is waited for before answering 503.
+    private static readonly TimeSpan CoverPatience = TimeSpan.FromMilliseconds(100);
+
+    public static string PlatformArtPath(string key) => $"api/v1/platforms/{Uri.EscapeDataString(key)}/art";
+
+    public static string EditionCoverPath(Guid editionId) => $"api/v1/editions/{editionId}/cover";
 }

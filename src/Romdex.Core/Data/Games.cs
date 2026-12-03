@@ -55,6 +55,8 @@ public class Game
     public string OtherNamesJson { get; set; } = "[]";
     /// <summary>When the catalogue last changed it, if it says.</summary>
     public DateTime? ChangedAt { get; set; }
+    /// <summary>Where the catalogue keeps its cover, if it has one: fetched and kept the first time it's shown.</summary>
+    public string? CoverUrl { get; set; }
     /// <summary>When it was last looked up in the catalogue.</summary>
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
     /// <summary>A game no catalogue has, made from what a DAT says of a file the library has, such as a prototype.</summary>

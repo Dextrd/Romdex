@@ -16,6 +16,7 @@ public sealed class IgdbTests
           "id": 1001, "name": "Kite Story", "slug": "kite-story", "game_type": 0, "updated_at": 1700000000,
           "platforms": [8, 11, 6],
           "alternative_names": [{ "id": 1, "name": "Kaito Sutōrī", "comment": "Japanese title" }, { "id": 2, "name": "KS" }],
+          "cover": { "id": 77, "image_id": "co1abc" },
           "release_dates": [
             { "id": 1, "platform": 8, "date": 1096329600, "y": 2004, "m": 9, "date_format": 0, "release_region": 2, "status": 6 },
             { "id": 2, "platform": 8, "date": 1096588800, "y": 2004, "m": 10, "date_format": 1, "release_region": 1 },
@@ -49,6 +50,7 @@ public sealed class IgdbTests
         Assert.Equal("1001", game.Ids!["igdb"]);
         Assert.Equal("kite-story", game.Ids["igdb-slug"]);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1700000000), game.Changed);
+        Assert.Equal("https://images.igdb.com/igdb/image/upload/t_cover_big/co1abc.jpg", game.Cover);
     }
 
     [Fact]
@@ -78,6 +80,8 @@ public sealed class IgdbTests
 
         Assert.Equal(CatalogueGameKind.Dlc, game!.Kind);
         Assert.Equal("1001", game.ParentId);
+        // No cover: none, rather than an address that isn't there.
+        Assert.Null(game.Cover);
     }
 
     [Fact]

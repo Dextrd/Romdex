@@ -5,10 +5,10 @@ namespace Romdex.Core.Library;
 
 /// <summary>
 /// Links the library's files to the catalogue's games by their names, and checks every link by the files' hashes.
-/// Follows each library scan while a catalogue plugin is on. A catalogue that can't answer stops it; the rest wait for
-/// next time.
+/// Follows each library scan while a catalogue plugin is on, and is followed by looking up again the kept games that are
+/// due. A catalogue that can't answer stops it; the rest wait for next time.
 /// </summary>
-public sealed class LibraryIdentifyTask(LibraryIdentifier identifier) : ITaskHandler
+public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue queue) : ITaskHandler
 {
     public const string TaskKind = "library-identify";
 
@@ -28,5 +28,8 @@ public sealed class LibraryIdentifyTask(LibraryIdentifier identifier) : ITaskHan
         progress.Report(result.Files == 0 ? "Every file is linked"
             : $"{result.Linked:N0} of {result.Files:N0} files linked to their games, {result.Asked:N0} names looked up"
               + (result.Error is { } error ? $"; stopped: {error}" : ""));
+        // Then the kept games that are due are looked up again, for their new releases, names and covers.
+        if (result.Error is null)
+            await queue.EnqueueAsync(Catalogue.CatalogueGamesRefreshTask.TaskKind, null, ct);
     }
 }

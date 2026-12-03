@@ -70,7 +70,7 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
     public async Task<EditionDumpList?> ListAsync(Guid editionId, CancellationToken ct)
     {
         var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
-            .Select(e => new { e.Id, e.GameId, e.Platform!.Key, Releases = e.Releases.Select(r => new { r.Region, r.Date, r.Status }).ToList() })
+            .Select(e => new { e.Id, e.GameId, e.Game!.Name, e.Platform!.Key, Releases = e.Releases.Select(r => new { r.Region, r.Date, r.Status }).ToList() })
             .FirstOrDefaultAsync(ct);
         if (edition is null)
             return null;
@@ -93,7 +93,8 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString())).ToList();
         return new EditionDumpList(edition.Id, edition.GameId, edition.Key,
             await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct), releases,
-            Regions(releases.Select(r => r.Region).OfType<string>(), ordered.SelectMany(d => d.Regions)));
+            Regions(releases.Select(r => r.Region).OfType<string>(), ordered.SelectMany(d => d.Regions)),
+            edition.Name, Api.LibraryEndpoints.EditionCoverPath(edition.Id));
     }
 
     /// <summary>

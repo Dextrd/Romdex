@@ -1,0 +1,242 @@
+@implements IDisposable
+@inject RomdexClient Api
+@inject ServerEvents Events
+@inject GameLayout Layout
+@inject Preferences Prefs
+
+@*
+    The Library's Platforms and Games tabs while a catalogue plugin is on: what you have, as the catalogue sees it. Every
+    platform you have a game on, and every game you have, one for each platform, from the links between your files and
+    the catalogue's games. Reloads when tasks change.
+*@
+@if (View == "games")
+{
+    <div class="library-bar">
+        <div class="toolbar one-line">
+            <input class="filter" type="search" placeholder="Search games" aria-label="Search games" value="@_query" @oninput="SearchAsync" />
+            <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
+                      OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
+            <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
+            @if (_page is { Total: > 0 } shown)
+            {
+                <span class="muted small count">@Format.Count(shown.Total, "game", "games")</span>
+            }
+        </div>
+    </div>
+    @if (_page is null)
+    {
+        <Loading />
+    }
+    else if (_page.Total == 0)
+    {
+        <div class="empty card">@(_query.Length > 0 ? "Nothing matches." : NothingYet)</div>
+    }
+    else
+    {
+        <EditionList Editions="_editions" ShowPlatform="true" Grid="_layout == GameLayout.Grid" />
+        @if (_editions.Count < _page.Total)
+        {
+            <div class="toolbar">
+                <button @onclick="MoreAsync">Show more</button>
+                <span class="muted small">@_editions.Count.ToString("N0") of @_page.Total.ToString("N0")</span>
+            </div>
+        }
+    }
+}
+else if (_platforms is null)
+{
+    <Loading />
+}
+else if (_platforms.Count == 0)
+{
+    <div class="empty card">@NothingYet</div>
+}
+else
+{
+    <div class="toolbar">
+        <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
+                  OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
+        <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
+        @if (_status is not null)
+        {
+            <span class="muted small">
+                @Format.Count(_status.Files, "file", "files"), @Format.Size(_status.Bytes)@(_status.ScannedAt is { } at ? $", scanned {Format.Ago(at)}" : ", not scanned yet")
+                @if (_status.ToReview > 0)
+                {
+                    <span> · <a href="review">@_status.ToReview.ToString("N0") to review</a></span>
+                }
+            </span>
+        }
+    </div>
+    @if (_layout == GameLayout.Grid)
+    {
+        @* Each platform with libretro's drawing of its console, as Melodex shows each artist with a picture. *@
+        <div class="tiles system-tiles">
+            @foreach (var platform in SortedPlatforms)
+            {
+                <a @key="platform.Key" class="tile system-tile" href="platforms/@Uri.EscapeDataString(platform.Key)" title="@platform.Name">
+                    <div class="system-art">
+                        <img src="@platform.Art" alt="" loading="lazy" onerror="this.hidden = true" />
+                    </div>
+                    <div class="tile-name"><span class="tile-name-text">@platform.Name</span></div>
+                    <div class="small tile-sub" title="@($"{platform.Verified:N0} of {platform.Games:N0} with a verified copy")">@Format.Count(platform.Games, "game", "games") · @platform.Verified.ToString("N0") verified</div>
+                </a>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Platform</th>
+                        <th class="num">Games</th>
+                        <th class="num hide-narrow">Verified</th>
+                        <th class="num hide-narrow">Files</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var platform in SortedPlatforms)
+                    {
+                        <tr @key="platform.Key">
+                            <td><a href="platforms/@Uri.EscapeDataString(platform.Key)">@platform.Name</a></td>
+                            <td class="num">@platform.Games.ToString("N0")</td>
+                            <td class="num hide-narrow muted">@platform.Verified.ToString("N0")</td>
+                            <td class="num hide-narrow muted">@platform.Files.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    private const int PageSize = 100;
+
+    /// <summary><c>platforms</c> or <c>games</c>.</summary>
+    [Parameter, EditorRequired] public string View { get; set; } = "platforms";
+
+    private sealed record SortOption(string Key, string Label, bool Numeric);
+
+    private static readonly Dictionary<string, SortOption[]> Sorts = new()
+    {
+        ["platforms"] = [new("name", "Name", false), new("games", "Games", true), new("verified", "Verified", true)],
+        ["games"] = [new("name", "Name", false), new("platform", "Platform", false), new("added", "Recently added", true)],
+    };
+
+    private string? _shown;
+    private IReadOnlyList<LibraryPlatform>? _platforms;
+    private LibraryEditionPage? _page;
+    private List<LibraryEdition> _editions = [];
+    private LibraryStatus? _status;
+    private string _query = "";
+    private int _search;
+    private string _layout = GameLayout.Grid;
+    private string _sort = "name";
+    private bool _descending;
+
+    private SortOption[] SortOptions => Sorts[View == "games" ? "games" : "platforms"];
+    private SortOption CurrentSort => SortOptions.FirstOrDefault(o => o.Key == _sort) ?? SortOptions[0];
+    private IReadOnlyList<(string Key, string Label)> SortMenuOptions => SortOptions.Select(o => (o.Key, o.Label)).ToList();
+
+    private string DirectionHint => CurrentSort.Numeric
+        ? $"Sorted {(_descending ? "most first" : "least first")}; click to reverse"
+        : $"Sorted {(_descending ? "Z to A" : "A to Z")}; click to reverse";
+
+    // Kept apart from the DAT Library's sorts, whose keys differ.
+    private string SortKey => $"librarySort.catalogue.{View}";
+
+    private string NothingYet => _status?.ScannedAt is null
+        ? "Nothing yet. Scan, at the top, reads your games."
+        : "None of your files are linked to a game yet. Review → Matching lists what they might be.";
+
+    private IEnumerable<LibraryPlatform> SortedPlatforms
+    {
+        get
+        {
+            var text = StringComparer.CurrentCultureIgnoreCase;
+            var all = _platforms ?? [];
+            var ordered = CurrentSort.Key switch
+            {
+                "games" => _descending ? all.OrderByDescending(p => p.Games) : all.OrderBy(p => p.Games),
+                "verified" => _descending ? all.OrderByDescending(p => p.Verified) : all.OrderBy(p => p.Verified),
+                _ => _descending ? all.OrderByDescending(p => p.Name, text) : all.OrderBy(p => p.Name, text),
+            };
+            return ordered.ThenBy(p => p.Name, text);
+        }
+    }
+
+    protected override void OnInitialized() => Events.Received += OnEvent;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_shown == View)
+            return;
+        _shown = View;
+        _sort = await Prefs.GetAsync(SortKey, "name");
+        _descending = await Prefs.GetAsync(SortKey + ".descending", false);
+        _layout = await Layout.GetAsync();
+        _editions = [];
+        _page = null;
+        await LoadAsync();
+    }
+
+    // A scan, or identifying the library, changes what's here.
+    private void OnEvent(string type)
+    {
+        if (type is "tasks" or "connected")
+            InvokeAsync(async () =>
+            {
+                await LoadAsync();
+                StateHasChanged();
+            });
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _status = await Api.GetLibraryStatusAsync();
+            if (View == "games")
+                await LoadEditionsAsync(Math.Max(_editions.Count, PageSize));
+            else
+                _platforms = await Api.ListLibraryPlatformsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // Keep what's shown; the next event tries again.
+        }
+    }
+
+    private async Task LoadEditionsAsync(int take, int skip = 0)
+    {
+        var page = await Api.ListLibraryEditionsAsync(q: _query, sort: CurrentSort.Key, descending: _descending, skip: skip, take: take);
+        _page = page;
+        _editions = skip == 0 ? [.. page.Items] : [.. _editions, .. page.Items];
+    }
+
+    private async Task SortAsync(string key, bool? descending)
+    {
+        var option = SortOptions.FirstOrDefault(o => o.Key == key) ?? SortOptions[0];
+        (_sort, _descending) = (option.Key, descending ?? option.Numeric);
+        await Prefs.SetAsync(SortKey, _sort);
+        await Prefs.SetAsync(SortKey + ".descending", _descending);
+        if (View == "games")
+            await LoadEditionsAsync(PageSize);
+    }
+
+    private async Task SearchAsync(ChangeEventArgs e)
+    {
+        _query = e.Value as string ?? "";
+        var search = ++_search;
+        await Task.Delay(250);
+        if (search == _search)
+            await LoadEditionsAsync(PageSize);
+    }
+
+    private Task MoreAsync() => LoadEditionsAsync(PageSize, _editions.Count);
+
+    public void Dispose() => Events.Received -= OnEvent;
+}

@@ -369,6 +369,28 @@ public sealed record ChoosePreferred(Guid? DumpId);
 /// <param name="ToReview">Everything waiting under Review's tabs: files, dumps and arrivals, not counting those deferred or hidden.</param>
 public sealed record LibraryStatus(int Files, long Bytes, int Unknown, int Unreadable, DateTime? ScannedAt, DateTime? CatalogueUpdatedAt, int ToReview = 0);
 
+/// <summary>A platform the library has games on, as the catalogue sees it.</summary>
+/// <param name="Key">Its short name, such as <c>PS2</c>: what it's found by.</param>
+/// <param name="Name">Its name, such as <c>PlayStation 2</c>.</param>
+/// <param name="Games">Games you have on it.</param>
+/// <param name="Verified">Of those, how many a verifier vouches for a copy of.</param>
+/// <param name="Files">Files of those games.</param>
+/// <param name="Art">Where a picture of it is, relative to the app's base: 404 there when there's none.</param>
+public sealed record LibraryPlatform(string Key, string Name, int Games, int Verified, int Files, string Art);
+
+/// <summary>A game you have on a platform: an edition of a catalogue game.</summary>
+/// <param name="EditionId">Romdex's ID for the game on the platform.</param>
+/// <param name="GameId">Romdex's ID for the game.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+/// <param name="Regions">The catalogue's regions your copies are from, such as <c>europe</c>; empty when no one knows.</param>
+/// <param name="Files">Your files of it.</param>
+/// <param name="Verified">Of those, how many a verifier vouches for.</param>
+/// <param name="Cover">Where its cover is, relative to the app's base; null when nothing has one.</param>
+public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, string Platform, IReadOnlyList<string> Regions, int Files, int Verified, string? Cover);
+
+/// <summary>A page of the games you have.</summary>
+public sealed record LibraryEditionPage(IReadOnlyList<LibraryEdition> Items, int Total);
+
 /// <summary>The catalogue of games in use, which Romdex asks live, and how many games it keeps from it.</summary>
 /// <param name="Plugin">The catalogue plugin in use; null when none is on.</param>
 /// <param name="Kept">Games Romdex keeps: those something of yours points to, such as a file in your library.</param>
@@ -454,8 +476,10 @@ public sealed record LinkFileRequest(string CatalogueId, string Platform, string
 /// Its regions, the catalogue's and the DATs' combined: what getting it offers. Each DAT region is under the catalogue
 /// region it's part of; a catalogue region no DAT has is still there.
 /// </param>
+/// <param name="Name">The game's name, as the catalogue has it.</param>
+/// <param name="Cover">Where its cover is, relative to the app's base: 404 there when nothing has one.</param>
 public sealed record EditionDumpList(Guid EditionId, Guid GameId, string Platform, IReadOnlyList<DumpInfo> Dumps, IReadOnlyList<CatalogueGameRelease> Releases,
-    IReadOnlyList<EditionRegion> Regions);
+    IReadOnlyList<EditionRegion> Regions, string Name = "", string? Cover = null);
 
 /// <summary>One of a game's regions on a platform.</summary>
 /// <param name="Region">The catalogue's, such as <c>europe</c>.</param>

@@ -25,6 +25,12 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   are no longer matched to a dump by hand: approving or keeping one defers it, still linked to its game.
 - With a catalogue plugin on, **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers
   update on their schedule, or now with **Update** on each in Plugins.
+- With a catalogue plugin on, the Library is what you have as the catalogue sees it: **Platforms** (each opening its
+  games) and **Games**, one for each platform, with its cover, the regions your copies are from, and whether a verifier
+  vouches for one. A game opens a first page of its own, with its regions, the catalogue's and the verifiers'
+  together.
+- Catalogue plugins can give each game's cover (catalogue contract 1.1), and IGDB does. Where the catalogue has none,
+  a metadata plugin's is used. Games kept before this are looked up again for theirs.
 - API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`. The old path still answers
   until the old endpoints are removed.
 

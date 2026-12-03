@@ -21,7 +21,8 @@ release, while the DATs go on saying whether each file is a good dump.
 ## Catalogue
 
 A catalogue plugin says what each game is: one entry for each game, however many DATs, regions and platforms it has,
-with where and when it came out and its other names, such as its Japanese title. Only the first that's on is used.
+with where and when it came out, its other names, such as its Japanese title, and its cover. Only the first that's on
+is used.
 
 - **IGDB** (built in, off until you add it) reads [IGDB](https://www.igdb.com). It needs a Twitch app of your own: any
   Twitch account with two-factor authentication on can register one, free, at
@@ -31,7 +32,8 @@ with where and when it came out and its other names, such as its Japanese title.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library, and looks each of those up again every 30 days, after each catalogue
-update, as a task under **Activity**. If IGDB is busy, what Romdex keeps stays as it is and the rest waits for next
+update and each time the library is identified, as a task under **Activity**. A game's cover is fetched the first time
+it's shown, then kept. If IGDB is busy, what Romdex keeps stays as it is and the rest waits for next
 time. The Catalogue section under **Settings → Plugins** says how many games Romdex keeps.
 
 A platform of IGDB's is matched to Romdex's by its names, so IGDB's *Family Computer* and *Nintendo Entertainment

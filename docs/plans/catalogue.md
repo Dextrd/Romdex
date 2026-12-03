@@ -68,6 +68,7 @@ identification.
 | Plugin types | New type `catalogue`; today's `index` type shown as **Verifiers**. |
 | How files are matched | **By name, against the catalogue.** Verifiers no longer match: they confirm or contradict a match, and say whether the file is a good dump. A file no DAT knows is still linked, and counts as owned. |
 | DATs in the interface | **Not shown.** People see games, platforms and regions; a verifier only shows as a file's verified badge and its health. Nobody matches a file to a dump by hand: a file matches one or it doesn't. |
+| Covers | **From the catalogue**: contract 1.1 gives each game's cover, IGDB's own. Where the catalogue has none, a metadata plugin's, found by checksum, as today. |
 | File health in Review | **One "File problems" tab** for bad, outdated, incomplete and corrupted files, worded as results ("Failed verification"), not DAT terms. |
 | Stars and ratings | **On the game, shared by its platforms**, by default. A setting rates **each platform separately**, for games that differ by platform (Sonic Heroes on the PS2 is the weak one). Games the catalogue splits by platform, such as Sonic Unleashed's two different games, are two games either way. |
 
@@ -384,7 +385,7 @@ Each ends with the app working and its tests passing.
    | Part | What | State |
    | --- | --- | --- |
    | 4a | Review: Matching on the catalogue, File problems, defer, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
-   | 4b | Library lists the editions you have, by platform | |
+   | 4b | Library lists the editions you have, by platform; platform pages; covers from the catalogue (contract 1.1), else a metadata plugin's; a first game page | **Built** |
    | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | |
    | 4d | Migration; a catalogue plugin required; setup asks for one first | |
 
@@ -397,8 +398,10 @@ Each ends with the app working and its tests passing.
    | ✓ Plugins: Catalogue and Verifiers texts | the catalogue matches by name; verifiers check (4a) |
    | ✓ Setup: last step and Plugins intro | scan to see your games; verifiers check them (4a) |
    | Setup: Games step ("the DATs it's checked against") | the library folder only; verifiers in Plugins (4d) |
-   | Library page, its tabs, filters and tiles; `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | platforms and editions (4b) |
-   | `SystemPage` | a platform's page (4b) |
+   | ✓ Library page and its tabs | Platforms and Games, from file links (4b: `CatalogueLibrary`, `EditionList`) |
+   | ✓ `SystemPage` | `PlatformPage` (4b) |
+   | Library's starred filter and region dot | by edition, once marks and region preferences move (4d) |
+   | `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | unused with a catalogue on; removed in stage 6 |
    | `TitleDetails`, `LinkDialog` | the edition's page; the link dialog goes (4c) |
    | Search | live catalogue search (4c) |
    | `WishlistView`, `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition and region (4d; retrieval wording in stage 5) |

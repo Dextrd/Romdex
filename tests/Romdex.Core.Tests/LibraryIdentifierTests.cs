@@ -358,6 +358,47 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task The_library_lists_the_games_you_have_on_each_platform_as_the_catalogue_sees_them()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Kite Story (USA).gb", kite[0].Data);
+        _dats.Put("gb/Kite Story (Europe) [T-Fr].gb", [9, 9, 9]);
+        _dats.Put("gb/Paper Plane (Japan).gb", [1, 2, 3]);
+        _dats.Put("gba/Tumbleweed (Europe).gba", [4, 5, 6]);
+        _catalogue.Games =
+        [
+            new("1", "Kite Story", CatalogueGameKind.Game, [R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe)],
+                [new CatalogueName("Kaito Sutori")], Cover: "https://images.example/kite.jpg"),
+            new("2", "Paper Plane", CatalogueGameKind.Game, [R("33", CatalogueRegions.Japan)], Cover: "file:///etc/passwd"),
+            Game("3", "Tumbleweed", R("24", CatalogueRegions.Europe)),
+        ];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        var platforms = await _api.ListLibraryPlatformsAsync();
+        Assert.Equal([("GB", 2, 1, 3), ("GBA", 1, 0, 1)], platforms.Select(p => (p.Key, p.Games, p.Verified, p.Files)));
+
+        var games = (await _api.ListLibraryEditionsAsync()).Items;
+        Assert.Equal(["Kite Story", "Paper Plane", "Tumbleweed"], games.Select(g => g.Name));
+        var story = games[0];
+        Assert.Equal((2, 1), (story.Files, story.Verified));
+        Assert.Equal([CatalogueRegions.NorthAmerica, CatalogueRegions.Europe], story.Regions);
+        // The catalogue's cover, where it gave one Romdex may fetch; only an https one.
+        Assert.Equal($"api/v1/editions/{story.EditionId}/cover", story.Cover);
+        Assert.Null(games[1].Cover);
+        await using (var scope = Scope(out var db))
+            Assert.Equal(["https://images.example/kite.jpg"], await db.Games.Where(g => g.CoverUrl != null).Select(g => g.CoverUrl).ToListAsync());
+
+        // By another of its names, on a platform, and sorted.
+        Assert.Equal("Kite Story", Assert.Single((await _api.ListLibraryEditionsAsync(q: "sutori")).Items).Name);
+        Assert.Equal(["Tumbleweed"], (await _api.ListLibraryEditionsAsync(platform: "gba")).Items.Select(g => g.Name));
+        Assert.Equal("Tumbleweed", (await _api.ListLibraryEditionsAsync(sort: "platform", descending: true)).Items[0].Name);
+        var page = await _api.GetEditionDumpsAsync(story.EditionId);
+        Assert.Equal(("Kite Story", story.Cover), (page!.Name, page.Cover));
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
