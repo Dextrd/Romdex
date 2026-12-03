@@ -366,7 +366,7 @@ public sealed record ChoosePreferred(Guid? DumpId);
 /// <summary>What the library holds, in total.</summary>
 /// <param name="Unknown">Files, and files inside archives, that match nothing.</param>
 /// <param name="Unreadable">Files that couldn't be read, such as damaged archives.</param>
-/// <param name="ToReview">Everything waiting under Review's tabs: files, dumps and arrivals, not counting those set aside.</param>
+/// <param name="ToReview">Everything waiting under Review's tabs: files, dumps and arrivals, not counting those deferred or hidden.</param>
 public sealed record LibraryStatus(int Files, long Bytes, int Unknown, int Unreadable, DateTime? ScannedAt, DateTime? CatalogueUpdatedAt, int ToReview = 0);
 
 /// <summary>The catalogue of games in use, which Romdex asks live, and how many games it keeps from it.</summary>
@@ -399,9 +399,9 @@ public sealed record CatalogueGameRelease(string PlatformId, string? Region, str
 /// <param name="Plugin">The catalogue plugin in use; null when none is on, and nothing is linked.</param>
 /// <param name="Files">Files that could be linked: read, not hidden, and not a BIOS.</param>
 /// <param name="Linked">Of those, how many are linked to a game.</param>
-/// <param name="Unknown">How many aren't, not counting those set aside: in Review, with suggestions where there are some.</param>
+/// <param name="Unknown">How many aren't, not counting those deferred: in Review, with suggestions where there are some.</param>
 /// <param name="Confirmed">Links a DAT, or a metadata plugin, confirms by the file's hashes.</param>
-/// <param name="Contradicted">Links the hashes say are wrong, not counting those set aside: in Review.</param>
+/// <param name="Contradicted">Links the hashes say are wrong, not counting those deferred: in Review.</param>
 /// <param name="Unchecked">Links nothing knows the hashes of, such as a hack's or a translation's. Still owned.</param>
 public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, int Unknown, int Confirmed, int Contradicted, int Unchecked);
 

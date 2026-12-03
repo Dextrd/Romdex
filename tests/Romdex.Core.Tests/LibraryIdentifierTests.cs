@@ -341,7 +341,7 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
-    public async Task With_a_catalogue_Review_counts_files_with_no_game_and_not_those_set_aside()
+    public async Task With_a_catalogue_Review_counts_files_with_no_game_and_not_those_deferred()
     {
         _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
         _dats.Put("gb/Paper Plane.gb", [4, 5, 6]);

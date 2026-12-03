@@ -34,7 +34,7 @@
 {
     <p class="muted">
         Files Romdex couldn't say the game and region of by their names, and files whose contents say they're another game or
-        region than their names do. Pick the game each is, or search for it. <strong>Hide</strong> files that aren't games, such
+        region than their names do. Pick the game each is, or search for it. <strong>Defer</strong> takes one off the list; <strong>Hide</strong> files that aren't games, such
         as system software or homebrew. Every file stays in your library folder until you delete it.
     </p>
     @NoTool()
@@ -64,7 +64,7 @@ else if (Catalogue && Tab == Problems)
 {
     <p class="muted">
         Files whose contents aren't right, whatever game they are: each is still linked to its game. <strong>Replace</strong>
-        fetches a verified copy, and deletes this one once it's in. <strong>Set aside</strong> keeps one as it is, off this list.
+        fetches a verified copy, and deletes this one once it's in. <strong>Defer</strong> takes one off this list, as it is.
     </p>
     @NoTool()
     <FileProblems OnChanged="LoadAsync" />
@@ -491,7 +491,7 @@ else
     {
         if (_deferred is not { Total: > 0 } && _hidden is not { Total: > 0 })
             return;
-        @foreach (var (list, title, hint) in new[] { (_deferred, Catalogue ? "Set aside" : "Deferred", Catalogue ? "Off Review's lists, as they are." : "Off the list for now; each scan still matches them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
+        @foreach (var (list, title, hint) in new[] { (_deferred, "Deferred", Catalogue ? "Off Review's lists, as they are; each scan still checks them." : "Off the list for now; each scan still matches them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
         {
             @if (list is { Total: > 0 })
             {

@@ -20,9 +20,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   it with its region or with none. Hashes that say another region flag the link. Each DAT title is linked to its game,
   and a game's regions are the catalogue's and the DATs' combined.
 - With a catalogue plugin on, Review has three tabs. **Matching** is files with no game, or whose hashes say another
-  game or region, with the files you set aside or hid. **File problems** is one list of files that failed
+  game or region, with the files you deferred or hid. **File problems** is one list of files that failed
   verification, are no longer verified, are missing files, or can't be read. **Couldn't fetch** is as before. Files
-  are no longer matched to a dump by hand: approving or keeping one sets it aside, still linked to its game.
+  are no longer matched to a dump by hand: approving or keeping one defers it, still linked to its game.
 - With a catalogue plugin on, **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers
   update on their schedule, or now with **Update** on each in Plugins.
 

@@ -73,7 +73,7 @@ else
                                 <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform, Kept(kept))" />
                             }
                             <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
-                            <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Set aside: take it off this list, as it is" Disabled="_busy" OnClick="() => DeferAsync(file)" />
+                            <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still identifies it" Disabled="_busy" OnClick="() => DeferAsync(file)" />
                             @if (file.Linked is null)
                             {
                                 <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Not a game, such as system software or homebrew: hide it"
@@ -276,13 +276,13 @@ else
         try
         {
             await Api.DeferFileAsync(file.FileId);
-            Say($"{System.IO.Path.GetFileName(file.Path)} is set aside: put it back from the list below");
+            Say($"{System.IO.Path.GetFileName(file.Path)} is deferred: put it back from the list below");
             await LoadAsync();
             await OnChanged.InvokeAsync();
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
-            Say($"Couldn't set it aside: {e.Message}", error: true);
+            Say($"Couldn't defer it: {e.Message}", error: true);
         }
         finally
         {

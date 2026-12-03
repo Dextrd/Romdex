@@ -41,7 +41,7 @@ link has, confirms it. A file no DAT knows, such as a translation, is still link
 - **Hashes disagree**: files linked by their name whose hashes say they're another game, or another region, such as
   a file renamed by hand. **Keep** it as it is, or **Search** for the right one.
 
-- **Set aside** takes a file off the list, as it is; **Hide** takes a file that isn't a game, such as system software
+- **Defer** takes a file off the list, as it is; each scan still identifies it. **Hide** takes a file that isn't a game, such as system software
   or homebrew, out of Romdex altogether, though it stays in your library folder. Both are listed below, to **put
   back**.
 
@@ -61,7 +61,7 @@ yours. One list, in four parts:
   tool to be read, such as `chdman` for a CHD, isn't listed: a note says how many wait for one.
 
 **Replace** (or **Get**) fetches a verified copy; once it's filed and verifies, the file it replaces is deleted, unless
-it holds another game too. **Set aside** keeps a file as it is, off the list.
+it holds another game too. **Defer** keeps a file as it is, off the list.
 
 
 

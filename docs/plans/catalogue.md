@@ -383,7 +383,7 @@ Each ends with the app working and its tests passing.
 
    | Part | What | State |
    | --- | --- | --- |
-   | 4a | Review: Matching on the catalogue, File problems, set aside, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
+   | 4a | Review: Matching on the catalogue, File problems, defer, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
    | 4b | Library lists the editions you have, by platform | |
    | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | |
    | 4d | Migration; a catalogue plugin required; setup asks for one first | |

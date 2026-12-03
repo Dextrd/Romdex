@@ -278,7 +278,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var facts = await FactsAsync(ct);
         var checks = await ChecksAsync(ct);
         var linked = facts.Where(f => checks.ContainsKey(f.Key)).Select(f => checks[f.Key]).ToList();
-        // Review lists neither those unknown nor those contradicted once someone has set them aside.
+        // Review lists neither those unknown nor those contradicted once someone has deferred them.
         var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
         var listed = facts.Where(f => !deferred.Contains(f.Id)).ToList();
         return new Romdex.Client.LibraryGamesSummary(plugin?.Scheme, facts.Count, linked.Count, listed.Count(f => !checks.ContainsKey(f.Key)),

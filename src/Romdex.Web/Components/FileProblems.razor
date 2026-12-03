@@ -8,7 +8,7 @@
     Review's File problems tab: files whose bytes aren't right, whatever game they are. Failed verification (named as a
     verified copy, with other contents), no longer verified (a verifier's list changed under it), missing files (a game
     with some of its files), and unreadable. Each is still linked to its game by its name: these are about the copy,
-    not which game it is. Replace fetches a good copy; Set aside takes one off the list, as it is.
+    not which game it is. Replace fetches a good copy; Defer takes one off the list, as it is.
 *@
 <div class="library-bar review-bar">
     <div class="toolbar one-line">
@@ -59,7 +59,7 @@ else
                     <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Get: fetch the whole copy" Disabled="@(_busy || _fetching.Contains(dump.Dump.Id))"
                                 OnClick="@(() => FetchAsync(dump.Dump.Id, dump.TitleId, dump.Have.Select(h => h.FileId).Distinct().ToList(), dump.Dump.Name, "what you had of it"))" />
                     <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Keep as it is: count it as whole while only these files are missing" Disabled="_busy"
-                                OnClick="@(() => DoAsync(() => Api.KeepIncompleteAsync(dump.Dump.Id), $"{dump.Dump.Name} is kept as it is."))" />
+                                OnClick="@(() => DoAsync(() => Api.KeepIncompleteAsync(dump.Dump.Id), $"{dump.Dump.Name} is deferred: put it back from Matching's Deferred list."))" />
                     <IconButton Icon="discard" Requires="@UserPermissions.Review" Title="Delete: take what the library has of it out, if those files hold nothing else" Disabled="_busy"
                                 OnClick="@(() => DoAsync(() => Api.DeleteIncompleteAsync(dump.Dump.Id), $"What the library had of {dump.Dump.Name} was deleted."))" />
                 </div>
@@ -201,7 +201,7 @@ else
                     }
                     @if (kind != Kind.Unreadable)
                     {
-                        <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Set aside: keep it as it is, off this list" Disabled="_busy"
+                        <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: keep it as it is, off this list" Disabled="_busy"
                                     OnClick="@(() => DoAsync(() => Api.DeferFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is kept as it is."))" />
                     }
                     @if (file.Entry is null)
