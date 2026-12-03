@@ -437,9 +437,13 @@ public sealed class RomdexClient(HttpClient http)
     public Task<ReviewFilePage> ListCorruptedAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
         ReviewFilesAsync("corrupted", skip, take, sort, descending, ct);
 
-    /// <summary>Files someone deferred, or with <paramref name="hidden"/>, hid.</summary>
-    public async Task<ReviewFilePage> ListSetAsideAsync(bool hidden = false, int skip = 0, int take = 100, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<ReviewFilePage>($"{Api}/review/set-aside?hidden={(hidden ? "true" : "false")}&skip={skip}&take={take}", RomdexJson.Options, ct))!;
+    /// <summary>Files someone deferred.</summary>
+    public async Task<ReviewFilePage> ListDeferredAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<ReviewFilePage>($"{Api}/review/deferred?skip={skip}&take={take}", RomdexJson.Options, ct))!;
+
+    /// <summary>Files someone hid.</summary>
+    public async Task<ReviewFilePage> ListHiddenAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<ReviewFilePage>($"{Api}/review/hidden?skip={skip}&take={take}", RomdexJson.Options, ct))!;
 
     public async Task<ReviewDumpPage> ListIncompleteAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<ReviewDumpPage>($"{Api}/review/incomplete?skip={skip}&take={take}{Sorted(sort, descending)}", RomdexJson.Options, ct))!;

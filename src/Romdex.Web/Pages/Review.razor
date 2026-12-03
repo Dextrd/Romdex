@@ -58,7 +58,7 @@
         </div>
     }
     <GameReview OnChanged="LoadAsync" />
-    @SetAside()
+    @DeferredAndHidden()
 }
 else if (Catalogue && Tab == Problems)
 {
@@ -133,7 +133,7 @@ else if (Total == 0)
 {
     <div class="empty card">@(Tab switch
     {
-        Matching => "Nothing to match: every file is one the catalogue knows, or is set aside below.",
+        Matching => "Nothing to match: every file is one the catalogue knows, or is deferred or hidden below.",
         BadDumps => "No bad dumps: no file is named as a dump but differs from it.",
         Outdated => "Nothing outdated: every file that matched a dump still does.",
         Incomplete => "No incomplete dumps.",
@@ -408,8 +408,8 @@ else
                                 }
                                 <IconButton Icon="search" Primary="@(file.Suggestion is null)" Requires="@UserPermissions.Review"
                                             Title="@(file.Suggestion is null ? "Search for what it is" : "Search for something else it is")" OnClick="() => _linking = file" />
-                                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => SetAsideAsync(file, hide: false)" />
-                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Hide: Romdex never matches or lists it again, until you put it back" Disabled="_busy" OnClick="() => SetAsideAsync(file, hide: true)" />
+                                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => DeferOrHideAsync(file, hide: false)" />
+                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Hide: Romdex never matches or lists it again, until you put it back" Disabled="_busy" OnClick="() => DeferOrHideAsync(file, hide: true)" />
                                 break;
                         }
                         @if (Tab is not Matching || file.Entry is null)
@@ -437,7 +437,7 @@ else
 
 @if (Tab == Matching)
 {
-    @SetAside()
+    @DeferredAndHidden()
 }
 
 @if (_linking is { } linking)
@@ -487,7 +487,7 @@ else
     };
 
     // Files someone deferred or hid, to put back.
-    private RenderFragment SetAside() => __builder =>
+    private RenderFragment DeferredAndHidden() => __builder =>
     {
         if (_deferred is not { Total: > 0 } && _hidden is not { Total: > 0 })
             return;
@@ -670,8 +670,8 @@ else
             }
             if (tab == Matching)
             {
-                _deferred = await Api.ListSetAsideAsync();
-                _hidden = await Api.ListSetAsideAsync(hidden: true);
+                _deferred = await Api.ListDeferredAsync();
+                _hidden = await Api.ListHiddenAsync();
             }
             _summary = await summary;
             _loadedTab = tab;
@@ -814,7 +814,7 @@ else
     private void Say(string message, bool error = false) =>
         Notices.Show(new Notice($"review:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
 
-    private Task SetAsideAsync(ReviewFile file, bool hide) =>
+    private Task DeferOrHideAsync(ReviewFile file, bool hide) =>
         DoAsync(() => hide ? Api.HideFileAsync(file.FileId) : Api.DeferFileAsync(file.FileId));
 
     private Task PutBackAsync(ReviewFile file) => DoAsync(() => Api.PutBackFileAsync(file.FileId));

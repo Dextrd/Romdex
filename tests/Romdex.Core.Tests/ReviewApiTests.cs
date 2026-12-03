@@ -92,12 +92,12 @@ public sealed class ReviewApiTests : IDisposable
         await _api.DeferFileAsync(unmatched["Handheld/homebrew.gb"].FileId);
         await _api.HideFileAsync(unmatched["Handheld/odd.gb"].FileId);
         Assert.Empty((await _api.ListUnmatchedAsync()).Items);
-        Assert.Equal("Handheld/homebrew.gb", Assert.Single((await _api.ListSetAsideAsync()).Items).Path);
-        Assert.Equal("Handheld/odd.gb", Assert.Single((await _api.ListSetAsideAsync(hidden: true)).Items).Path);
+        Assert.Equal("Handheld/homebrew.gb", Assert.Single((await _api.ListDeferredAsync()).Items).Path);
+        Assert.Equal("Handheld/odd.gb", Assert.Single((await _api.ListHiddenAsync()).Items).Path);
         var summary = await _api.GetReviewSummaryAsync();
         Assert.Equal((0, 1, 1), (summary.Matching, summary.Deferred, summary.Hidden));
 
-        // A matched file isn't Review's to set aside.
+        // A matched file isn't Review's to defer or hide.
         var system = Assert.Single(await _api.ListSystemsAsync());
         var owned = (await _api.GetTitleAsync((await TitleAsync(system.Id, "Hopper Quest")).Id))!.Dumps[0].Files[0].Library[0];
         Assert.Null(owned.LinkId);
@@ -111,7 +111,7 @@ public sealed class ReviewApiTests : IDisposable
 
         await _api.PutBackFileAsync(unmatched["Handheld/odd.gb"].FileId);
         Assert.Equal("Handheld/odd.gb", Assert.Single((await _api.ListUnmatchedAsync()).Items).Path);
-        Assert.Empty((await _api.ListSetAsideAsync(hidden: true)).Items);
+        Assert.Empty((await _api.ListHiddenAsync()).Items);
     }
 
     [Fact]

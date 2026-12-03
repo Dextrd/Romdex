@@ -44,9 +44,18 @@ public static class ReviewEndpoints
             .WithSummary("Files with no game from the catalogue, with the games their names suggest; or, with contradicted=true, files "
                          + "whose hashes say they're another game than the one they're linked to.");
 
+        review.MapGet("/deferred", (ReviewService service, int? skip, int? take, CancellationToken ct) =>
+                service.DeferredAsync(false, skip ?? 0, take ?? 100, ct))
+            .WithName("ListDeferred").WithSummary("Files someone deferred, newest first.");
+
+        review.MapGet("/hidden", (ReviewService service, int? skip, int? take, CancellationToken ct) =>
+                service.DeferredAsync(true, skip ?? 0, take ?? 100, ct))
+            .WithName("ListHidden").WithSummary("Files someone hid, newest first.");
+
+        // The old name for both, kept until the old endpoints go.
         review.MapGet("/set-aside", (ReviewService service, bool? hidden, int? skip, int? take, CancellationToken ct) =>
-                service.SetAsideAsync(hidden ?? false, skip ?? 0, take ?? 100, ct))
-            .WithName("ListSetAside").WithSummary("Files someone deferred, or with hidden=true, hid, newest first.");
+                service.DeferredAsync(hidden ?? false, skip ?? 0, take ?? 100, ct))
+            .ExcludeFromDescription();
 
         review.MapPost("/files/{id:guid}/defer", (Guid id, ReviewService service, CancellationToken ct) => DoAsync(() => service.DeferAsync(id, ct)))
             .RequireScope(Scopes.Review).WithName("DeferFile")

@@ -25,6 +25,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   are no longer matched to a dump by hand: approving or keeping one defers it, still linked to its game.
 - With a catalogue plugin on, **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers
   update on their schedule, or now with **Update** on each in Plugins.
+- API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`. The old path still answers
+  until the old endpoints are removed.
 
 ## [0.1.0] - 2026-11-18
 

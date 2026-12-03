@@ -88,7 +88,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     }
 
     /// <summary>Files someone deferred, or with <paramref name="hidden"/>, hid: one a file, newest decision first.</summary>
-    public async Task<ReviewFilePage> SetAsideAsync(bool hidden, int skip, int take, CancellationToken ct)
+    public async Task<ReviewFilePage> DeferredAsync(bool hidden, int skip, int take, CancellationToken ct)
     {
         var files = db.LibraryFiles.AsNoTracking().Where(f => hidden ? f.HiddenAt != null : f.DeferredAt != null && f.HiddenAt == null);
         var total = await files.CountAsync(ct);
