@@ -224,6 +224,40 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
+    /// <summary>How much of the library is linked to the catalogue's games, and what the verifiers say of the links.</summary>
+    public async Task<LibraryGamesSummary> GetLibraryGamesAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<LibraryGamesSummary>($"{Api}/library/games", RomdexJson.Options, ct))!;
+
+    /// <summary>Links the library's files to the catalogue's games, as a task.</summary>
+    public async Task<TaskInfo> IdentifyLibraryAsync(CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"{Api}/library/identify", null, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>The game a library file is linked to; null when it isn't.</summary>
+    public async Task<LinkedGame?> GetFileGameAsync(Guid fileId, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/library/files/{fileId}/game", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<LinkedGame>(RomdexJson.Options, ct);
+    }
+
+    /// <summary>Links a library file to a game on a platform, as you say.</summary>
+    public async Task<LinkedGame> LinkFileGameAsync(Guid fileId, LinkFileRequest request, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync($"{Api}/library/files/{fileId}/game", request, RomdexJson.Options, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<LinkedGame>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>Files Review lists for their game: with no game, or, with <paramref name="contradicted"/>, linked to one their hashes deny.</summary>
+    public async Task<GameReviewPage> GetGameReviewAsync(bool contradicted = false, int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<GameReviewPage>($"{Api}/review/games?contradicted={(contradicted ? "true" : "false")}&skip={skip}&take={take}", RomdexJson.Options, ct))!;
+
     /// <summary>The catalogue of games in use, and how many games Romdex keeps from it.</summary>
     public async Task<CatalogueOfGames> GetCatalogueOfGamesAsync(CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<CatalogueOfGames>($"{Api}/catalogue/games", RomdexJson.Options, ct))!;

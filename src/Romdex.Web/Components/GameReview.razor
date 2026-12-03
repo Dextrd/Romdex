@@ -1,0 +1,243 @@
+@inject RomdexClient Api
+@inject AuthState Auth
+@inject Notices Notices
+
+@*
+    Review's Games tab: files the catalogue gave no game by their names, with the games they might be, and files
+    whose hashes say they're another game than the one their name linked them to. Link one to a suggestion, or search
+    the catalogue; a link made here is never changed by Romdex.
+*@
+<div class="toolbar">
+    <button class="@(_contradicted ? null : "primary")" @onclick="() => ShowAsync(false)">No game@if (UnknownCount > 0) { <span class="tab-count">@UnknownCount.ToString("N0")</span> }</button>
+    <button class="@(_contradicted ? "primary" : null)" @onclick="() => ShowAsync(true)">Hashes disagree@if (ContradictedCount > 0) { <span class="tab-count">@ContradictedCount.ToString("N0")</span> }</button>
+    <span class="spacer"></span>
+    @if (Auth.May(UserPermissions.Scan))
+    {
+        <IconButton Icon="retry" Label="Identify now" Title="Link the library's files to their games by name, and check the links by their hashes" OnClick="IdentifyAsync" />
+    }
+</div>
+
+@if (_summary is { } summary)
+{
+    <p class="muted small">
+        @summary.Linked.ToString("N0") of @summary.Files.ToString("N0") files are linked to their games:
+        @summary.Confirmed.ToString("N0") confirmed by their hashes, @summary.Unchecked.ToString("N0") that nothing knows the hashes of.
+    </p>
+}
+
+@if (_page is null)
+{
+    <Loading />
+}
+else if (_page.Items.Count == 0)
+{
+    <div class="empty card">@(_contradicted ? "No file's hashes say it's another game." : "Every file is linked to its game.")</div>
+}
+else
+{
+    <div class="card">
+        <table class="table game-review">
+            <tbody>
+                @foreach (var file in _page.Items)
+                {
+                    <tr @key="file.FileId">
+                        <td>
+                            <div class="path">@file.Path</div>
+                            <div class="muted small">
+                                @(file.Platform ?? "Platform unknown") ·
+                                @if (file.Linked is { } linked)
+                                {
+                                    <span>Linked to <strong>@linked.Name</strong>; its hashes say it's @linked.CheckedAs</span>
+                                }
+                                else
+                                {
+                                    <span>Searched for “@file.Name”</span>
+                                }
+                            </div>
+                            @if (MayReview && file.Suggestions.Count > 0)
+                            {
+                                <div class="suggestions">
+                                    @foreach (var suggestion in file.Suggestions.Take(6))
+                                    {
+                                        <button class="small" disabled="@(_busy || file.Platform is null)" title="@(file.Platform is null ? "Search to say its platform" : $"Link it to {suggestion.Name}")"
+                                                @onclick="() => LinkAsync(file, suggestion.CatalogueId, file.Platform!)">
+                                            @suggestion.Name@if (suggestion.Regions.Count > 0) { <span class="muted"> · @string.Join(", ", suggestion.Regions.Select(Region))</span> }
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td class="actions">
+                            @if (file.Linked is { } kept && MayReview)
+                            {
+                                <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform)" />
+                            }
+                            <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (_page.Items.Count < _page.Total)
+    {
+        <p class="muted small">Showing @_page.Items.Count.ToString("N0") of @_page.Total.ToString("N0").</p>
+    }
+}
+
+@if (_linking is { } linking)
+{
+    <Dialog Title="@($"Which game is {System.IO.Path.GetFileName(linking.Path)}?")" OnClose="() => _linking = null" Class="link-dialog">
+        <input type="search" placeholder="Search the catalogue" aria-label="Search the catalogue" @bind="_query" @bind:event="oninput" @bind:after="SearchAsync" />
+        @if (_found is { Count: 0 } && _query.Trim().Length > 0)
+        {
+            <p class="muted small">The catalogue has nothing called that@(linking.Platform is null ? "" : $" on {linking.Platform}").</p>
+        }
+        else if (_found is not null)
+        {
+            <div class="link-results">
+                @foreach (var game in _found)
+                {
+                    var platforms = linking.Platform is { } p ? [p] : game.Platforms;
+                    @foreach (var platform in platforms)
+                    {
+                        <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(linking, game.Id, platform)">
+                            <span class="dump-name">@game.Name</span>
+                            <span class="muted small">@platform@(game.FirstReleased is { } year ? $" · {year[..4]}" : "")@(game.Kind == "Game" ? "" : $" · {game.Kind}")</span>
+                        </button>
+                    }
+                }
+            </div>
+        }
+        @if (_error is not null)
+        {
+            <div class="notice error small">@_error</div>
+        }
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _linking = null">Cancel</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    /// <summary>Called when a file is linked, so Review's counts can follow.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private LibraryGamesSummary? _summary;
+    private GameReviewPage? _page;
+    private bool _contradicted;
+    private bool _busy;
+    private GameReviewFile? _linking;
+    private string _query = "";
+    private IReadOnlyList<CatalogueGameResult>? _found;
+    private string? _error;
+    private int _search;
+    private GameReviewFile? _searchedFor;
+
+    private bool MayReview => Auth.May(UserPermissions.Review);
+    private int UnknownCount => _summary?.Unknown ?? 0;
+    private int ContradictedCount => _summary?.Contradicted ?? 0;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A new search box starts with the name the file was searched for.
+        if (_linking is { } linking && _searchedFor != linking)
+        {
+            _searchedFor = linking;
+            _query = linking.Name;
+            _found = null;
+            _error = null;
+            await SearchAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _summary = await Api.GetLibraryGamesAsync();
+            _page = await Api.GetGameReviewAsync(_contradicted);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say($"Couldn't load the files without a game: {e.Message}", error: true);
+        }
+    }
+
+    private async Task ShowAsync(bool contradicted)
+    {
+        _contradicted = contradicted;
+        _page = null;
+        await LoadAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        var mine = ++_search;
+        var query = _query.Trim();
+        if (query.Length == 0)
+        {
+            _found = null;
+            return;
+        }
+        try
+        {
+            var found = await Api.SearchCatalogueOfGamesAsync(query, _linking?.Platform);
+            // A later search may have started meanwhile.
+            if (mine == _search)
+                _found = found;
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            _error = $"Couldn't search: {e.Message}";
+        }
+    }
+
+    private async Task LinkAsync(GameReviewFile file, string catalogueId, string platform)
+    {
+        _busy = true;
+        try
+        {
+            var linked = await Api.LinkFileGameAsync(file.FileId, new LinkFileRequest(catalogueId, platform));
+            Say($"{System.IO.Path.GetFileName(file.Path)} is {linked.Name} ({linked.Platform})");
+            _linking = null;
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            _error = e.Message;
+            Say($"Couldn't link it: {e.Message}", error: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task IdentifyAsync()
+    {
+        try
+        {
+            await Api.IdentifyLibraryAsync();
+            Say("Identifying games: it's under Activity");
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say($"Couldn't start: {e.Message}", error: true);
+        }
+    }
+
+    private static string Region(string region) => region switch
+    {
+        "north-america" => "North America",
+        "new-zealand" => "New Zealand",
+        _ => region.Length == 0 ? region : char.ToUpperInvariant(region[0]) + region[1..],
+    };
+
+    private void Say(string message, bool error = false) =>
+        Notices.Show(new Notice($"games:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
+}

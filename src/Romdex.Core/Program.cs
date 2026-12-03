@@ -82,6 +82,8 @@ builder.Services.AddScoped<ITaskHandler, CatalogueRefreshTask>();
 builder.Services.AddScoped<CatalogueGames>();
 builder.Services.AddScoped<ITaskHandler, CatalogueGamesRefreshTask>();
 builder.Services.AddScoped<ITaskHandler, LibraryScanTask>();
+builder.Services.AddScoped<LibraryIdentifier>();
+builder.Services.AddScoped<ITaskHandler, LibraryIdentifyTask>();
 builder.Services.AddScoped<ITaskHandler, ArtLookupTask>();
 builder.Services.AddSingleton<CoverCache>();
 builder.Services.AddSingleton<GameDetailsCache>();

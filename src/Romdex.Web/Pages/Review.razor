@@ -4,6 +4,7 @@
 @page "/review/incomplete"
 @page "/review/corrupted"
 @page "/review/couldnt-fetch"
+@page "/review/games"
 @implements IDisposable
 @inject RomdexClient Api
 @inject AuthState Auth
@@ -26,6 +27,13 @@
         </a>
     }
 </nav>
+
+@if (Tab == Games)
+{
+    <GameReview OnChanged="LoadGamesAsync" />
+}
+else
+{
 
 <p class="muted">
     @switch (Tab)
@@ -438,6 +446,8 @@ else
     </Dialog>
 }
 
+}
+
 @code {
     private const string Matching = "matching";
     private const string BadDumps = "bad-dumps";
@@ -445,6 +455,10 @@ else
     private const string Incomplete = "incomplete";
     private const string Corrupted = "corrupted";
     private const string CouldntFetch = "couldnt-fetch";
+    private const string Games = "games";
+
+    // How much of the library the catalogue gave no game, or whose hashes disagree: the Games tab, while one's on.
+    private LibraryGamesSummary? _games;
 
     private ReviewSummary? _summary;
     private ReviewFilePage? _files;
@@ -469,6 +483,7 @@ else
         Incomplete => Incomplete,
         Corrupted => Corrupted,
         CouldntFetch => CouldntFetch,
+        Games => Games,
         _ => Matching,
     };
 
@@ -480,6 +495,7 @@ else
         (Incomplete, "Incomplete", _summary?.Incomplete ?? 0),
         (Corrupted, "Corrupted", _summary?.Corrupted ?? 0),
         (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
+        .. _games?.Plugin is null ? [] : new[] { (Games, "Games", _games.Unknown + _games.Contradicted) },
     ];
 
     private bool MayReview => Auth.May(UserPermissions.Review);
@@ -487,6 +503,7 @@ else
 
     private bool Loaded => _loadedTab == Tab && Tab switch
     {
+        Games => true,
         Incomplete => _dumps is not null,
         CouldntFetch => _couldntFetch is not null,
         _ => _files is not null,
@@ -571,8 +588,11 @@ else
         try
         {
             var summary = Api.GetReviewSummaryAsync();
+            await LoadGamesAsync();
             switch (tab)
             {
+                case Games:
+                    break;
                 case Incomplete:
                     _dumps = await DumpsAsync(0);
                     break;
@@ -594,6 +614,18 @@ else
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
             Say($"Couldn't load Review: {e.Message}", error: true);
+        }
+    }
+
+    private async Task LoadGamesAsync()
+    {
+        try
+        {
+            _games = await Api.GetLibraryGamesAsync();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            // Review stands without it.
         }
     }
 

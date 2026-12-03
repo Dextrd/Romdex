@@ -1,0 +1,266 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Romdex.Client;
+using Romdex.Contracts.Plugins;
+using Romdex.Contracts.Plugins.Catalogue;
+using Romdex.Core.Catalogue;
+using Romdex.Core.Data;
+using Romdex.Core.Library;
+using Romdex.Core.Tests.Support;
+
+namespace Romdex.Core.Tests;
+
+/// <summary>
+/// Which game each library file is: matched by name in the catalogue on its platform, and checked, never matched, by
+/// the verifiers. The catalogue and its games are made up; the platforms are named as IGDB names them.
+/// </summary>
+public sealed class LibraryIdentifierTests : IDisposable
+{
+    private const string GameBoy = "Nintendo - Game Boy";
+
+    private readonly MadeUpDats _dats = new();
+    private readonly WebApplicationFactory<Program> _factory;
+    private readonly FakeCatalogue _catalogue = new();
+    private readonly RomdexClient _api;
+
+    public LibraryIdentifierTests()
+    {
+        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
+            .UseSetting("Romdex:DataPath", _dats.Data)
+            .UseSetting("Romdex:LibraryPath", _dats.Roms)
+            .UseSetting("Romdex:DatPath", _dats.Dats)
+            .UseSetting("Romdex:ScheduledTasks", "false")
+            // The made-up catalogue stands in for the plugin that's on.
+            .ConfigureServices(services => services.AddScoped(sp => new CatalogueGames(sp.GetRequiredService<RomdexDbContext>(),
+                _ => Task.FromResult<ICataloguePlugin?>(_catalogue), NullLogger<CatalogueGames>.Instance))));
+        _api = new RomdexClient(_factory.CreateSignedInClient());
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _dats.Dispose();
+    }
+
+    private static CatalogueRelease R(string platform, string? region = null, string? date = null) => new(platform, region, date);
+
+    private static CatalogueGame Game(string id, string name, params CatalogueRelease[] releases) => new(id, name, CatalogueGameKind.Game, releases);
+
+    [Theory]
+    [InlineData("Game Boy/Legend of Kites, The (USA).gb", "The Legend of Kites", "USA")]
+    [InlineData("gb/Kite_Story_(Europe)_[!].gb", "Kite Story", "Europe")]
+    [InlineData("PS2/Kite Story (Japan)/Track 01.bin", "Kite Story", "Japan")]
+    [InlineData("PS2/Kite Story - Windy Day (USA) (Disc 1).chd", "Kite Story: Windy Day", "USA")]
+    public void A_file_is_searched_for_by_its_name_without_its_tags(string path, string name, string region)
+    {
+        var (found, regions) = LibraryIdentifier.NameOf(path);
+        Assert.Equal(name, found);
+        Assert.Equal([region], regions);
+    }
+
+    [Fact]
+    public async Task A_verified_file_is_linked_by_its_name_and_confirmed_by_its_DAT()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("Game Boy/Kite Story (USA).gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica, "1990"))];
+        await ScanAsync();
+
+        var result = await IdentifyAsync();
+
+        Assert.Equal((1, 1), (result.Files, result.Linked));
+        var file = await FileAsync("Game Boy/Kite Story (USA).gb");
+        var linked = await _api.GetFileGameAsync(file);
+        Assert.Equal(("1", "Kite Story", "GB", "Name", "Confirmed"), (linked!.CatalogueId, linked.Name, linked.Platform, linked.Method, linked.Check));
+        var summary = await _api.GetLibraryGamesAsync();
+        Assert.Equal((1, 1, 0, 1), (summary.Files, summary.Linked, summary.Unknown, summary.Confirmed));
+        // Only the games something points to are kept.
+        await using var scope = Scope(out var db);
+        Assert.Equal(1, await db.Games.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_file_no_DAT_knows_is_linked_on_the_platform_of_the_files_around_it_and_left_unchecked()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("handhelds/mono/Kite Story (USA).gb", kite[0].Data);
+        // A translation: bytes no DAT has, in a folder whose name says nothing.
+        _dats.Put("handhelds/mono/Paper Plane (Japan) [T-En].gb", [1, 2, 3, 4]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33")), Game("2", "Paper Plane", R("33", CatalogueRegions.Japan, "1991"))];
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var plane = await _api.GetFileGameAsync(await FileAsync("handhelds/mono/Paper Plane (Japan) [T-En].gb"));
+        Assert.Equal(("Paper Plane", "GB", "Unchecked"), (plane!.Name, plane.Platform, plane.Check));
+        Assert.Equal((2, 0, 1), ((await _api.GetLibraryGamesAsync()).Linked, (await _api.GetLibraryGamesAsync()).Unknown, (await _api.GetLibraryGamesAsync()).Unchecked));
+    }
+
+    [Fact]
+    public async Task A_file_whose_hashes_say_it_s_another_game_is_still_linked_by_its_name_and_listed_in_Review()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Paper Plane (USA).gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33")), Game("2", "Paper Plane", R("33"))];
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var file = await FileAsync("gb/Paper Plane (USA).gb");
+        var linked = await _api.GetFileGameAsync(file);
+        Assert.Equal(("Paper Plane", "Contradicted", "Kite Story (USA)"), (linked!.Name, linked.Check, linked.CheckedAs));
+        var review = await _api.GetGameReviewAsync(contradicted: true);
+        Assert.Equal(file, Assert.Single(review.Items).FileId);
+        Assert.Empty((await _api.GetGameReviewAsync()).Items);
+
+        // Kept as it is by someone: they've decided, so it leaves Review.
+        await _api.LinkFileGameAsync(file, new LinkFileRequest("2", "GB"));
+        Assert.Empty((await _api.GetGameReviewAsync(contradicted: true)).Items);
+        Assert.Equal(0, (await _api.GetLibraryGamesAsync()).Contradicted);
+    }
+
+    [Fact]
+    public async Task Of_two_games_with_one_name_the_regions_in_the_file_s_name_pick_one()
+    {
+        _dats.Put("ps2/Kingdom Kites (Japan).iso", [1, 2, 3]);
+        _dats.Put("ps2/Kingdom Kites (USA).iso", [4, 5, 6]);
+        _dats.Put("ps2/Kingdom Kites.iso", [7, 8, 9]);
+        _catalogue.Games =
+        [
+            Game("10", "Kingdom Kites", R("8", CatalogueRegions.NorthAmerica, "2002"), R("8", CatalogueRegions.Europe, "2002")),
+            Game("11", "Kingdom Kites", R("8", CatalogueRegions.Japan, "2002")),
+        ];
+        await ScanAsync();
+
+        var result = await IdentifyAsync();
+
+        Assert.Equal(1, result.Asked);
+        Assert.Equal("11", (await _api.GetFileGameAsync(await FileAsync("ps2/Kingdom Kites (Japan).iso")))!.CatalogueId);
+        Assert.Equal("10", (await _api.GetFileGameAsync(await FileAsync("ps2/Kingdom Kites (USA).iso")))!.CatalogueId);
+        // No region to go by: both games are suggestions.
+        var unknown = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal("ps2/Kingdom Kites.iso", unknown.Path);
+        Assert.Equal(["10", "11"], unknown.Suggestions.Select(s => s.CatalogueId).Order());
+    }
+
+    [Fact]
+    public async Task A_name_like_none_is_only_suggested_and_a_person_s_link_is_never_changed()
+    {
+        _dats.Put("gb/Kite Stry (USA).gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33")), Game("2", "Kite Story 2", R("33"))];
+        _catalogue.Loose = true;
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal(("GB", "Kite Stry"), (item.Platform, item.Name));
+        Assert.All(item.Suggestions, s => Assert.False(s.Exact));
+
+        var linked = await _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("2", "GB"));
+        Assert.Equal(("Kite Story 2", "Person", "Unchecked"), (linked.Name, linked.Method, linked.Check));
+        await IdentifyAsync();
+        Assert.Equal("2", (await _api.GetFileGameAsync(item.FileId))!.CatalogueId);
+        Assert.Empty((await _api.GetGameReviewAsync()).Items);
+    }
+
+    [Fact]
+    public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
+    {
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33"))];
+        _catalogue.Busy = true;
+        await ScanAsync();
+
+        var result = await IdentifyAsync();
+
+        Assert.NotNull(result.Error);
+        Assert.Equal(0, result.Linked);
+        _catalogue.Busy = false;
+        Assert.Equal(1, (await IdentifyAsync()).Linked);
+    }
+
+    private async Task<LibraryIdentifier.Result> IdentifyAsync()
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<LibraryIdentifier>().IdentifyAsync(null, default);
+    }
+
+    private async Task<Guid> FileAsync(string path)
+    {
+        await using var scope = Scope(out var db);
+        return await db.LibraryFiles.Where(f => f.Path == path).Select(f => f.Id).SingleAsync();
+    }
+
+    private async Task ScanAsync()
+    {
+        if (Directory.EnumerateFiles(_dats.Dats).Any())
+            await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.ScanLibraryAsync());
+    }
+
+    private async Task RunAsync(TaskInfo task)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (task.State is TaskState.Queued or TaskState.Running && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(100);
+            task = (await _api.GetTaskAsync(task.Id))!;
+        }
+        Assert.True(task.State == TaskState.Succeeded, $"{task.Kind}: {task.State} {task.Error} {task.Progress}");
+    }
+
+    private AsyncServiceScope Scope(out RomdexDbContext db)
+    {
+        var scope = _factory.Services.CreateAsyncScope();
+        db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
+        return scope;
+    }
+
+    /// <summary>A catalogue with the games it's given, searched as IGDB searches: by words, on the platforms asked for.</summary>
+    private sealed class FakeCatalogue : ICataloguePlugin
+    {
+        private static readonly CataloguePlatform[] Platforms = [new("33", "Game Boy", "GB"), new("8", "PlayStation 2", "PS2")];
+
+        public List<CatalogueGame> Games { get; set; } = [];
+        public bool Busy { get; set; }
+
+        /// <summary>Whether a search finds games sharing any word, as well as those with every word.</summary>
+        public bool Loose { get; set; }
+
+        public string Scheme => "igdb";
+
+        public Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken) => Task.FromResult(HealthReport.Healthy());
+
+        public Task<IReadOnlyList<CataloguePlatform>> ListPlatformsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CataloguePlatform>>(Platforms);
+
+        public Task<CataloguePage> ListGamesAsync(string platformId, DateTimeOffset? changedSince, string? cursor, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Romdex asks live: it never lists a platform's games.");
+
+        public Task<CatalogueGame?> GetGameAsync(string gameId, CancellationToken cancellationToken)
+        {
+            if (Busy)
+                throw new CatalogueUnavailableException("IGDB is busy (429).");
+            return Task.FromResult(Games.FirstOrDefault(g => g.Id == gameId));
+        }
+
+        public Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, IReadOnlyList<string>? platformIds, int limit, CancellationToken cancellationToken)
+        {
+            if (Busy)
+                throw new CatalogueUnavailableException("IGDB is busy (429).");
+            var words = text.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return Task.FromResult<IReadOnlyList<CatalogueGame>>(Games
+                .Where(g => Loose ? words.Any(w => g.Name.Contains(w, StringComparison.OrdinalIgnoreCase)) : words.All(w => g.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                .Where(g => platformIds is null || g.Releases.Any(r => platformIds.Contains(r.PlatformId)))
+                .Take(limit).ToList());
+        }
+    }
+}

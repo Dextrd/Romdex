@@ -155,6 +155,35 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("Systems");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.CopyLink", b =>
+                {
+                    b.Property<string>("Sha1")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Check")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CheckedAs")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LinkedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Sha1");
+
+                    b.HasIndex("EditionId");
+
+                    b.ToTable("CopyLinks");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.Download", b =>
                 {
                     b.Property<Guid>("Id")
@@ -747,6 +776,38 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("Marks");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.NameLookup", b =>
+                {
+                    b.Property<string>("Platform")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CandidatesJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LookedUpAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scheme")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Platform", "Key");
+
+                    b.ToTable("NameLookups");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.PastMatch", b =>
                 {
                     b.Property<string>("Sha1")
@@ -1149,6 +1210,17 @@ namespace Romdex.Core.Data.Migrations
                         .WithMany()
                         .HasForeignKey("PluginInstanceId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.CopyLink", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", "Edition")
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Edition");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Download", b =>

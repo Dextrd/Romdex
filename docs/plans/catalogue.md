@@ -317,7 +317,8 @@ Each ends with the app working and its tests passing.
    - 2b. The proxy service and the proxy plugin, run on the owner's server behind a Cloudflare Tunnel. Done when an
      install with no credentials searches and looks up the same as 2a, and repeats are answered from the proxy's cache.
 3. **Identifying the library**: files matched to editions by name and by hand, checked by the verifiers, with Review →
-   Matching searching the catalogue. Done when most files with clean names on a real library link automatically
+   Games searching the catalogue. **Built** (`LibraryIdentifier`, `CopyLink`, `NameLookup`); retrievers' links come in
+   stage 5, and local games in stage 4. Not yet run on a real library. Done when most files with clean names on a real library link automatically
    (target: 90% of non-prototype dumps), and the rest are suggestions, contradictions or local games.
 4. **Views move to the catalogue**: the Library lists editions you have, game pages show releases and copies, Search
    is live, DATs become verifiers. Migration runs here. Done when everything owned before is owned after, checked over

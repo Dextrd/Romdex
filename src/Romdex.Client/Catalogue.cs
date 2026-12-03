@@ -393,3 +393,43 @@ public sealed record CatalogueGameResult(string Id, string Name, string Kind, IR
 /// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>; null when it doesn't know.</param>
 /// <param name="Status">Whether it came out, such as <c>Released</c> or <c>Cancelled</c>.</param>
 public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status);
+
+/// <summary>How much of the library is linked to the catalogue's games, and what the verifiers say of the links.</summary>
+/// <param name="Plugin">The catalogue plugin in use; null when none is on, and nothing is linked.</param>
+/// <param name="Files">Files that could be linked: read, not hidden, and not a BIOS.</param>
+/// <param name="Linked">Of those, how many are linked to a game.</param>
+/// <param name="Unknown">How many aren't: in Review, with suggestions where there are some.</param>
+/// <param name="Confirmed">Links a DAT, or a metadata plugin, confirms by the file's hashes.</param>
+/// <param name="Contradicted">Links the hashes say are wrong: in Review.</param>
+/// <param name="Unchecked">Links nothing knows the hashes of, such as a hack's or a translation's. Still owned.</param>
+public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, int Unknown, int Confirmed, int Contradicted, int Unchecked);
+
+/// <summary>The game a library file is linked to.</summary>
+/// <param name="GameId">Romdex's ID for the game.</param>
+/// <param name="CatalogueId">The catalogue's ID for it, such as IGDB's.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+/// <param name="Method">How it was linked: <c>Name</c>, <c>Retriever</c> or <c>Person</c>.</param>
+/// <param name="Check">What the file's hashes say: <c>Confirmed</c>, <c>Contradicted</c> or <c>Unchecked</c>.</param>
+/// <param name="CheckedAs">For a contradicted link, what the hashes say it is, such as a DAT's dump name.</param>
+public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs);
+
+/// <summary>A game a file might be, by its name.</summary>
+/// <param name="CatalogueId">The catalogue's ID for it.</param>
+/// <param name="Exact">Named as the file is, or that's one of its other names.</param>
+/// <param name="Regions">Where it came out on the file's platform, such as <c>japan</c>.</param>
+public sealed record GameSuggestion(string CatalogueId, string Name, bool Exact, IReadOnlyList<string> Regions);
+
+/// <summary>A library file Review lists for its game: one with no game, or one its hashes say is another.</summary>
+/// <param name="Platform">Its platform's short name, by its DAT, the files around it or its folders; null when nothing says.</param>
+/// <param name="Name">The name it was searched for by.</param>
+/// <param name="Linked">The game it's linked to, for a contradicted link.</param>
+/// <param name="Suggestions">Games it might be, best first; for a contradicted link, the games named as the hashes say.</param>
+public sealed record GameReviewFile(Guid FileId, string Path, string? Platform, string Name, LinkedGame? Linked, IReadOnlyList<GameSuggestion> Suggestions);
+
+/// <summary>A page of files Review lists for their game.</summary>
+public sealed record GameReviewPage(IReadOnlyList<GameReviewFile> Items, int Total);
+
+/// <summary>Links a library file to a game on a platform, as someone said: Romdex never changes it.</summary>
+/// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+public sealed record LinkFileRequest(string CatalogueId, string Platform);

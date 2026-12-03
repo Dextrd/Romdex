@@ -1,0 +1,446 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Romdex.Contracts.Plugins.Catalogue;
+using Romdex.Core.Catalogue;
+using Romdex.Core.Data;
+
+namespace Romdex.Core.Library;
+
+/// <summary>A game a name lookup found: one named as the name is (exact), or only somewhat like it.</summary>
+/// <param name="Id">The catalogue's ID for it.</param>
+/// <param name="Regions">The catalogue's regions it came out in on the platform; empty when it doesn't say.</param>
+public sealed record NameCandidate(string Id, string Name, bool Exact, IReadOnlyList<string> Regions);
+
+/// <summary>
+/// Says which game each file in the library is, by its name: the name, without tags such as <c>(USA)</c>, is searched
+/// in the catalogue on the file's platform, and a game named so, or with that as one of its other names, is the one.
+/// Where several are, the regions in the file's name pick the one that came out there; where that doesn't settle it,
+/// they're suggestions in Review. The verifiers never make a link: they check it, by what a DAT, or a metadata plugin
+/// such as Hasheous, says of the file's hashes. A link someone made is never changed.
+/// </summary>
+public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames catalogue, ILogger<LibraryIdentifier> logger)
+{
+    /// <summary>How long a name that found nothing to link waits before it's asked about again.</summary>
+    public static readonly TimeSpan AskAgain = TimeSpan.FromDays(30);
+
+    private const int Suggestions = 5;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>What identifying did.</summary>
+    /// <param name="Files">Files that weren't linked yet.</param>
+    /// <param name="Linked">Of those, how many were linked now.</param>
+    /// <param name="Asked">Names searched in the catalogue.</param>
+    /// <param name="Error">Why it stopped before the end, if it did; what's left is tried next time.</param>
+    public sealed record Result(int Files, int Linked, int Asked, string? Error = null);
+
+    /// <summary>A file, as identifying sees it.</summary>
+    /// <param name="Key">Its largest content's SHA-1: what its link is keyed on.</param>
+    /// <param name="Platform">Its platform's short name, such as <c>PS2</c>; null when nothing says.</param>
+    /// <param name="Name">What it's named, as searched: without tags, with articles in front.</param>
+    /// <param name="Regions">The regions its name has, such as <c>USA</c>.</param>
+    internal sealed record FileFacts(Guid Id, string Path, string Key, string? Platform, string Name, IReadOnlyList<string> Regions);
+
+    /// <summary>
+    /// Links each file not yet linked that its name says the game of, asking the catalogue once for each name on each
+    /// platform, then checks every link. A catalogue that can't answer stops it; the rest wait for next time.
+    /// </summary>
+    public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct)
+    {
+        if (await catalogue.PluginAsync(ct) is not { } plugin)
+            return new Result(0, 0, 0);
+        var linked = (await db.CopyLinks.AsNoTracking().Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var files = (await FactsAsync(ct)).Where(f => !linked.Contains(f.Key)).ToList();
+        var lookups = await db.NameLookups.Where(l => l.Scheme == plugin.Scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
+        var kept = new Dictionary<string, Guid?>(StringComparer.Ordinal);
+        int linkedNow = 0, asked = 0, done = 0;
+        string? error = null;
+        try
+        {
+            foreach (var group in files.GroupBy(f => (Platform: f.Platform ?? "", Key: Games.Key(f.Name))).Where(g => g.Key.Key.Length > 0))
+            {
+                if (!lookups.TryGetValue(group.Key, out var lookup)
+                    || lookup.Result != NameLookupResult.Found && DateTime.UtcNow - lookup.LookedUpAt > AskAgain)
+                {
+                    lookup = await LookUpAsync(plugin.Scheme, group.Key.Platform, group.Key.Key, group.First().Name, lookup, ct);
+                    lookups[group.Key] = lookup;
+                    asked++;
+                }
+                // A file whose platform nothing says is only ever given suggestions.
+                if (lookup.Result == NameLookupResult.Found && group.Key.Platform.Length > 0)
+                {
+                    var candidates = Candidates(lookup);
+                    foreach (var file in group)
+                    {
+                        if (Pick(candidates, file.Regions) is not { } game)
+                            continue;
+                        if (!kept.TryGetValue(game.Id, out var gameId))
+                            kept[game.Id] = gameId = await catalogue.KeepAsync(game.Id, ct);
+                        if (gameId is not null && await EditionAsync(gameId.Value, group.Key.Platform, ct) is { } edition
+                            && linked.Add(file.Key))
+                        {
+                            db.CopyLinks.Add(new CopyLink { Sha1 = file.Key, EditionId = edition, Method = LinkMethod.Name });
+                            linkedNow++;
+                        }
+                    }
+                    await db.SaveChangesAsync(ct);
+                }
+                done += group.Count();
+                progress?.Report($"{done:N0} of {files.Count:N0} files looked at, {linkedNow:N0} linked");
+            }
+        }
+        catch (Exception e) when (e is CatalogueUnavailableException or HttpRequestException)
+        {
+            logger.LogWarning(e, "Couldn't identify the rest of the library in {Scheme}", plugin.Scheme);
+            error = e.Message;
+        }
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(ct);
+        return new Result(files.Count, linkedNow, asked, error);
+    }
+
+    /// <summary>
+    /// Links a file to a game on a platform, as someone said: Romdex never changes it. The game is looked up and kept.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The file, the game or its edition on the platform isn't there.</exception>
+    public async Task<CopyLink> LinkAsync(Guid fileId, string catalogueId, string platform, CancellationToken ct)
+    {
+        var key = await KeyAsync(fileId, ct) ?? throw new InvalidOperationException("That file isn't in the library, or hasn't been read yet.");
+        var gameId = await catalogue.KeepAsync(catalogueId, ct) ?? throw new InvalidOperationException("The catalogue doesn't have that game, or no catalogue plugin is on.");
+        var edition = await EditionAsync(gameId, platform, ct)
+                      ?? throw new InvalidOperationException($"The catalogue doesn't have that game on {platform}.");
+        var link = await db.CopyLinks.FindAsync([key], ct);
+        if (link is null)
+            db.CopyLinks.Add(link = new CopyLink { Sha1 = key, EditionId = edition });
+        link.EditionId = edition;
+        link.Method = LinkMethod.Person;
+        link.LinkedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(ct, key);
+        return link;
+    }
+
+    /// <summary>
+    /// Says of each link, or of the one given, whether the file's hashes confirm it, contradict it or say nothing: a
+    /// DAT's dump of the hashes named as the game is, or one of its other names, confirms it, as does a metadata
+    /// plugin's IGDB ID for the dump that is the game's.
+    /// </summary>
+    public async Task CheckAsync(CancellationToken ct, string? only = null)
+    {
+        var links = await db.CopyLinks.Where(l => only == null || l.Sha1 == only)
+            .Select(l => new { Link = l, l.Edition!.GameId }).ToListAsync(ct);
+        if (links.Count == 0)
+            return;
+        var gameIds = links.Select(l => l.GameId).Distinct().ToList();
+        var games = await db.Games.AsNoTracking().Where(g => gameIds.Contains(g.Id))
+            .Select(g => new { g.Id, g.Name, g.OtherNamesJson, Igdb = g.ExternalIds.Where(i => i.Scheme == "igdb").Select(i => i.Value).FirstOrDefault() })
+            .ToDictionaryAsync(g => g.Id, ct);
+        var keys = links.Select(l => l.Link.Sha1).ToList();
+        // What the DATs matched the bytes to, by the hashes they matched on, as they are or without their header.
+        var dumps = (await db.LibraryMatches.AsNoTracking()
+                .Where(m => m.ManualMatchId == null && (keys.Contains(m.Content!.Sha1) || keys.Contains(m.Content.HeaderlessSha1!)))
+                .Select(m => new { m.Content!.Sha1, m.Content.HeaderlessSha1, DumpId = m.DumpFile!.DumpId, m.DumpFile.Dump!.Name })
+                .ToListAsync(ct))
+            .SelectMany(m => new[] { (Key: m.Sha1, m.DumpId, m.Name), (Key: m.HeaderlessSha1 ?? "", m.DumpId, m.Name) })
+            .Where(m => keys.Contains(m.Key)).Distinct().ToLookup(m => m.Key, StringComparer.Ordinal);
+        var dumpIds = dumps.SelectMany(d => d.Select(x => x.DumpId)).Distinct().ToList();
+        var igdbOf = (await db.DumpArt.AsNoTracking().Where(a => dumpIds.Contains(a.DumpId) && a.IdsJson.Contains("\"igdb\"")).ToListAsync(ct))
+            .Select(a => (a.DumpId, Igdb: Igdb(a.IdsJson))).Where(a => a.Igdb is not null).ToDictionary(a => a.DumpId, a => a.Igdb!);
+
+        foreach (var (link, gameId) in links.Select(l => (l.Link, l.GameId)))
+        {
+            var game = games[gameId];
+            var names = Names(game.Name, game.OtherNamesJson);
+            var known = dumps[link.Sha1].ToList();
+            var ids = known.Select(d => igdbOf.GetValueOrDefault(d.DumpId)).OfType<string>().Distinct().ToList();
+            if (known.Count == 0)
+                (link.Check, link.CheckedAs) = (LinkCheck.Unchecked, null);
+            else if (known.Any(d => names.Contains(Games.Key(DumpNames.Display(DumpNames.Parse(d.Name).Title))))
+                     || game.Igdb is not null && ids.Contains(game.Igdb))
+                (link.Check, link.CheckedAs) = (LinkCheck.Confirmed, null);
+            else
+                (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, known[0].Name);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>How much of the library is linked, and what the verifiers say of the links.</summary>
+    public async Task<Romdex.Client.LibraryGamesSummary> SummarizeAsync(CancellationToken ct)
+    {
+        var plugin = await catalogue.PluginAsync(ct);
+        var facts = await FactsAsync(ct);
+        var checks = await ChecksAsync(ct);
+        var linked = facts.Where(f => checks.ContainsKey(f.Key)).Select(f => checks[f.Key]).ToList();
+        return new Romdex.Client.LibraryGamesSummary(plugin?.Scheme, facts.Count, linked.Count, facts.Count - linked.Count,
+            linked.Count(c => c == LinkCheck.Confirmed), linked.Count(c => c == LinkCheck.Contradicted), linked.Count(c => c == LinkCheck.Unchecked));
+    }
+
+    /// <summary>The game a file is linked to; null when it isn't.</summary>
+    public async Task<Romdex.Client.LinkedGame?> LinkedAsync(Guid fileId, CancellationToken ct) =>
+        await KeyAsync(fileId, ct) is { } key ? (await LinkedAsync([key], ct)).GetValueOrDefault(key) : null;
+
+    private async Task<Dictionary<string, Romdex.Client.LinkedGame>> LinkedAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
+        (await db.CopyLinks.AsNoTracking().Where(l => keys.Contains(l.Sha1))
+            .Select(l => new { l.Sha1, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs })
+            .ToListAsync(ct))
+        .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs),
+            StringComparer.Ordinal);
+
+    /// <summary>
+    /// The files Review lists for their game, by path: with <paramref name="contradicted"/>, those whose hashes say
+    /// they're another game; else those with no game, with the suggestions their names found.
+    /// </summary>
+    public async Task<Romdex.Client.GameReviewPage> ReviewAsync(bool contradicted, int skip, int take, CancellationToken ct)
+    {
+        var facts = await FactsAsync(ct);
+        var checks = await ChecksAsync(ct);
+        var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
+        var listed = facts.Where(f => !deferred.Contains(f.Id))
+            .Where(f => contradicted ? checks.GetValueOrDefault(f.Key, LinkCheck.Unchecked) == LinkCheck.Contradicted && checks.ContainsKey(f.Key) : !checks.ContainsKey(f.Key))
+            .OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+        var page = listed.Skip(skip).Take(take).ToList();
+        var linked = await LinkedAsync(page.Select(f => f.Key).ToList(), ct);
+        var scheme = (await catalogue.PluginAsync(ct))?.Scheme;
+        var lookups = scheme is null ? [] : await db.NameLookups.AsNoTracking().Where(l => l.Scheme == scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
+        var items = page.Select(f => new Romdex.Client.GameReviewFile(f.Id, f.Path, f.Platform, f.Name, linked.GetValueOrDefault(f.Key),
+                (lookups.GetValueOrDefault((f.Platform ?? "", Games.Key(f.Name))) is { } lookup ? Candidates(lookup) : [])
+                .Select(c => new Romdex.Client.GameSuggestion(c.Id, c.Name, c.Exact, c.Regions)).ToList()))
+            .ToList();
+        return new Romdex.Client.GameReviewPage(items, listed.Count);
+    }
+
+    // Each link's check, by its key. A link someone made stands, whatever the hashes say: they've decided.
+    private async Task<Dictionary<string, LinkCheck>> ChecksAsync(CancellationToken ct) =>
+        (await db.CopyLinks.AsNoTracking().Select(l => new { l.Sha1, l.Check, l.Method }).ToListAsync(ct))
+        .ToDictionary(l => l.Sha1, l => l.Method == LinkMethod.Person && l.Check == LinkCheck.Contradicted ? LinkCheck.Confirmed : l.Check, StringComparer.Ordinal);
+
+    /// <summary>The suggestions for a file's name on its platform, from its lookup, best first; empty when there's none.</summary>
+    internal static IReadOnlyList<NameCandidate> Candidates(NameLookup lookup)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<NameCandidate>>(lookup.CandidatesJson, Json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    // The one game named so; or of several, the one that came out in a region the file's name has.
+    private static NameCandidate? Pick(IReadOnlyList<NameCandidate> candidates, IReadOnlyList<string> regions)
+    {
+        var exact = candidates.Where(c => c.Exact).ToList();
+        if (exact.Count <= 1)
+            return exact.FirstOrDefault();
+        var wanted = regions.Select(CatalogueRegion).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        if (wanted.Count == 0)
+            return null;
+        var there = exact.Where(c => c.Regions.Any(wanted.Contains)).ToList();
+        if (there.Count == 1)
+            return there[0];
+        // None out there by name, but one out everywhere.
+        var everywhere = exact.Where(c => c.Regions.Contains(CatalogueRegions.Worldwide)).ToList();
+        return there.Count == 0 && everywhere.Count == 1 ? everywhere[0] : null;
+    }
+
+    private async Task<NameLookup> LookUpAsync(string scheme, string platform, string key, string name, NameLookup? lookup, CancellationToken ct)
+    {
+        var found = await catalogue.SearchAsync(name, platform.Length == 0 ? null : platform, 20, ct) ?? [];
+        var sources = platform.Length == 0 ? null
+            : (await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct))
+            .ToHashSet(StringComparer.Ordinal);
+        var candidates = found.Select(f => new NameCandidate(f.Game.Id, f.Game.Name,
+                Names(f.Game.Name, f.Game.OtherNames).Contains(key),
+                f.Game.Releases.Where(r => sources is null || sources.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList()))
+            .ToList();
+        // Every game named so, then the catalogue's best few of the rest.
+        var kept = candidates.Where(c => c.Exact).Concat(candidates.Where(c => !c.Exact).Take(Suggestions)).ToList();
+        if (lookup is null)
+        {
+            lookup = new NameLookup { Platform = platform, Key = key, Name = name, Scheme = scheme };
+            db.NameLookups.Add(lookup);
+        }
+        lookup.Name = name;
+        lookup.Result = kept.Any(c => c.Exact) ? NameLookupResult.Found : kept.Count > 0 ? NameLookupResult.Suggested : NameLookupResult.Nothing;
+        lookup.CandidatesJson = JsonSerializer.Serialize(kept, Json);
+        lookup.LookedUpAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return lookup;
+    }
+
+    private async Task<Guid?> EditionAsync(Guid gameId, string platform, CancellationToken ct) =>
+        await db.Editions.Where(e => e.GameId == gameId && e.Platform!.Key == platform).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+
+    /// <summary>A file's key: its largest content's SHA-1. Null when it isn't in the library or hasn't been read.</summary>
+    internal async Task<string?> KeyAsync(Guid fileId, CancellationToken ct) =>
+        await db.LibraryContents.AsNoTracking().Where(c => c.LibraryFileId == fileId)
+            .OrderByDescending(c => c.Size).ThenBy(c => c.Sha1).Select(c => c.Sha1).FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Every file the library can identify: read, not hidden, and not a BIOS. Each with its key, its platform (by its
+    /// DAT's system, else by the files around it, else by its folders' names), and its name and regions.
+    /// </summary>
+    internal async Task<IReadOnlyList<FileFacts>> FactsAsync(CancellationToken ct)
+    {
+        var files = await db.LibraryFiles.AsNoTracking().Where(f => f.HiddenAt == null && f.Error == null && f.HashedAt != null)
+            .Select(f => new { f.Id, f.Path }).ToListAsync(ct);
+        var keys = (await db.LibraryContents.AsNoTracking().Select(c => new { c.LibraryFileId, c.Sha1, c.Size }).ToListAsync(ct))
+            .GroupBy(c => c.LibraryFileId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.Size).ThenBy(c => c.Sha1, StringComparer.Ordinal).First().Sha1);
+        var matched = (await db.LibraryMatches.AsNoTracking()
+                .Select(m => new { m.Content!.LibraryFileId, System = m.DumpFile!.Dump!.SystemId, m.DumpFile.Dump.Kinds }).Distinct().ToListAsync(ct))
+            .ToLookup(m => m.LibraryFileId);
+        var systems = await db.Systems.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.BiosForId }, ct);
+
+        string? PlatformOfDat(Guid systemId) =>
+            systems.TryGetValue(systemId, out var s) && s.BiosForId is null ? KnownSystems.Find(s.Name)?.Short : null;
+
+        // A file's platform by its DAT, and each folder's by most of the files in it a DAT knows.
+        var byDat = new Dictionary<Guid, string>();
+        var folders = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var dumps = matched[file.Id].ToList();
+            if (dumps.Count == 0 || dumps.Select(d => PlatformOfDat(d.System)).OfType<string>().FirstOrDefault() is not { } platform)
+                continue;
+            byDat[file.Id] = platform;
+            for (var folder = Folder(file.Path); folder is not null; folder = Folder(folder))
+            {
+                var counts = folders.TryGetValue(folder, out var c) ? c : folders[folder] = new Dictionary<string, int>(StringComparer.Ordinal);
+                counts[platform] = counts.GetValueOrDefault(platform) + 1;
+            }
+        }
+
+        string? PlatformOfFolder(string path)
+        {
+            for (var folder = Folder(path); folder is not null; folder = Folder(folder))
+            {
+                if (folders.TryGetValue(folder, out var counts) && counts.MaxBy(c => c.Value) is var (platform, n) && n * 2 > counts.Values.Sum())
+                    return platform;
+                if (FolderNames.TryGetValue(Games.Key(System.IO.Path.GetFileName(folder)), out var named))
+                    return named;
+            }
+            return null;
+        }
+
+        var facts = new List<FileFacts>();
+        foreach (var file in files)
+        {
+            if (!keys.TryGetValue(file.Id, out var key))
+                continue;
+            if (matched[file.Id].Any(m => (m.Kinds & DumpKinds.Bios) != 0 || systems.TryGetValue(m.System, out var s) && s.BiosForId is not null))
+                continue;
+            var (name, regions) = NameOf(file.Path);
+            if (name.Length == 0)
+                continue;
+            facts.Add(new FileFacts(file.Id, file.Path, key, byDat.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions));
+        }
+        return facts;
+    }
+
+    /// <summary>
+    /// What a file is named, to search for, and the regions its name has: its name without its tags, with articles in
+    /// front, as <c>Legend of Zelda, The (USA)</c> is <c>The Legend of Zelda</c>. A name that says nothing, such as a
+    /// disc's <c>Track 01</c>, is its folder's.
+    /// </summary>
+    internal static (string Name, IReadOnlyList<string> Regions) NameOf(string path)
+    {
+        var parsed = DumpNames.Parse(Path.GetFileNameWithoutExtension(path).Replace('_', ' '));
+        if (Generic().IsMatch(parsed.Title) && Folder(path) is { } folder)
+        {
+            var outer = DumpNames.Parse(Path.GetFileName(folder).Replace('_', ' '));
+            parsed = outer with { Regions = parsed.Regions.Count > 0 ? parsed.Regions : outer.Regions };
+        }
+        var name = DumpNames.Display(parsed.Title).Trim();
+        return Generic().IsMatch(name) ? ("", []) : (name, parsed.Regions);
+    }
+
+    /// <summary>A DAT's region, such as <c>USA</c> or <c>France</c>, as the catalogue's coarser ones have it; null for one that doesn't say.</summary>
+    internal static string? CatalogueRegion(string region) => region switch
+    {
+        "World" => CatalogueRegions.Worldwide,
+        "USA" or "Canada" => CatalogueRegions.NorthAmerica,
+        "Japan" => CatalogueRegions.Japan,
+        "Australia" => CatalogueRegions.Australia,
+        "New Zealand" => CatalogueRegions.NewZealand,
+        "Korea" => CatalogueRegions.Korea,
+        "China" or "Taiwan" or "Hong Kong" => CatalogueRegions.China,
+        "Brazil" => CatalogueRegions.Brazil,
+        "Asia" or "Singapore" or "Thailand" or "Indonesia" or "India" => CatalogueRegions.Asia,
+        "Unknown" or "Latin America" or "Mexico" or "Argentina" or "South Africa" or "Israel" or "United Arab Emirates" => null,
+        _ => CatalogueRegions.Europe,
+    };
+
+    // A game's name and its other names, as keys.
+    private static HashSet<string> Names(string name, IEnumerable<CatalogueName>? others) =>
+        new[] { name }.Concat((others ?? []).Select(o => o.Name)).Select(Games.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
+
+    private static HashSet<string> Names(string name, string otherNamesJson)
+    {
+        try
+        {
+            return Names(name, JsonSerializer.Deserialize<List<CatalogueName>>(otherNamesJson, Json));
+        }
+        catch (JsonException)
+        {
+            return Names(name, (IEnumerable<CatalogueName>?)null);
+        }
+    }
+
+    private static string? Igdb(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json)?.GetValueOrDefault("igdb");
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Folder(string path) => path.LastIndexOf('/') is var i and > 0 ? path[..i] : null;
+
+    // Folders named for a platform, as the library layouts name them (RomM, ES-DE, Batocera, MiSTer, DAT names).
+    private static readonly Dictionary<string, string> FolderNames = BuildFolderNames();
+
+    private static Dictionary<string, string> BuildFolderNames()
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        void Add(string name, string platform)
+        {
+            if (Games.Key(name) is { Length: > 0 } key)
+                names.TryAdd(key, platform);
+        }
+        foreach (var system in KnownSystems.All)
+        {
+            Add(system.Short, system.Short);
+            Add(system.Name, system.Short);
+            foreach (var dat in system.Dats)
+            {
+                Add(dat, system.Short);
+                Add(dat[(dat.IndexOf(" - ", StringComparison.Ordinal) + 3)..], system.Short);
+            }
+            foreach (var also in system.Also ?? [])
+                Add(also, system.Short);
+        }
+        foreach (var (name, platform) in new[]
+                 {
+                     ("famicom", "NES"), ("fc", "NES"), ("sfc", "SNES"), ("ngc", "GC"), ("gamecube", "GC"), ("wiiu", "Wii U"), ("nds", "DS"),
+                     ("n3ds", "3DS"), ("psx", "PS1"), ("ps", "PS1"), ("playstation", "PS1"), ("psvita", "PSV"), ("vita", "PSV"),
+                     ("megadrive", "MD"), ("genesis", "MD"), ("mastersystem", "SMS"), ("gamegear", "GG"), ("sega32x", "32X"),
+                     ("segacd", "MCD"), ("megacd", "MCD"), ("saturn", "SAT"), ("dreamcast", "DC"), ("xbox360", "X360"),
+                     ("pcengine", "PCE"), ("tg16", "PCE"), ("turbografx16", "PCE"), ("pcenginecd", "PCECD"), ("tgcd", "PCECD"),
+                     ("pcfx", "PC-FX"), ("neogeocd", "NGCD"), ("ngp", "NGP"), ("ngpc", "NGPC"), ("wonderswan", "WS"),
+                     ("wonderswancolor", "WSC"), ("atari2600", "2600"), ("atari7800", "7800"), ("atarilynx", "Lynx"),
+                     ("atarijaguar", "Jaguar"), ("colecovision", "CV"), ("virtualboy", "VB"), ("gb", "GB"), ("gbc", "GBC"), ("gba", "GBA"),
+                 })
+            Add(name, platform);
+        return names;
+    }
+
+    // A name that says nothing of the game, such as a disc's track or a numbered file.
+    [GeneratedRegex(@"^\s*((track|disc|disk|cd)\s*)?\d*\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex Generic();
+}

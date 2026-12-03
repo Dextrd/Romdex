@@ -11,6 +11,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   points to, with their releases by region and their other names, and looks them up again every 30 days. It sits beside
   the DATs for now and changes nothing about what's owned. The DAT plugins are shown as Verifiers, as they'll only say
   whether a file is a good dump.
+- Each file in the library is linked to its game in the catalogue by its name, on its platform, after each scan. The
+  DATs and Hasheous check each link by the file's hashes: confirmed, contradicted, or unchecked for a file nothing knows,
+  which is still linked. Review → Games lists files with no game, with suggestions, and files whose hashes disagree;
+  link one by searching the catalogue, and Romdex never changes it.
 
 ## [0.1.0] - 2026-11-18
 

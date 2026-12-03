@@ -1,0 +1,26 @@
+using Romdex.Core.Data;
+using Romdex.Core.Tasks;
+
+namespace Romdex.Core.Library;
+
+/// <summary>
+/// Links the library's files to the catalogue's games by their names, and checks every link by the files' hashes.
+/// Follows each library scan while a catalogue plugin is on. A catalogue that can't answer stops it; the rest wait for
+/// next time.
+/// </summary>
+public sealed class LibraryIdentifyTask(LibraryIdentifier identifier) : ITaskHandler
+{
+    public const string TaskKind = "library-identify";
+
+    public string Kind => TaskKind;
+
+    public string Title(string? payload) => "Identifying games";
+
+    public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
+    {
+        var result = await identifier.IdentifyAsync(progress, ct);
+        progress.Report(result.Files == 0 ? "Every file is linked"
+            : $"{result.Linked:N0} of {result.Files:N0} files linked to their games, {result.Asked:N0} names looked up"
+              + (result.Error is { } error ? $"; stopped: {error}" : ""));
+    }
+}

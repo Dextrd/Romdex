@@ -96,3 +96,87 @@ public class GameExternalId
     public required string Scheme { get; set; }
     public required string Value { get; set; }
 }
+
+/// <summary>How a library file came to be linked to its edition.</summary>
+public enum LinkMethod
+{
+    /// <summary>Its name, searched in the catalogue on its platform.</summary>
+    Name,
+
+    /// <summary>A retriever brought it in for a request of that edition.</summary>
+    Retriever,
+
+    /// <summary>Someone linked it: never changed by Romdex.</summary>
+    Person,
+}
+
+/// <summary>What the verifiers, and metadata plugins that know dumps by their hashes, say of a link.</summary>
+public enum LinkCheck
+{
+    /// <summary>Nothing knows the file's hashes: a hack, a translation, a dump no DAT has. Still linked and owned.</summary>
+    Unchecked,
+
+    /// <summary>A DAT's dump of these hashes is named as the game is, or a metadata plugin's IGDB ID for them is the game's.</summary>
+    Confirmed,
+
+    /// <summary>The hashes say it's another game: listed in Review.</summary>
+    Contradicted,
+}
+
+/// <summary>
+/// What a file in the library is: an edition of a game, linked by its name, a retriever or a person. Keyed on its
+/// largest content's SHA-1, as it is or without its header, so it survives the file being moved, renamed or hashed
+/// again. The verifiers never make a link; they check it.
+/// </summary>
+public class CopyLink
+{
+    /// <summary>Lower-case hex, as the library's hashes are.</summary>
+    public required string Sha1 { get; set; }
+
+    public Guid EditionId { get; set; }
+    public Edition? Edition { get; set; }
+    public LinkMethod Method { get; set; }
+    public LinkCheck Check { get; set; }
+
+    /// <summary>For a contradicted link, the name the hashes say it is, such as a DAT's dump name.</summary>
+    public string? CheckedAs { get; set; }
+
+    public DateTime LinkedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>What looking a name up in the catalogue found.</summary>
+public enum NameLookupResult
+{
+    /// <summary>Games named so: a file is linked when one of them, alone or by its regions, came out as it did.</summary>
+    Found,
+
+    /// <summary>Only games named somewhat like it: suggestions in Review.</summary>
+    Suggested,
+
+    /// <summary>Nothing like it.</summary>
+    Nothing,
+}
+
+/// <summary>
+/// A name looked up in the catalogue on a platform, kept so that the files of one game, and later scans, ask once. Asked
+/// again after a while, for games the catalogue has added since.
+/// </summary>
+public class NameLookup
+{
+    /// <summary>The platform's short name, such as <c>PS2</c>; empty when the files' platform isn't known.</summary>
+    public required string Platform { get; set; }
+
+    /// <summary>The name as <c>Games.Key</c> has it.</summary>
+    public required string Key { get; set; }
+
+    /// <summary>The name as it was searched for.</summary>
+    public required string Name { get; set; }
+
+    public required string Scheme { get; set; }
+    public NameLookupResult Result { get; set; }
+
+    /// <summary>What was found, as JSON: a list of <c>NameCandidate</c>, best first.</summary>
+    public string CandidatesJson { get; set; } = "[]";
+
+    public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
+}

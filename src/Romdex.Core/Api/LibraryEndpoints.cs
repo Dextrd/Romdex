@@ -35,6 +35,46 @@ public static class LibraryEndpoints
             .RequireScope(Scopes.Scan).WithName("ScanLibrary")
             .WithSummary("Hashes what's new or changed in the library and matches it. Asking while a scan is queued returns that one.");
 
+        library.MapGet("/games", (LibraryIdentifier identifier, CancellationToken ct) => identifier.SummarizeAsync(ct))
+            .WithName("GetLibraryGames")
+            .WithSummary("How much of the library is linked to the catalogue's games, by name, and what the verifiers say of the links: "
+                         + "confirmed or contradicted by the files' hashes, or unchecked where nothing knows them.");
+
+        library.MapPost("/identify", async (TaskQueue queue, TaskTitles titles, RomdexDbContext db, CancellationToken ct) =>
+                await db.PluginInstances.AnyAsync(p => p.Type == Contracts.Plugins.PluginType.Catalogue && p.Enabled, ct)
+                    ? Results.Ok(titles.ToInfo(await queue.EnqueueAsync(LibraryIdentifyTask.TaskKind, null, ct)))
+                    : Results.Problem("No catalogue plugin is on.", statusCode: StatusCodes.Status409Conflict))
+            .RequireScope(Scopes.Scan).WithName("IdentifyLibrary")
+            .WithSummary("Links the library's files to the catalogue's games by their names, as a task, and checks every link. "
+                         + "It follows each scan by itself. 409 when no catalogue plugin is on.")
+            .Produces<TaskInfo>().Produces(StatusCodes.Status409Conflict);
+
+        library.MapGet("/files/{id:guid}/game", async (Guid id, LibraryIdentifier identifier, CancellationToken ct) =>
+                await identifier.LinkedAsync(id, ct) is { } linked ? Results.Ok(linked) : Results.NotFound())
+            .WithName("GetFileGame").WithSummary("The game a library file is linked to, and what its hashes say of it. 404 when it isn't linked.")
+            .Produces<LinkedGame>().Produces(StatusCodes.Status404NotFound);
+
+        library.MapPut("/files/{id:guid}/game", async (Guid id, LinkFileRequest request, LibraryIdentifier identifier, CancellationToken ct) =>
+            {
+                try
+                {
+                    await identifier.LinkAsync(id, request.CatalogueId, request.Platform, ct);
+                    return Results.Ok(await identifier.LinkedAsync(id, ct));
+                }
+                catch (InvalidOperationException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status404NotFound);
+                }
+                catch (Contracts.Plugins.Catalogue.CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .RequireScope(Scopes.Review).WithName("LinkFileGame")
+            .WithSummary("Links a library file to a game on a platform, by the catalogue's ID for it, as you say: Romdex never changes it. "
+                         + "The game is looked up and kept. 404 when the file, the game or the game on that platform isn't there.")
+            .Produces<LinkedGame>().ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
         library.MapPost("/covers", async (TaskQueue queue, TaskTitles titles, RomdexDbContext db, CancellationToken ct) =>
                 await db.PluginInstances.AnyAsync(p => p.Type == Romdex.Contracts.Plugins.PluginType.Metadata && p.Enabled, ct)
                     ? Results.Ok(titles.ToInfo(await queue.EnqueueAsync(ArtLookupTask.TaskKind, null, ct)))

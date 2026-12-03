@@ -38,6 +38,9 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
             notes.Add($"{toReview:N0} to review");
         if (scan.Hashed > 0)
             await ArtLookupTask.QueueIfUsefulAsync(db, queue, ct);
+        // Then which game each file is, by its name, with the catalogue; and the links checked again by the new matches.
+        if (await db.PluginInstances.AnyAsync(p => p.Type == Contracts.Plugins.PluginType.Catalogue && p.Enabled, ct))
+            await queue.EnqueueAsync(LibraryIdentifyTask.TaskKind, null, ct);
         progress.Report($"{Count(scan.Files, "file")}: {scan.Hashed:N0} hashed ({LibraryScanner.Size(scan.HashedBytes)})" + string.Concat(notes.Select(n => "; " + n)));
     }
 

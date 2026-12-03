@@ -90,4 +90,23 @@ when every one has been turned away does it wait here, with each attempt and why
 
 Arrivals no one asked for that failed are here too, with **Try again**, **Accept** and **Dismiss** of their own.
 
+## Games
+
+With a catalogue plugin on, such as IGDB, each file is also linked to the game it is, by its name: the name without
+its tags, such as `(USA)` or `[!]`, is searched for on the file's platform. Its platform is its DAT's, or else that of
+most of the files around it, or else its folder's name, such as `ps2` or `Game Boy`. A game named so, or with that as
+one of its other names, is the one; where two are, as IGDB has two PS2 *Kingdom Hearts*, the regions in the file's
+name pick the one released there. It runs after each scan, or with **Identify now**.
+
+The verifiers never link a file; they check the link by its hashes. A DAT dump of the same hashes named as the game
+is, or Hasheous's IGDB ID for them, confirms it. A file no DAT knows, such as a translation, is still linked, and
+yours.
+
+- **No game**: files whose name found no game, or more than one, with the games it might be. Pick one, or **Search**
+  the catalogue. A file whose platform nothing says shows its suggestions, but needs a search to say which platform.
+- **Hashes disagree**: files linked by their name whose hashes say they're another game, such as a file renamed by
+  hand. **Keep** it as it is, or **Search** for the right one.
+
+A link you make is never changed by Romdex.
+
 Next: [Playing, covers and apps](playing-and-apps.md).

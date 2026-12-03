@@ -2013,3 +2013,7 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
 .rating:hover .rating-star { color: var(--accent); }
 .rating-star:hover ~ .rating-star { color: var(--muted); }
 .rating-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Review's Games tab: the games a file might be, as buttons under its path. */
+.game-review .suggestions { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+.game-review .suggestions button { padding: 0.15rem 0.55rem; }
