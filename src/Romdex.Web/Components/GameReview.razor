@@ -8,8 +8,8 @@
     the catalogue; a link made here is never changed by Romdex.
 *@
 <div class="toolbar">
-    <button class="@(_contradicted ? null : "primary")" @onclick="() => ShowAsync(false)">No game@if (UnknownCount > 0) { <span class="tab-count">@UnknownCount.ToString("N0")</span> }</button>
-    <button class="@(_contradicted ? "primary" : null)" @onclick="() => ShowAsync(true)">Hashes disagree@if (ContradictedCount > 0) { <span class="tab-count">@ContradictedCount.ToString("N0")</span> }</button>
+    <button class="@(_contradicted ? null : "primary")" @onclick="() => ShowAsync(false)"><span>No game</span>@if (UnknownCount > 0) { <span class="tab-count">@UnknownCount.ToString("N0")</span> }</button>
+    <button class="@(_contradicted ? "primary" : null)" @onclick="() => ShowAsync(true)"><span>Hashes disagree</span>@if (ContradictedCount > 0) { <span class="tab-count">@ContradictedCount.ToString("N0")</span> }</button>
     <span class="spacer"></span>
     @if (Auth.May(UserPermissions.Scan))
     {

@@ -46,7 +46,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     /// Links each file not yet linked that its name says the game of, asking the catalogue once for each name on each
     /// platform, then checks every link. A catalogue that can't answer stops it; the rest wait for next time.
     /// </summary>
-    public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct)
+    /// <param name="retry">Whether to ask again now about names that found nothing to link, as when someone asks.</param>
+    public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct, bool retry = false)
     {
         if (await catalogue.PluginAsync(ct) is not { } plugin)
             return new Result(0, 0, 0);
@@ -61,7 +62,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             foreach (var group in files.GroupBy(f => (Platform: f.Platform ?? "", Key: Games.Key(f.Name))).Where(g => g.Key.Key.Length > 0))
             {
                 if (!lookups.TryGetValue(group.Key, out var lookup)
-                    || lookup.Result != NameLookupResult.Found && DateTime.UtcNow - lookup.LookedUpAt > AskAgain)
+                    || lookup.Result != NameLookupResult.Found && (retry || DateTime.UtcNow - lookup.LookedUpAt > AskAgain))
                 {
                     lookup = await LookUpAsync(plugin.Scheme, group.Key.Platform, group.Key.Key, group.First().Name, lookup, ct);
                     lookups[group.Key] = lookup;
@@ -228,7 +229,9 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         }
     }
 
-    // The one game named so; or of several, the one that came out in a region the file's name has.
+    // The one game named so. Of several, the one that came out in a region the file's name has; where that leaves
+    // more than one, or the name has none, the one that came out much more widely than the rest, as a game's main
+    // entry does beside its re-releases. Else none: they're suggestions.
     private static NameCandidate? Pick(IReadOnlyList<NameCandidate> candidates, IReadOnlyList<string> regions)
     {
         var exact = candidates.Where(c => c.Exact).ToList();
@@ -236,23 +239,35 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             return exact.FirstOrDefault();
         var wanted = regions.Select(CatalogueRegion).OfType<string>().ToHashSet(StringComparer.Ordinal);
         if (wanted.Count == 0)
-            return null;
+            return Widest(exact);
         var there = exact.Where(c => c.Regions.Any(wanted.Contains)).ToList();
-        if (there.Count == 1)
-            return there[0];
+        if (there.Count >= 1)
+            return there.Count == 1 ? there[0] : Widest(there);
         // None out there by name, but one out everywhere.
         var everywhere = exact.Where(c => c.Regions.Contains(CatalogueRegions.Worldwide)).ToList();
-        return there.Count == 0 && everywhere.Count == 1 ? everywhere[0] : null;
+        return everywhere.Count == 1 ? everywhere[0] : null;
+    }
+
+    // The one out in more regions than any other, by at least two; null when none is.
+    private static NameCandidate? Widest(IReadOnlyList<NameCandidate> candidates)
+    {
+        var ordered = candidates.OrderByDescending(c => c.Regions.Count).ToList();
+        return ordered.Count == 1 || ordered[0].Regions.Count >= ordered[1].Regions.Count + 2 ? ordered[0] : null;
     }
 
     private async Task<NameLookup> LookUpAsync(string scheme, string platform, string key, string name, NameLookup? lookup, CancellationToken ct)
     {
-        var found = await catalogue.SearchAsync(name, platform.Length == 0 ? null : platform, 20, ct) ?? [];
+        var platformKey = platform.Length == 0 ? null : platform;
+        var found = (await catalogue.SearchAsync(name, platformKey, 20, ct) ?? []).ToList();
+        // A name with a subtitle the catalogue writes otherwise, as Dr Kawashima's Brain Training: How Old Is Your Brain
+        // is IGDB's Brain Age, with the whole as one of its other names: found by its main title.
+        if (!found.Any(f => Same(name, f.Game.Name, f.Game.OtherNames)) && name.IndexOf(':') is var colon and > 2)
+            found.AddRange((await catalogue.SearchAsync(name[..colon].Trim(), platformKey, 20, ct) ?? []).Where(f => found.All(g => g.Game.Id != f.Game.Id)));
         var sources = platform.Length == 0 ? null
             : (await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
         var candidates = found.Select(f => new NameCandidate(f.Game.Id, f.Game.Name,
-                Names(f.Game.Name, f.Game.OtherNames).Contains(key),
+                Same(name, f.Game.Name, f.Game.OtherNames),
                 f.Game.Releases.Where(r => sources is null || sources.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList()))
             .ToList();
         // Every game named so, then the catalogue's best few of the rest.
@@ -373,6 +388,28 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     };
 
     // A game's name and its other names, as keys.
+    // Whether a file's name is a game's, or one of its other names: the same but for case, accents and punctuation, or
+    // the same words in another order, as IGDB's Super Mario World: Super Mario Advance 2 is Super Mario Advance 2:
+    // Super Mario World.
+    private static bool Same(string name, string gameName, IEnumerable<CatalogueName>? others)
+    {
+        var key = Games.Key(name);
+        var words = Words(name);
+        return new[] { gameName }.Concat((others ?? []).Select(o => o.Name)).Any(n => Games.Key(n) == key || Words(n) == words);
+    }
+
+    // A name's words, sorted, as keys; a leading "The" dropped.
+    private static string Words(string name)
+    {
+        var words = WordSplit().Split(name).Select(Games.Key).Where(w => w.Length > 0).ToList();
+        if (words.Count > 1 && words[0] == "the")
+            words.RemoveAt(0);
+        return string.Join(' ', words.Order(StringComparer.Ordinal));
+    }
+
+    [GeneratedRegex(@"[^\p{L}\p{N}]+")]
+    private static partial Regex WordSplit();
+
     private static HashSet<string> Names(string name, IEnumerable<CatalogueName>? others) =>
         new[] { name }.Concat((others ?? []).Select(o => o.Name)).Select(Games.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
 

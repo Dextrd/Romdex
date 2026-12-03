@@ -42,11 +42,11 @@ public static class LibraryEndpoints
 
         library.MapPost("/identify", async (TaskQueue queue, TaskTitles titles, RomdexDbContext db, CancellationToken ct) =>
                 await db.PluginInstances.AnyAsync(p => p.Type == Contracts.Plugins.PluginType.Catalogue && p.Enabled, ct)
-                    ? Results.Ok(titles.ToInfo(await queue.EnqueueAsync(LibraryIdentifyTask.TaskKind, null, ct)))
+                    ? Results.Ok(titles.ToInfo(await queue.EnqueueAsync(LibraryIdentifyTask.TaskKind, LibraryIdentifyTask.Retry, ct)))
                     : Results.Problem("No catalogue plugin is on.", statusCode: StatusCodes.Status409Conflict))
             .RequireScope(Scopes.Scan).WithName("IdentifyLibrary")
             .WithSummary("Links the library's files to the catalogue's games by their names, as a task, and checks every link. "
-                         + "It follows each scan by itself. 409 when no catalogue plugin is on.")
+                         + "Names that found nothing are asked about again now. It follows each scan by itself. 409 when no catalogue plugin is on.")
             .Produces<TaskInfo>().Produces(StatusCodes.Status409Conflict);
 
         library.MapGet("/files/{id:guid}/game", async (Guid id, LibraryIdentifier identifier, CancellationToken ct) =>

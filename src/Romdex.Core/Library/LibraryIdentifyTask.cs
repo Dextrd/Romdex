@@ -12,13 +12,19 @@ public sealed class LibraryIdentifyTask(LibraryIdentifier identifier) : ITaskHan
 {
     public const string TaskKind = "library-identify";
 
+    /// <summary>The payload that asks again about every name that found nothing.</summary>
+    public const string Retry = "retry";
+
+    private static string? payload(BackgroundTask task) => task.PayloadJson;
+
     public string Kind => TaskKind;
 
     public string Title(string? payload) => "Identifying games";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {
-        var result = await identifier.IdentifyAsync(progress, ct);
+        // Asked for by someone: names that found nothing are asked about again now, not in a month.
+        var result = await identifier.IdentifyAsync(progress, ct, retry: payload(task) == Retry);
         progress.Report(result.Files == 0 ? "Every file is linked"
             : $"{result.Linked:N0} of {result.Files:N0} files linked to their games, {result.Asked:N0} names looked up"
               + (result.Error is { } error ? $"; stopped: {error}" : ""));

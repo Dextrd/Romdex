@@ -172,6 +172,47 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task Names_match_in_any_word_order_by_their_main_title_and_the_widest_release_of_several()
+    {
+        _dats.Put("gba/Super Kite Advance 2 - Super Kite World.gba", [1]);
+        _dats.Put("gba/Dr Kite's Brain Training - How Old Is Your Kite.gba", [2]);
+        _dats.Put("gba/Super Kite Advance 4 - Super Kite Bros. 3.gba", [3]);
+        _catalogue.Games =
+        [
+            Game("1", "Super Kite World: Super Kite Advance 2", R("24", CatalogueRegions.Europe)),
+            // Known by another name, with the file's as one of its other names; searching the whole finds nothing.
+            new("2", "Kite Age: Train Your Kite", CatalogueGameKind.Game, [R("24", CatalogueRegions.Europe)],
+                [new CatalogueName("Dr Kite's Brain Training: How Old Is Your Kite?")]),
+            // The main entry, and two that came out in one region only.
+            Game("3", "Super Kite Advance 4: Super Kite Bros. 3", R("24", CatalogueRegions.NorthAmerica), R("24", CatalogueRegions.Japan),
+                R("24", CatalogueRegions.Europe), R("24", CatalogueRegions.Australia)),
+            Game("4", "Super Kite Advance 4: Super Kite Bros. 3", R("24", CatalogueRegions.NorthAmerica)),
+            Game("5", "Super Kite Advance 4: Super Kite Bros. 3", R("24", CatalogueRegions.NorthAmerica)),
+        ];
+        _catalogue.ByWholeName = true;
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        Assert.Equal("1", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 2 - Super Kite World.gba")))!.CatalogueId);
+        Assert.Equal("2", (await _api.GetFileGameAsync(await FileAsync("gba/Dr Kite's Brain Training - How Old Is Your Kite.gba")))!.CatalogueId);
+        Assert.Equal("3", (await _api.GetFileGameAsync(await FileAsync("gba/Super Kite Advance 4 - Super Kite Bros. 3.gba")))!.CatalogueId);
+    }
+
+    [Fact]
+    public async Task Identifying_when_asked_asks_again_about_names_that_found_nothing()
+    {
+        _dats.Put("gb/Paper Plane (USA).gb", [1, 2, 3]);
+        await ScanAsync();
+        await IdentifyAsync();
+        _catalogue.Games = [Game("2", "Paper Plane", R("33"))];
+
+        // After a scan, it isn't asked again for a while; when someone asks, it is.
+        Assert.Equal(0, (await IdentifyAsync()).Asked);
+        Assert.Equal(1, (await IdentifyAsync(retry: true)).Linked);
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
@@ -187,10 +228,10 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal(1, (await IdentifyAsync()).Linked);
     }
 
-    private async Task<LibraryIdentifier.Result> IdentifyAsync()
+    private async Task<LibraryIdentifier.Result> IdentifyAsync(bool retry = false)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<LibraryIdentifier>().IdentifyAsync(null, default);
+        return await scope.ServiceProvider.GetRequiredService<LibraryIdentifier>().IdentifyAsync(null, default, retry);
     }
 
     private async Task<Guid> FileAsync(string path)
@@ -227,13 +268,19 @@ public sealed class LibraryIdentifierTests : IDisposable
     /// <summary>A catalogue with the games it's given, searched as IGDB searches: by words, on the platforms asked for.</summary>
     private sealed class FakeCatalogue : ICataloguePlugin
     {
-        private static readonly CataloguePlatform[] Platforms = [new("33", "Game Boy", "GB"), new("8", "PlayStation 2", "PS2")];
+        private static readonly CataloguePlatform[] Platforms = [new("33", "Game Boy", "GB"), new("24", "Game Boy Advance", "GBA"), new("8", "PlayStation 2", "PS2")];
 
         public List<CatalogueGame> Games { get; set; } = [];
         public bool Busy { get; set; }
 
         /// <summary>Whether a search finds games sharing any word, as well as those with every word.</summary>
         public bool Loose { get; set; }
+
+        /// <summary>
+        /// Whether a search finds a game by its other names too, as IGDB does for a short query but missed for a long
+        /// subtitled one on a real library: only for four words or fewer.
+        /// </summary>
+        public bool ByWholeName { get; set; }
 
         public string Scheme => "igdb";
 
@@ -258,7 +305,8 @@ public sealed class LibraryIdentifierTests : IDisposable
                 throw new CatalogueUnavailableException("IGDB is busy (429).");
             var words = text.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return Task.FromResult<IReadOnlyList<CatalogueGame>>(Games
-                .Where(g => Loose ? words.Any(w => g.Name.Contains(w, StringComparison.OrdinalIgnoreCase)) : words.All(w => g.Name.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                .Where(g => new[] { g.Name }.Concat(ByWholeName && words.Length <= 4 ? (g.OtherNames ?? []).Select(n => n.Name) : []).Any(name =>
+                    Loose ? words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase)) : words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))))
                 .Where(g => platformIds is null || g.Releases.Any(r => platformIds.Contains(r.PlatformId)))
                 .Take(limit).ToList());
         }

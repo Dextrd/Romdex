@@ -95,8 +95,10 @@ Arrivals no one asked for that failed are here too, with **Try again**, **Accept
 With a catalogue plugin on, such as IGDB, each file is also linked to the game it is, by its name: the name without
 its tags, such as `(USA)` or `[!]`, is searched for on the file's platform. Its platform is its DAT's, or else that of
 most of the files around it, or else its folder's name, such as `ps2` or `Game Boy`. A game named so, or with that as
-one of its other names, is the one; where two are, as IGDB has two PS2 *Kingdom Hearts*, the regions in the file's
-name pick the one released there. It runs after each scan, or with **Identify now**.
+one of its other names, is the one, whatever the order of its words (IGDB's *Super Mario World: Super Mario Advance 2*
+is *Super Mario Advance 2: Super Mario World*). Where two are, as IGDB has two PS2 *Kingdom Hearts*, the regions in the
+file's name pick the one released there, or else the one released much more widely. It runs after each scan; a name
+that found nothing is asked about again a month later, or straight away with **Identify now**.
 
 The verifiers never link a file; they check the link by its hashes. A DAT dump of the same hashes named as the game
 is, or Hasheous's IGDB ID for them, confirms it. A file no DAT knows, such as a translation, is still linked, and
