@@ -70,6 +70,7 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
 
     private async Task WishlistsAsync(Resolver resolver, List<string> notes, CancellationToken ct)
     {
+        await resolver.ResolveAsync(db.WishlistEntries.Where(w => w.EditionId == null && w.TitleId != null).Select(w => w.TitleId!.Value), ct);
         var entries = await db.WishlistEntries.Where(w => w.EditionId == null && w.TitleId != null).ToListAsync(ct);
         var merged = 0;
         foreach (var entry in entries)
@@ -100,6 +101,7 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
     private async Task IgnoresAsync(Resolver resolver, List<string> notes, CancellationToken ct)
     {
         var ignored = await db.Titles.AsNoTracking().Where(t => t.IgnoredAt != null).Select(t => new { t.Id, t.IgnoredAt }).ToListAsync(ct);
+        await resolver.ResolveAsync(ignored.Select(t => t.Id), ct);
         foreach (var title in ignored)
             if (await resolver.EditionAsync(title.Id, ct) is { } editionId && await db.Editions.FindAsync([editionId], ct) is { } edition)
                 edition.IgnoredAt ??= title.IgnoredAt;
@@ -111,6 +113,7 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
     // higher rating is kept.
     private async Task MarksAsync(Resolver resolver, List<string> notes, CancellationToken ct)
     {
+        await resolver.ResolveAsync(db.Marks.Where(m => m.Kind == MarkKind.Game).Select(m => m.ItemId), ct);
         var marks = await db.Marks.Where(m => m.Kind == MarkKind.Game).ToListAsync(ct);
         var merged = 0;
         foreach (var mark in marks)
@@ -147,6 +150,7 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
         var matches = await db.ManualMatches.AsNoTracking()
             .Select(m => new { m.Sha1, TitleId = m.DumpFile != null ? m.DumpFile.Dump!.TitleId : m.TitleId, Regions = m.DumpFile != null ? m.DumpFile.Dump!.Regions : "" })
             .ToListAsync(ct);
+        await resolver.ResolveAsync(matches.Select(m => m.TitleId).OfType<Guid>(), ct);
         foreach (var match in matches)
         {
             if (match.TitleId is not { } titleId || await resolver.EditionAsync(titleId, ct) is not { } edition)
@@ -214,7 +218,8 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
 
     /// <summary>
     /// The game on its platform a DAT title is: the one it's linked to, else the one the catalogue has of its name on the
-    /// platform, kept. Each title is asked about once.
+    /// platform, kept. Each title is asked about once. Keeping a game saves and clears what the context tracks, so each
+    /// step resolves its titles with <see cref="ResolveAsync(IQueryable{Guid}, CancellationToken)"/> before it loads what it changes.
     /// </summary>
     private sealed class Resolver(RomdexDbContext db, CatalogueGames games)
     {
@@ -222,6 +227,17 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
 
         /// <summary>The titles the catalogue couldn't find, by name and platform.</summary>
         public HashSet<string> Unfound { get; } = [];
+
+        /// <summary>Finds the games of the titles, for <see cref="EditionAsync"/> to answer from what's found.</summary>
+        public async Task ResolveAsync(IQueryable<Guid> titleIds, CancellationToken ct) =>
+            await ResolveAsync(await titleIds.Distinct().ToListAsync(ct), ct);
+
+        /// <inheritdoc cref="ResolveAsync(IQueryable{Guid}, CancellationToken)"/>
+        public async Task ResolveAsync(IEnumerable<Guid> titleIds, CancellationToken ct)
+        {
+            foreach (var titleId in titleIds.Distinct().ToList())
+                await EditionAsync(titleId, ct);
+        }
 
         public async Task<Guid?> EditionAsync(Guid titleId, CancellationToken ct)
         {

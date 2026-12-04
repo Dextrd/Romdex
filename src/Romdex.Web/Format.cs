@@ -191,8 +191,6 @@ public static class Format
     /// <summary>A rating's mark, as its board draws it (wwwroot/img/ratings, credited in img/CREDITS.md).</summary>
     public static string RatingImage(AgeRating rating) => $"img/ratings/{rating.Board.ToLowerInvariant()}-{rating.Rating}.svg";
 
-    /// <summary>A system's short name, such as PS2, for lists; its whole name where the server is older and has none.</summary>
-    public static string Short(SystemSummary system) => system.ShortName ?? system.Name;
 
     public static string Badge(DumpStatus status) => status switch
     {

@@ -5,11 +5,12 @@
 <div class="small">
     @if (Item.Dumps.Count > 0)
     {
-        <div class="field-label">Dumps</div>
+        <div class="field-label">Verified copies</div>
         @foreach (var dump in Item.Dumps)
         {
             <div class="download-dump">
-                <a href="systems/@dump.SystemId">@dump.System</a>: <strong>@dump.Dump.Name</strong>
+                @if (dump.Dump.EditionId is { } editionId) { <a href="editions/@editionId"><strong>@dump.Dump.Name</strong></a> }
+                else { <strong>@dump.Dump.Name</strong> }
                 @if (dump.Alternative) { <span class="badge neutral">Alternative</span> }
                 @foreach (var path in dump.Filed) { <div class="muted">Filed as <code>@path</code></div> }
             </div>
@@ -19,7 +20,7 @@
     {
         <div class="field-label">Filed by its name</div>
         <div class="download-dump">
-            @if (Item.Edition is { } edition) { <a href="editions/@edition.Id"><strong>@(Item.Title?.Name ?? Item.Name)</strong></a> <span class="muted">on @edition.Platform</span> }
+            @if (Item.Edition is { } edition) { <a href="editions/@edition.Id"><strong>@(Item.Game?.Name ?? Item.Name)</strong></a> <span class="muted">on @edition.Platform</span> }
             <div class="muted">No verifier knows it, so it's named as the catalogue names the game.</div>
             @foreach (var path in filed.Take(20)) { <div class="muted">Filed as <code>@path</code></div> }
             @if (filed.Count > 20) { <div class="muted">and @(filed.Count - 20) more files</div> }

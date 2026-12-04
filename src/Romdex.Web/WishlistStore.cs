@@ -21,11 +21,11 @@ public sealed class WishlistStore(RomdexClient api)
 
     public bool Loaded { get; private set; }
 
-    /// <summary>Whether it's on the wishlist, by its edition's ID or, before the catalogue, its title's.</summary>
+    /// <summary>Whether it's on the wishlist, by its edition's ID.</summary>
     public bool Contains(Guid targetId) => _ids.Contains(targetId);
 
-    /// <summary>What an item is known by: its edition's ID, or before the catalogue, its title's.</summary>
-    public static Guid Target(WishlistItem item) => item.EditionId ?? item.TitleId ?? item.Id;
+    /// <summary>What an item is known by: its edition's ID.</summary>
+    public static Guid Target(WishlistItem item) => item.EditionId;
 
     public Task EnsureLoadedAsync() => _loading ??= RefreshAsync();
 
@@ -50,13 +50,6 @@ public sealed class WishlistStore(RomdexClient api)
     public async Task AddAsync(string catalogueId, string platform, string? region)
     {
         await api.AddToWishlistAsync(new AddToWishlist(CatalogueId: catalogueId, Platform: platform, Region: region));
-        await RefreshAsync();
-    }
-
-    public async Task AddAsync(Guid titleId, Guid? dumpId = null)
-    {
-        await api.AddToWishlistAsync(new AddToWishlist(titleId, dumpId));
-        _ids.Add(titleId);
         await RefreshAsync();
     }
 

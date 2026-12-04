@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Romdex.Client;
 using Romdex.Core.Apps;
@@ -23,23 +22,12 @@ public sealed class LibraryFormatTask(Adoption adoption, IFilingWorker worker, R
 
     public string Kind => TaskKind;
 
-    public string Title(string? payload) => payload is null ? "Formatting the library" : $"Formatting {Payload(payload).System ?? "a system"}";
-
-    public static string PayloadFor(Guid? systemId, string? system) =>
-        JsonSerializer.Serialize(new FormatPayload(systemId, system), RomdexJson.Options);
-
-    private static FormatPayload Payload(string payload) => JsonSerializer.Deserialize<FormatPayload>(payload, RomdexJson.Options) ?? new(null, null);
-
-    private sealed record FormatPayload(Guid? SystemId, string? System);
+    public string Title(string? payload) => "Formatting the library";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {
         progress.Report("Working out where games go");
-        var systemId = task.PayloadJson is { } payload ? Payload(payload).SystemId : null;
-        IReadOnlyList<CatalogueSystem>? systems = systemId is { } id
-            ? [await db.Systems.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new InvalidOperationException("That system is gone.")]
-            : null;
-        var report = await adoption.ReportAsync(systems, ct);
+        var report = await adoption.ReportAsync(null, ct);
         if (report.Problem is { } problem)
             throw new InvalidOperationException(problem);
         var games = report.Moves.Where(m => m.Blocked is null).ToList();
@@ -48,12 +36,13 @@ public sealed class LibraryFormatTask(Adoption adoption, IFilingWorker worker, R
         // Each file on Activity: waiting, being moved, then where it went or why it couldn't. Each with its game's cover,
         // and a link to the game, as Melodex's have their album's.
         var rows = feed.Start(task);
-        var titles = games.SelectMany(m => m.From.Select(from => (From: from, m.Dump.TitleId))).Where(m => m.TitleId is not null)
-            .DistinctBy(m => m.From).ToDictionary(m => m.From, m => m.TitleId!.Value, StringComparer.Ordinal);
+        var editions = games.SelectMany(m => m.From.Select(from => (From: from, m.Dump.EditionId))).Where(m => m.EditionId is not null)
+            .DistinctBy(m => m.From).ToDictionary(m => m.From, m => m.EditionId!.Value, StringComparer.Ordinal);
         void Show(string from, TaskRowState state, string to, string subtitle, string? detail)
         {
-            var known = titles.TryGetValue(from, out var title);
-            rows.Put(from, state, Path.GetFileName(to), subtitle, detail, known ? $"titles/{title}" : null, known ? Api.CatalogueEndpoints.CoverPath(title) : null);
+            var known = editions.TryGetValue(from, out var edition);
+            rows.Put(from, state, Path.GetFileName(to), subtitle, detail, known ? $"editions/{edition}" : null,
+                known ? Api.LibraryEndpoints.EditionCoverPath(edition) : null);
         }
         foreach (var move in moves)
             Show(move.From, TaskRowState.Waiting, move.To, move.From, $"To {move.To}");

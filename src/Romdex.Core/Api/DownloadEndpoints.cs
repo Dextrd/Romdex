@@ -53,7 +53,7 @@ public static class DownloadEndpoints
         downloads.MapPost("/{id:guid}/retry", (Guid id, RomdexDbContext db, DownloadService service, CancellationToken ct) =>
                 ActAsync(id, db, service.RetryAsync, "Only an item held for review or that failed can be retried, and one whose files are gone needs its plugin.", ct))
             .RequireScope(Scopes.Download).WithName("RetryDownload")
-            .WithSummary("Identifies an arrival again, such as after a catalogue update, or fetches it again if its files are gone.");
+            .WithSummary("Identifies an arrival again, such as after a verifier update, or fetches it again if its files are gone.");
 
         downloads.MapPost("/check", (DownloadSignal signal) =>
             {
@@ -67,28 +67,21 @@ public static class DownloadEndpoints
                 if (await db.PluginInstances.FindAsync([body.PluginId], ct) is not { Type: Contracts.Plugins.PluginType.Retrieval, Endpoint: not null, Enabled: true } instance)
                     return Problem("pluginId", "That isn't a retriever that's set up and enabled.");
                 if (!RetrievalPlugins.CapabilitiesOf(instance).Contains(RetrievalCapabilities.Search))
-                    return Problem("pluginId", $"{instance.Name} doesn't search, so it can't fetch for a title.");
-                if (body.EditionId is { } editionId)
-                {
-                    if (await targets.ForEditionAsync(editionId, body.DumpId, ct) is not { } forEdition)
-                        return Problem("editionId", "There's no such game on that platform.");
-                    var got = await service.FetchAsync(instance, body.Candidate, forEdition, null, body.DumpId, ct, editionId: editionId);
-                    return Results.Ok((await InfoAsync(db, [got], ct))[0]);
-                }
-                if (await targets.ForAsync(body.TitleId, body.DumpId, ct) is not { } target)
-                    return Problem("titleId", "There's no such title.");
-                var item = await service.FetchAsync(instance, body.Candidate, target, body.TitleId, body.DumpId, ct);
+                    return Problem("pluginId", $"{instance.Name} doesn't search, so it can't fetch for a game.");
+                if (await targets.ForEditionAsync(body.EditionId, body.DumpId, ct) is not { } target)
+                    return Problem("editionId", "There's no such game on that platform.");
+                var item = await service.FetchAsync(instance, body.Candidate, target, body.DumpId, ct, editionId: body.EditionId);
                 return Results.Ok((await InfoAsync(db, [item], ct))[0]);
             })
             .RequireScope(Scopes.Download).WithName("StartDownload")
-            .WithSummary("Has a plugin stage a candidate it offered for a title; it's then identified and filed like anything else that arrives.");
+            .WithSummary("Has a plugin stage a candidate it offered for a game on a platform; it's then identified and filed like anything else that arrives.");
 
         api.MapPost("/library/files/{id:guid}/download", async (Guid id, RomdexDbContext db, DownloadService service, CancellationToken ct) =>
             {
                 if (await db.LibraryFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is not { } file)
                     return Results.NotFound();
                 if (await db.LibraryContents.AnyAsync(c => c.LibraryFileId == id && c.Matches.Any(), ct))
-                    return Results.Problem("It matches the catalogue, so it's where it belongs. Only files that match nothing or can't be read go back.", statusCode: StatusCodes.Status409Conflict);
+                    return Results.Problem("It matches a DAT, so it's where it belongs. Only files that match nothing or can't be read go back.", statusCode: StatusCodes.Status409Conflict);
                 try
                 {
                     var item = await service.ReclaimAsync(file, ct);
@@ -101,23 +94,6 @@ public static class DownloadEndpoints
             })
             .RequireScope(Scopes.Review).WithTags("Downloads").WithName("ReclaimLibraryFile")
             .WithSummary("Takes a file that matches nothing, or can't be read, out of the library and through Downloads again.");
-
-        api.MapPost("/titles/{id:guid}/search", async (Guid id, SearchDownloads? body, RetrievalSearch search, CancellationToken ct) =>
-                await search.SearchAsync(id, body?.DumpId, ct) is { } found ? Results.Ok(found) : Results.NotFound())
-            .RequireScope(Scopes.Download).WithTags("Downloads").WithName("SearchDownloads")
-            .WithSummary("Asks every retriever that searches for dumps of a title, and ranks what they offer. Fetch one with POST /downloads/fetch.");
-
-        api.MapPost("/titles/{id:guid}/fetch", async (Guid id, SearchDownloads? body, RequestService requests, RomdexDbContext db, CancellationToken ct) =>
-            {
-                if (await requests.StartAsync(id, body?.DumpId, body?.Replaces, ct) is not { } started)
-                    return Results.NotFound();
-                var infos = await requests.InfoAsync(started.Requests, ct);
-                var first = infos.SelectMany(r => r.Attempts).FirstOrDefault();
-                var problems = started.Problems.Concat(infos.Where(r => r.State == Client.RequestState.Failed).Select(r => r.Message ?? "")).ToList();
-                return Results.Ok(new TitleFetch(first, problems, infos));
-            })
-            .RequireScope(Scopes.Download).WithTags("Downloads").WithName("FetchTitle")
-            .WithSummary("Gets a title, or one of its dumps: a request for each wanted region it's missing, or for the best there is, each trying the retrievers' offers in order until one is filed.");
 
         api.MapPost("/editions/{id:guid}/offers", async (Guid id, GetEdition? body, RetrievalSearch search, CancellationToken ct) =>
                 await search.SearchEditionAsync(id, body?.DumpId, ct, body?.Region is { Length: > 0 } region ? [region] : null) is { } found
@@ -132,7 +108,7 @@ public static class DownloadEndpoints
                 var infos = await requests.InfoAsync(started.Requests, ct);
                 var first = infos.SelectMany(r => r.Attempts).FirstOrDefault();
                 var problems = started.Problems.Concat(infos.Where(r => r.State == Client.RequestState.Failed).Select(r => r.Message ?? "")).ToList();
-                return Results.Ok(new TitleFetch(first, problems, infos));
+                return Results.Ok(new GetResult(first, problems, infos));
             })
             .RequireScope(Scopes.Download).WithTags("Downloads").WithName("GetEdition")
             .WithSummary("Gets a game on a platform: a request for each wanted region it came out in that you don't have, or for the best copy there is, or for the region or verified dump given; each tries the retrievers' offers in order until one is filed.");
@@ -226,15 +202,14 @@ public static class DownloadEndpoints
                 if (item.State is not (DownloadState.Failed or DownloadState.NeedsReview))
                     return Results.Problem("Only an arrival held for review, or that failed, can be tried again.", statusCode: StatusCodes.Status409Conflict);
                 // What arrived by itself has nothing to look for: it's identified, or fetched, again.
-                if (item.TitleId is null && item.EditionId is null)
+                if (item.EditionId is not { } editionId)
                     return await service.RetryAsync(item, ct)
-                        ? Results.Ok(new TitleFetch((await InfoAsync(db, [item], ct))[0], []))
+                        ? Results.Ok(new GetResult((await InfoAsync(db, [item], ct))[0], []))
                         : Results.Problem(item.Message ?? "It couldn't be tried again.", statusCode: StatusCodes.Status409Conflict);
                 // What it was to replace, the next one replaces.
                 var replaces = item.Replaces?.Split('|').Select(Guid.Parse).ToList();
-                var result = item.EditionId is { } editionId
-                    ? await search.FetchBestEditionAsync(editionId, item.WantedDumpId, ct, replaces) ?? new FetchResult(null, null, ["There's no such game any more."])
-                    : (await search.FetchBestAsync(item.TitleId!.Value, item.WantedDumpId, ct, replaces))!;
+                var result = await search.FetchBestEditionAsync(editionId, item.WantedDumpId, ct, replaces)
+                             ?? new FetchResult(null, null, ["There's no such game any more."]);
                 // What it was is thrown away once something else is on its way, so it's no longer listed.
                 if (result.Item is not null)
                     await service.RejectAsync(await db.Downloads.FirstAsync(i => i.Id == id, ct), ct);
@@ -243,26 +218,13 @@ public static class DownloadEndpoints
             .RequireScope(Scopes.Download).WithName("TryDownloadAgain")
             .WithSummary("Looks again for what an arrival was fetched for, passing over what was turned away, and throws the arrival away once something else is fetching. One that arrived by itself is retried.");
 
-        api.MapGet("/systems/{id:guid}/filing", async (Guid id, RomdexDbContext db, Filing filing, CancellationToken ct) =>
-                await db.Systems.FindAsync([id], ct) is { } system ? Results.Ok(await filing.GetAsync(system.Name, ct)) : Results.NotFound())
-            .WithTags("Downloads").WithName("GetFiling").WithSummary("How a system's arrivals are filed: folder layout, storage format and alternatives.");
-
-        api.MapGet("/systems/{id:guid}/filing/formats", async (Guid id, RomdexDbContext db, Filing filing, CancellationToken ct) =>
-                await db.Systems.FindAsync([id], ct) is { } system ? Results.Ok(await filing.FormatsForAsync(system, ct)) : Results.NotFound())
-            .WithTags("Downloads").WithName("ListStorageFormats").WithSummary("The storage formats that make sense for a system.");
-
-        api.MapGet("/systems/{id:guid}/filing/adoption", async (Guid id, RomdexDbContext db, Adoption adoption, CancellationToken ct) =>
-                await db.Systems.FindAsync([id], ct) is { } system ? Results.Ok(await adoption.ReportAsync(system, ct)) : Results.NotFound())
-            .WithTags("Downloads").WithName("ReportAdoption")
-            .WithSummary("Which of a system's games in the library aren't where the layout would put them, and where they'd go. Nothing is moved.");
-
         api.MapGet("/library/format", async (Filing filing, CancellationToken ct) => await filing.GetFormatAsync(ct))
             .WithTags("Downloads").WithName("GetLibraryFormat").WithSummary("The library's layout, which every system's arrivals follow unless it has its own.");
 
         api.MapPut("/library/format", async (LibraryFormat body, Filing filing, CancellationToken ct) =>
             {
                 if (body.Layout is LibraryLayout.Library or LibraryLayout.Custom || !Enum.IsDefined(body.Layout))
-                    return Problem("layout", "Choose one of the layouts: a folder of your own goes on a system's page.");
+                    return Problem("layout", "Choose one of the layouts: a folder of your own goes on a platform's page.");
                 if (Filing.CleanFolder(body.GamesFolder) is not { } games)
                     return Problem("gamesFolder", "The games folder has to be a folder inside the library.");
                 if (Filing.CleanFolder(body.BiosFolder) is not { } bios)
@@ -278,49 +240,14 @@ public static class DownloadEndpoints
             .WithTags("Downloads").WithName("DetectLibraryFormat")
             .WithSummary("The layout the library's games are in now, as near as it can be told, to set it to. Nothing changes.");
 
-        api.MapGet("/library/format/preview", async (Guid? systemId, RomdexDbContext db, Adoption adoption, CancellationToken ct) =>
-            {
-                if (systemId is not { } id)
-                    return Results.Ok(await adoption.ReportAsync((IReadOnlyList<CatalogueSystem>?)null, ct));
-                return await db.Systems.FindAsync([id], ct) is { } system ? Results.Ok(await adoption.ReportAsync(system, ct)) : Results.NotFound();
-            })
+        api.MapGet("/library/format/preview", async (Adoption adoption, CancellationToken ct) => await adoption.ReportAsync(null, ct))
             .WithTags("Downloads").WithName("PreviewLibraryFormat")
-            .WithSummary("What formatting the library, or one system's games, would move, and where. Nothing is moved.");
+            .WithSummary("What formatting the library would move, and where. Nothing is moved.");
 
-        api.MapPost("/library/format/apply", async (FormatLibrary body, RomdexDbContext db, TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
-            {
-                string? name = null;
-                if (body.SystemId is { } id)
-                {
-                    if (await db.Systems.FindAsync([id], ct) is not { } system)
-                        return Results.NotFound();
-                    name = system.Name;
-                }
-                var task = await queue.EnqueueAsync(LibraryFormatTask.TaskKind, body.SystemId is null ? null : LibraryFormatTask.PayloadFor(body.SystemId, name), ct);
-                return Results.Ok(titles.ToInfo(task));
-            })
+        api.MapPost("/library/format/apply", async (TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
+                titles.ToInfo(await queue.EnqueueAsync(LibraryFormatTask.TaskKind, null, ct)))
             .RequireScope(Scopes.Files).WithTags("Downloads").WithName("FormatLibrary")
-            .WithSummary("Moves the library's games, or one system's, to where the layout puts them, as the preview says, as a task. Files that match nothing stay where they are.");
-
-        api.MapPut("/systems/{id:guid}/filing", async (Guid id, FilingSettings body, RomdexDbContext db, Filing filing, CancellationToken ct) =>
-            {
-                if (await db.Systems.FindAsync([id], ct) is not { } system)
-                    return Results.NotFound();
-                if (system.BiosForId is not null)
-                    return Problem("id", "A BIOS DAT is filed as its system is: set that system's instead.");
-                if (!(await filing.FormatsForAsync(system, ct)).Contains(body.Storage))
-                    return Problem("storage", $"{body.Storage} isn't a format for {system.Name}.");
-                if (!Enum.IsDefined(body.Layout))
-                    return Problem("layout", "That isn't a layout.");
-                var folder = body.Layout == LibraryLayout.Custom ? Filing.CleanFolder(body.Folder) : null;
-                if (body.Layout == LibraryLayout.Custom && folder is not { Length: > 0 })
-                    return Problem("folder", "Name the folder, inside the games folder, that this system's games go in.");
-                body = body with { Folder = folder };
-                await filing.SaveAsync(system.Name, body, ct);
-                return Results.Ok(body);
-            })
-            .RequireScope(Scopes.Files).WithTags("Downloads").WithName("SetFiling")
-            .WithSummary("Sets how a system's arrivals are filed. Files already in the library move only when it's formatted.");
+            .WithSummary("Moves the library's games to where the layout puts them, as the preview says, as a task. Files that match nothing stay where they are.");
 
         var platformFiling = api.MapGroup("/platforms/{key}/filing").WithTags("Downloads");
         platformFiling.MapGet("", async (string key, Filing filing, CancellationToken ct) =>
@@ -369,7 +296,7 @@ public static class DownloadEndpoints
     private static IResult Problem(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
-    private static async Task<TitleFetch> FetchInfoAsync(RomdexDbContext db, FetchResult result, CancellationToken ct) =>
+    private static async Task<GetResult> FetchInfoAsync(RomdexDbContext db, FetchResult result, CancellationToken ct) =>
         new(result.Item is null ? null : (await InfoAsync(db, [result.Item], ct))[0], result.Problems);
 
     internal static async Task<List<DownloadInfo>> InfoAsync(RomdexDbContext db, IReadOnlyList<Download> items, CancellationToken ct)
@@ -378,9 +305,10 @@ public static class DownloadEndpoints
         var dumps = await db.Dumps.AsNoTracking().Where(d => dumpIds.Contains(d.Id))
             .Select(d => new { d.Id, d.Name, d.Regions, d.TitleId, d.SystemId, System = db.Systems.First(s => s.Id == d.SystemId).Name })
             .ToDictionaryAsync(d => d.Id, ct);
-        var titleIds = items.Where(i => i.TitleId is not null).Select(i => i.TitleId!.Value).ToList();
-        var titles = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
-        var editionIds = items.Where(i => i.EditionId is not null).Select(i => i.EditionId!.Value).Distinct().ToList();
+        // The games the dumps it holds are, where they're matched to one.
+        var linked = await Catalogue.DatLinked.EditionsAsync(db, dumps.Values.Select(d => d.TitleId), ct);
+        var editionIds = items.Where(i => i.EditionId is not null).Select(i => i.EditionId!.Value)
+            .Concat(linked.Values.Select(l => l.EditionId)).Distinct().ToList();
         var games = await db.Editions.AsNoTracking().Where(e => editionIds.Contains(e.Id))
             .Select(e => new { e.Id, e.Game!.Name, e.Game.SourceId, Platform = e.Platform!.Key }).ToDictionaryAsync(e => e.Id, ct);
         return items.Select(item =>
@@ -389,18 +317,18 @@ public static class DownloadEndpoints
             var files = item.FilesJson is null ? [] : JsonSerializer.Deserialize<List<StagedFileInfo>>(item.FilesJson, RomdexJson.Options) ?? [];
             // The game it holds, for its cover on Activity, as Melodex's downloads show their album's.
             var held = item.Dumps.Select(d => dumps.GetValueOrDefault(d.DumpId)).FirstOrDefault(d => d is not null);
-            var game = item.EditionId is { } e ? games.GetValueOrDefault(e) : null;
+            var game = (item.EditionId ?? (held is null ? null : linked.GetValueOrDefault(held.TitleId)?.EditionId)) is { } e ? games.GetValueOrDefault(e) : null;
             return new DownloadInfo(item.Id, item.Source, item.Name, (Client.DownloadState)(int)item.State, item.Message,
-                game is not null ? new DumpRef(game.Id, game.Name, [])
-                : item.TitleId is { } t && titles.TryGetValue(t, out var name) ? new DumpRef(t, name, []) : null,
+                game is null ? null : new DumpRef(game.Id, game.Name, [], game.Id),
                 item.Dumps.Where(d => dumps.ContainsKey(d.DumpId)).Select(d =>
                 {
                     var dump = dumps[d.DumpId];
-                    return new DownloadDumpInfo(new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(','), dump.TitleId), dump.SystemId, dump.System,
+                    return new DownloadDumpInfo(new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(','),
+                        linked.GetValueOrDefault(dump.TitleId)?.EditionId), dump.SystemId, dump.System,
                         d.Alternative, d.FiledPaths?.Split('|') ?? []);
                 }).ToList(),
                 files, candidate?.Notes, item.CreatedAt, item.UpdatedAt, item.State == DownloadState.NeedsReview ? item.HeldFor : null, item.RequestId,
-                game is not null ? LibraryEndpoints.EditionCoverPath(game.Id) : held is null ? null : CatalogueEndpoints.CoverPath(held.TitleId),
+                game is null ? null : LibraryEndpoints.EditionCoverPath(game.Id),
                 game is null ? null : new EditionRef(game.Id, game.SourceId, game.Platform),
                 item.FiledPaths?.Split('|'));
         }).ToList();

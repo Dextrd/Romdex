@@ -116,7 +116,7 @@
 
     private static readonly IReadOnlyList<(string Name, string Hint, Func<Appearance, bool> On, Func<Appearance, bool, Appearance> Set)> NoticeKinds =
     [
-        ("Long tasks", "When a scan, catalogue update or formatting finishes or fails, and when a scan leaves something to review",
+        ("Long tasks", "When a scan, verifier update or formatting finishes or fails, and when a scan leaves something to review",
             a => a.TaskNotices, (a, on) => a with { TaskNotices = on }),
         ("Fetches", "When you ask for something, and when it's in your library or failed",
             a => a.DownloadNotices, (a, on) => a with { DownloadNotices = on }),

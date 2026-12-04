@@ -85,17 +85,6 @@ public sealed class RomdexClient(HttpClient http)
 
     // ---- Catalogue ----
 
-    public async Task<IReadOnlyList<SystemSummary>> ListSystemsAsync(CancellationToken ct = default) =>
-        await http.GetFromJsonAsync<List<SystemSummary>>($"{Api}/systems", RomdexJson.Options, ct) ?? [];
-
-    public Task<SystemSummary?> GetSystemAsync(Guid id, CancellationToken ct = default) => GetOrNullAsync<SystemSummary>($"{Api}/systems/{id}", ct);
-
-    /// <summary>Titles by name; with <c>have</c>, only those the library has some of: owned, partial or bad, ignored or not.</summary>
-    /// <param name="fit">Only titles whose region dot is this.</param>
-    public async Task<TitlePage> ListTitlesAsync(Guid systemId, TitleStatus? status = null, string? q = null, bool ignored = false, bool hidden = false,
-        int skip = 0, int take = 100, bool have = false, RegionFit? fit = null, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<TitlePage>($"{Api}/systems/{systemId}/titles?{TitleQuery(status, q, ignored, hidden, have, skip, take, fit)}", RomdexJson.Options, ct))!;
-
     private static string TitleQuery(TitleStatus? status, string? q, bool ignored, bool hidden, bool have, int skip, int take, RegionFit? fit = null)
     {
         var query = new List<string> { $"skip={skip}", $"take={take}" };
@@ -113,13 +102,6 @@ public sealed class RomdexClient(HttpClient http)
             query.Add("have=true");
         return string.Join('&', query);
     }
-
-    /// <summary>Titles by name; with <c>have</c>, only those the library has some of: owned, partial or bad, ignored or not.</summary>
-    /// <param name="sort"><c>name</c>, <c>system</c>, <c>regions</c> or <c>status</c>; by name when null.</param>
-    public async Task<TitlePage> ListAllTitlesAsync(TitleStatus? status = null, string? q = null, bool ignored = false, int skip = 0, int take = 100,
-        bool have = false, RegionFit? fit = null, bool starred = false, string? sort = null, bool descending = false, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<TitlePage>($"{Api}/titles?{TitleQuery(status, q, ignored, false, have, skip, take, fit)}{(starred ? "&starred=true" : "")}{Sorted(sort, descending)}",
-            RomdexJson.Options, ct))!;
 
     public async Task<IReadOnlyList<ItemMark>> ListMarksAsync(CancellationToken ct = default) =>
         await http.GetFromJsonAsync<List<ItemMark>>($"{Api}/marks", RomdexJson.Options, ct) ?? [];
@@ -167,28 +149,12 @@ public sealed class RomdexClient(HttpClient http)
     public Task<GameInfo?> GetCatalogueGameInfoSoFarAsync(string catalogueId, string platform, CancellationToken ct = default) =>
         GetOrNullAsync<GameInfo>($"{Api}/{GamePath(catalogueId, platform)}/about?partial=true", ct);
 
-    public async Task<BiosList> ListBiosAsync(Guid systemId, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<BiosList>($"{Api}/systems/{systemId}/bios", RomdexJson.Options, ct))!;
-
-    public async Task<string> GetSystemReportAsync(Guid systemId, CancellationToken ct = default) =>
-        await http.GetStringAsync($"{Api}/systems/{systemId}/report.csv", ct);
-
-    public async Task<SystemPreferencesInfo> GetSystemPreferencesAsync(Guid systemId, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<SystemPreferencesInfo>($"{Api}/systems/{systemId}/preferences", RomdexJson.Options, ct))!;
-
-    public async Task<SystemPreferencesInfo> SetSystemPreferencesAsync(Guid systemId, SystemPreferences preferences, CancellationToken ct = default)
-    {
-        using var response = await http.PutAsJsonAsync($"{Api}/systems/{systemId}/preferences", preferences, RomdexJson.Options, ct);
-        await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<SystemPreferencesInfo>(RomdexJson.Options, ct))!;
-    }
-
-    public async Task<SystemPreferencesInfo> ResetSystemPreferencesAsync(Guid systemId, CancellationToken ct = default)
-    {
-        using var response = await http.DeleteAsync($"{Api}/systems/{systemId}/preferences", ct);
-        await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<SystemPreferencesInfo>(RomdexJson.Options, ct))!;
-    }
+    /// <summary>
+    /// A platform's BIOS and firmware, as its verifiers list them, by its short name, such as <c>PS2</c>, and the BIOS its
+    /// emulator in the browser looks for.
+    /// </summary>
+    public async Task<BiosList> ListPlatformBiosAsync(string platform, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<BiosList>($"{Api}/platforms/{Uri.EscapeDataString(platform)}/bios", RomdexJson.Options, ct))!;
 
     /// <summary>A platform's region tiers and languages, shared by all its DATs, by its short name, such as <c>PS2</c>.</summary>
     public async Task<SystemPreferencesInfo> GetPlatformPreferencesAsync(string platform, CancellationToken ct = default) =>
@@ -217,18 +183,6 @@ public sealed class RomdexClient(HttpClient http)
         await EnsureAsync(response, ct);
     }
 
-    public Task<TitleDetail?> GetTitleAsync(Guid id, CancellationToken ct = default) => GetOrNullAsync<TitleDetail>($"{Api}/titles/{id}", ct);
-
-    /// <summary>What a title's game is, from the metadata plugins: looked up the first time it's asked for, which can take a few seconds.</summary>
-    public Task<GameInfo?> GetGameInfoAsync(Guid titleId, CancellationToken ct = default) => GetOrNullAsync<GameInfo>($"{Api}/titles/{titleId}/about", ct);
-
-    /// <summary>
-    /// What a title's game is, as far as it's been looked up: waits a moment for the lookup to finish, then gives what's
-    /// been found so far, marked <see cref="GameInfo.Loading"/> until there's no more to come.
-    /// </summary>
-    public Task<GameInfo?> GetGameInfoSoFarAsync(Guid titleId, CancellationToken ct = default) =>
-        GetOrNullAsync<GameInfo>($"{Api}/titles/{titleId}/about?partial=true", ct);
-
     /// <summary>How to play a dump the library has: the player's link, or why it can't play in the browser.</summary>
     /// <param name="dumpId">A dump's ID, or a library file's, for a copy of a game no DAT knows.</param>
     public Task<PlayInfo?> GetPlayAsync(Guid dumpId, CancellationToken ct = default) => GetOrNullAsync<PlayInfo>($"{Api}/play/{dumpId}", ct);
@@ -241,39 +195,10 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<AppLink>(RomdexJson.Options, ct))!;
     }
 
-    public async Task<TitleDetail> IgnoreTitleAsync(Guid id, bool ignore = true, CancellationToken ct = default)
+    /// <summary>Has the verifiers fetch their DATs again and reads them, as a task.</summary>
+    public async Task<TaskInfo> UpdateVerifiersAsync(CancellationToken ct = default)
     {
-        using var response = ignore ? await http.PostAsync($"{Api}/titles/{id}/ignore", null, ct) : await http.DeleteAsync($"{Api}/titles/{id}/ignore", ct);
-        await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<TitleDetail>(RomdexJson.Options, ct))!;
-    }
-
-    public async Task<TitleDetail> ChoosePreferredAsync(Guid id, Guid? dumpId, CancellationToken ct = default)
-    {
-        using var response = await http.PutAsJsonAsync($"{Api}/titles/{id}/preferred", new ChoosePreferred(dumpId), RomdexJson.Options, ct);
-        await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<TitleDetail>(RomdexJson.Options, ct))!;
-    }
-
-    /// <summary>
-    /// Every game the DATs list, in the library or not, whose name has every word of <paramref name="q"/>, closest first,
-    /// each once with its title on every system; <paramref name="have"/> keeps to games the library has on some system
-    /// (true) or on none (false).
-    /// </summary>
-    public async Task<GamePage> SearchCatalogueAsync(string q, Guid? systemId = null, bool? have = null, int skip = 0, int take = 50,
-        CancellationToken ct = default)
-    {
-        var query = $"q={Uri.EscapeDataString(q)}&skip={skip}&take={take}";
-        if (systemId is { } id)
-            query += $"&system={id}";
-        if (have is { } h)
-            query += $"&have={(h ? "true" : "false")}";
-        return (await http.GetFromJsonAsync<GamePage>($"{Api}/catalogue/search?{query}", RomdexJson.Options, ct))!;
-    }
-
-    public async Task<TaskInfo> RefreshCatalogueAsync(CancellationToken ct = default)
-    {
-        using var response = await http.PostAsync($"{Api}/catalogue/refresh", null, ct);
+        using var response = await http.PostAsync($"{Api}/verifiers/update", null, ct);
         await EnsureAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
@@ -363,16 +288,6 @@ public sealed class RomdexClient(HttpClient http)
         return await response.Content.ReadFromJsonAsync<CatalogueGamePage>(RomdexJson.Options, ct);
     }
 
-    /// <summary>The catalogue's game a DAT title is, on its platform; null when it isn't linked to one.</summary>
-    public async Task<TitleGame?> GetTitleGameAsync(Guid titleId, CancellationToken ct = default)
-    {
-        using var response = await http.GetAsync($"{Api}/titles/{titleId}/game", ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-            return null;
-        await EnsureAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<TitleGame>(RomdexJson.Options, ct);
-    }
-
     /// <summary>A game Romdex keeps, on one platform, by Romdex's ID for it there; null when there's no such edition.</summary>
     public async Task<CatalogueGamePage?> GetEditionPageAsync(Guid id, CancellationToken ct = default)
     {
@@ -408,12 +323,6 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
-    public async Task<TitlePage> ListMissingAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<TitlePage>($"{Api}/library/missing?skip={skip}&take={take}", RomdexJson.Options, ct))!;
-
-    public async Task<UnknownPage> ListUnknownAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<UnknownPage>($"{Api}/library/unknown?skip={skip}&take={take}", RomdexJson.Options, ct))!;
-
     // ---- Downloads ----
 
     public async Task<DownloadsPage> ListDownloadsAsync(DownloadState? state = null, int skip = 0, int take = 50, CancellationToken ct = default) =>
@@ -430,28 +339,19 @@ public sealed class RomdexClient(HttpClient http)
     /// <summary>Asks the plugins that hand over what arrived by themselves for anything new, now.</summary>
     public Task CheckDownloadsAsync(CancellationToken ct = default) => PostAsync($"{Api}/downloads/check", null, ct);
 
-    /// <summary>Asks every retriever that searches for dumps of a title.</summary>
-    public Task<DownloadSearchResult> SearchDownloadsAsync(Guid titleId, Guid? dumpId = null, CancellationToken ct = default) =>
-        PostForAsync<DownloadSearchResult>($"{Api}/titles/{titleId}/search", new SearchDownloads(dumpId), ct);
-
-    /// <summary>Gets a title, or one of its dumps: fetches the best offer that wasn't turned away before.</summary>
-    /// <param name="replaces">Library files it replaces, such as a bad dump: deleted once what's fetched is filed and verifies.</param>
-    public Task<TitleFetch> FetchTitleAsync(Guid titleId, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default) =>
-        PostForAsync<TitleFetch>($"{Api}/titles/{titleId}/fetch", new SearchDownloads(dumpId, replaces), ct);
-
     /// <summary>
     /// Gets a game on a platform, by its name: a request for each wanted region it came out in that you don't have, or
     /// for the best copy there is; with <paramref name="region"/>, for that region; with <paramref name="dumpId"/>, for
     /// that verified dump.
     /// </summary>
-    public Task<TitleFetch> GetEditionAsync(Guid editionId, string? region = null, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null,
+    public Task<GetResult> GetEditionAsync(Guid editionId, string? region = null, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null,
         CancellationToken ct = default) =>
-        PostForAsync<TitleFetch>($"{Api}/editions/{editionId}/get", new GetEdition(dumpId, region, replaces), ct);
+        PostForAsync<GetResult>($"{Api}/editions/{editionId}/get", new GetEdition(dumpId, region, replaces), ct);
 
     /// <summary>As <see cref="GetEditionAsync"/>, for a game on a platform by the catalogue's ID for it, keeping it.</summary>
-    public Task<TitleFetch> GetCatalogueGameAsync(string catalogueId, string platform, string? region = null, Guid? dumpId = null,
+    public Task<GetResult> GetCatalogueGameAsync(string catalogueId, string platform, string? region = null, Guid? dumpId = null,
         IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default) =>
-        PostForAsync<TitleFetch>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces), ct);
+        PostForAsync<GetResult>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces), ct);
 
     /// <summary>Every retriever's offers for a game on a platform, by its name, best first.</summary>
     public Task<DownloadSearchResult> SearchEditionOffersAsync(Guid editionId, string? region = null, CancellationToken ct = default) =>
@@ -495,9 +395,9 @@ public sealed class RomdexClient(HttpClient http)
     public Task<RequestInfo> DismissRequestAsync(Guid id, CancellationToken ct = default) => PostForAsync<RequestInfo>($"{Api}/requests/{id}/dismiss", null, ct);
 
     /// <summary>Looks again for what an arrival was fetched for, passing over what was turned away; one that arrived by itself is retried.</summary>
-    public Task<TitleFetch> TryDownloadAgainAsync(Guid id, CancellationToken ct = default) => PostForAsync<TitleFetch>($"{Api}/downloads/{id}/try-again", null, ct);
+    public Task<GetResult> TryDownloadAgainAsync(Guid id, CancellationToken ct = default) => PostForAsync<GetResult>($"{Api}/downloads/{id}/try-again", null, ct);
 
-    /// <summary>Has a plugin stage a candidate it offered for a title, to be identified and filed.</summary>
+    /// <summary>Has a plugin stage a candidate it offered for a game, to be identified and filed.</summary>
     public Task<DownloadInfo> StartDownloadAsync(StartDownload fetch, CancellationToken ct = default) => PostForAsync<DownloadInfo>($"{Api}/downloads/fetch", fetch, ct);
 
     /// <summary>Takes a library file that matches nothing, or can't be read, out of the library and through Downloads again.</summary>
@@ -520,13 +420,10 @@ public sealed class RomdexClient(HttpClient http)
 
     public Task AddToWishlistAsync(AddToWishlist add, CancellationToken ct = default) => PostAsync($"{Api}/wishlist", add, ct);
 
-    /// <summary>Puts every game a system is missing on your wishlist.</summary>
-    public Task<AddedToWishlist> WishForMissingAsync(Guid systemId, CancellationToken ct = default) =>
-        PostForAsync<AddedToWishlist>($"{Api}/systems/{systemId}/wishlist", null, ct);
-
-    public async Task RemoveFromWishlistAsync(Guid titleId, CancellationToken ct = default)
+    /// <summary>Takes a game on a platform off your wishlist, by Romdex's ID for it.</summary>
+    public async Task RemoveFromWishlistAsync(Guid editionId, CancellationToken ct = default)
     {
-        using var response = await http.DeleteAsync($"{Api}/wishlist/{titleId}", ct);
+        using var response = await http.DeleteAsync($"{Api}/wishlist/{editionId}", ct);
         await EnsureAsync(response, ct);
     }
 
@@ -544,11 +441,12 @@ public sealed class RomdexClient(HttpClient http)
     // Files sort by path (the default), name, size or modified; dumps by name (the default), system or missing; fetches
     // by date (newest first unless told otherwise) or name.
 
+    /// <summary>Arrivals nothing could say what they are, waiting under Review → Matching.</summary>
+    public async Task<IReadOnlyList<DownloadInfo>> ListUnmatchedArrivalsAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<IReadOnlyList<DownloadInfo>>($"{Api}/review/arrivals/unmatched", RomdexJson.Options, ct))!;
+
     public Task<ReviewFilePage> ListBadDumpsAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
         ReviewFilesAsync("bad-dumps", skip, take, sort, descending, ct);
-
-    public Task<ReviewFilePage> ListUnmatchedAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
-        ReviewFilesAsync("matching", skip, take, sort, descending, ct);
 
     public Task<ReviewFilePage> ListOutdatedAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
         ReviewFilesAsync("outdated", skip, take, sort, descending, ct);
@@ -586,18 +484,6 @@ public sealed class RomdexClient(HttpClient http)
     /// <summary>Deletes a file that matches nothing, or can't be read, from the library.</summary>
     public Task<DownloadInfo> DeleteLibraryFileAsync(Guid fileId, CancellationToken ct = default) => PostForAsync<DownloadInfo>($"{Api}/review/files/{fileId}/delete", null, ct);
 
-    public async Task<IReadOnlyList<ManualMatchInfo>> ListLinksAsync(Guid? titleId = null, CancellationToken ct = default) =>
-        await http.GetFromJsonAsync<List<ManualMatchInfo>>($"{Api}/review/links{(titleId is { } id ? $"?titleId={id}" : "")}", RomdexJson.Options, ct) ?? [];
-
-    /// <summary>Says what a file is: a dump, or a version of a game no DAT lists.</summary>
-    public Task<ManualMatchInfo> LinkFileAsync(LinkFile link, CancellationToken ct = default) => PostForAsync<ManualMatchInfo>($"{Api}/review/links", link, ct);
-
-    public async Task UnlinkFileAsync(Guid linkId, CancellationToken ct = default)
-    {
-        using var response = await http.DeleteAsync($"{Api}/review/links/{linkId}", ct);
-        await EnsureAsync(response, ct);
-    }
-
     /// <summary>Keeps an incomplete dump as it is, without the files it's missing now.</summary>
     public Task KeepIncompleteAsync(Guid dumpId, CancellationToken ct = default) => PostAsync($"{Api}/review/dumps/{dumpId}/keep", null, ct);
 
@@ -617,23 +503,6 @@ public sealed class RomdexClient(HttpClient http)
         using var response = await http.GetAsync($"{Api}/catalogue/migration", ct);
         await EnsureAsync(response, ct);
         return response.StatusCode == HttpStatusCode.NoContent ? null : await response.Content.ReadFromJsonAsync<CatalogueMigrationSummary>(RomdexJson.Options, ct);
-    }
-
-    public async Task<FilingSettings> GetFilingAsync(Guid systemId, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<FilingSettings>($"{Api}/systems/{systemId}/filing", RomdexJson.Options, ct))!;
-
-    public async Task<IReadOnlyList<StorageFormat>> ListStorageFormatsAsync(Guid systemId, CancellationToken ct = default) =>
-        await http.GetFromJsonAsync<List<StorageFormat>>($"{Api}/systems/{systemId}/filing/formats", RomdexJson.Options, ct) ?? [];
-
-    /// <summary>Which of a system's games aren't where the layout would put them. Nothing is moved.</summary>
-    public async Task<AdoptionReport> GetAdoptionAsync(Guid systemId, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<AdoptionReport>($"{Api}/systems/{systemId}/filing/adoption", RomdexJson.Options, ct))!;
-
-    public async Task<FilingSettings> SetFilingAsync(Guid systemId, FilingSettings filing, CancellationToken ct = default)
-    {
-        using var response = await http.PutAsJsonAsync($"{Api}/systems/{systemId}/filing", filing, RomdexJson.Options, ct);
-        await EnsureAsync(response, ct);
-        return (await response.Content.ReadFromJsonAsync<FilingSettings>(RomdexJson.Options, ct))!;
     }
 
     /// <summary>How a platform's arrivals are filed, by its short name, such as PS2.</summary>
@@ -665,12 +534,12 @@ public sealed class RomdexClient(HttpClient http)
         (await http.GetFromJsonAsync<LayoutDetection>($"{Api}/library/format/detect", RomdexJson.Options, ct))!;
 
     /// <summary>What formatting the library, or one system's games, would move. Nothing is moved.</summary>
-    public async Task<AdoptionReport> PreviewLibraryFormatAsync(Guid? systemId = null, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<AdoptionReport>($"{Api}/library/format/preview{(systemId is { } id ? $"?systemId={id}" : "")}", RomdexJson.Options, ct))!;
+    public async Task<AdoptionReport> PreviewLibraryFormatAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<AdoptionReport>($"{Api}/library/format/preview", RomdexJson.Options, ct))!;
 
-    /// <summary>Moves the library's games, or one system's, to where the layout puts them, as a task.</summary>
-    public Task<TaskInfo> FormatLibraryAsync(Guid? systemId = null, CancellationToken ct = default) =>
-        PostForAsync<TaskInfo>($"{Api}/library/format/apply", new FormatLibrary(systemId), ct);
+    /// <summary>Moves the library's games to where the layout puts them, as a task.</summary>
+    public Task<TaskInfo> FormatLibraryAsync(CancellationToken ct = default) =>
+        PostForAsync<TaskInfo>($"{Api}/library/format/apply", null, ct);
 
     // ---- Stopping and ordering tasks ----
 

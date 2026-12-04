@@ -73,8 +73,9 @@
 
     private ElementReference _topbar;
 
-    // A system's and a title's pages belong to the library.
-    private bool OnLibrary => Nav.ToBaseRelativePath(Nav.Uri) is var path && (path.StartsWith("systems/") || path.StartsWith("titles/") || path.StartsWith("wishlist") || path.StartsWith("games"));
+    // A platform's and a game's pages belong to the library.
+    private bool OnLibrary => Nav.ToBaseRelativePath(Nav.Uri) is var path
+        && (path.StartsWith("platforms/") || path.StartsWith("editions/") || path.StartsWith("wishlist") || path.StartsWith("games"));
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

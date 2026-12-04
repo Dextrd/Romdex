@@ -31,7 +31,7 @@
     @switch (Shown)
     {
         case "tasks":
-            <span>Scans, formatting, catalogue updates, covers, and filing what's fetched.</span>
+            <span>Scans, formatting, verifier updates, covers, and filing what's fetched.</span>
             break;
         case "fetches":
             <span>
@@ -186,7 +186,7 @@ else
                             </button>
                             <Cover Url="@request.Cover" />
                             <span class="request-title">
-                                <a href="@RequestTracker.PageOf(request)" @onclick:stopPropagation="true">@(request.Dump?.Name ?? request.Title.Name)</a>
+                                <a href="@RequestTracker.PageOf(request)" @onclick:stopPropagation="true">@(request.Dump?.Name ?? request.Game.Name)</a>
                                 @if (request.Regions.Count > 0) { <span class="request-by small muted">@string.Join(", ", request.Regions)</span> }
                             </span>
                         </div>
@@ -450,7 +450,7 @@ else
     {
         public bool Active => Request is { } r ? r.Active : Arrival is { } a ? Going(a) : Task!.Active;
         public bool Paused => Task?.Paused ?? Request?.Paused ?? false;
-        public string Title => Request is { } r ? r.Dump?.Name ?? r.Title.Name : Arrival?.Name ?? Task!.Title ?? Task.Kind;
+        public string Title => Request is { } r ? r.Dump?.Name ?? r.Game.Name : Arrival?.Name ?? Task!.Title ?? Task.Kind;
 
         /// <summary>Working on it now, rather than waiting its turn or paused.</summary>
         public bool Running => Task is { } t ? t.State == TaskState.Running : Arrival is { } a ? a.State != DownloadState.Queued : Request!.State == RequestState.Active;
@@ -458,7 +458,7 @@ else
         public double QueueOrder => Task?.QueueOrder ?? Request?.QueueOrder ?? 0;
 
         public bool Matches(string text) =>
-            new[] { Title, Request?.Title.Name, Arrival?.Source }.Any(s => s?.Contains(text, StringComparison.CurrentCultureIgnoreCase) == true);
+            new[] { Title, Request?.Game.Name, Arrival?.Source }.Any(s => s?.Contains(text, StringComparison.CurrentCultureIgnoreCase) == true);
     }
 
     private static bool Going(DownloadInfo item) => item.State is DownloadState.Fetching or DownloadState.Queued or DownloadState.Working;

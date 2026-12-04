@@ -99,7 +99,7 @@ public sealed class RequestTracker : IDisposable
     public Task EnsureLoadedAsync() => _loading ??= RefreshAsync();
 
     /// <summary>The requests still fetching this game, one for each region being looked for.</summary>
-    public IReadOnlyList<RequestInfo> Find(Guid titleId) => _requests.Where(r => r.Title.Id == titleId && r.Active).ToList();
+    public IReadOnlyList<RequestInfo> Find(Guid editionId) => _requests.Where(r => r.Game.Id == editionId && r.Active).ToList();
 
     /// <summary>Asked for here some other way: it gets a notification when it finishes.</summary>
     public void Watch(RequestInfo asked)
@@ -112,48 +112,30 @@ public sealed class RequestTracker : IDisposable
     }
 
     /// <summary>
-    /// Romdex's: says what getting a game asked for, a request for each region, and watches them as one lot, to say
-    /// when they've all finished.
-    /// </summary>
-    /// <param name="title">What was asked for, such as the game's name.</param>
-    /// <param name="replaced">What it replaces, from Review, said when it's done.</param>
-    /// <summary>
-    /// Gets a title, or one of its dumps, as a Get button does, with no more to it: its requests start, and a
-    /// notification says so, then another once they're done, as Melodex's do.
-    /// </summary>
-    public async Task GetAsync(Guid titleId, Guid? dumpId, string name)
-    {
-        TitleFetch fetch;
-        try
-        {
-            fetch = await api.FetchTitleAsync(titleId, dumpId);
-        }
-        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
-        {
-            fetch = new TitleFetch(null, [$"Couldn't get it: {e.Message}"]);
-        }
-        Asked(name, fetch);
-    }
-
-    /// <summary>
     /// Gets a game on a platform by its name, as the game page's Get does: each wanted region it's missing, or the one
     /// given, or one of the verifiers' dumps of it; a notification says so, then another once they're done.
     /// </summary>
     public async Task GetGameAsync(string catalogueId, string platform, string? region, Guid? dumpId, string name)
     {
-        TitleFetch fetch;
+        GetResult fetch;
         try
         {
             fetch = await api.GetCatalogueGameAsync(catalogueId, platform, region, dumpId);
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
-            fetch = new TitleFetch(null, [$"Couldn't get it: {e.Message}"]);
+            fetch = new GetResult(null, [$"Couldn't get it: {e.Message}"]);
         }
         Asked(name, fetch);
     }
 
-    public void Asked(string title, TitleFetch fetch, string? replaced = null)
+    /// <summary>
+    /// Romdex's: says what getting a game asked for, a request for each region, and watches them as one lot, to say
+    /// when they've all finished.
+    /// </summary>
+    /// <param name="title">What was asked for, such as the game's name.</param>
+    /// <param name="replaced">What it replaces, from Review, said when it's done.</param>
+    public void Asked(string title, GetResult fetch, string? replaced = null)
     {
         var requests = fetch.Requests ?? [];
         var key = $"download:{requests.FirstOrDefault()?.Id ?? Guid.NewGuid()}";
@@ -230,11 +212,11 @@ public sealed class RequestTracker : IDisposable
         }
     }
 
-    /// <summary>The page of what a request is for: its game on the platform, or, asked for the older way, its title.</summary>
-    public static string PageOf(RequestInfo request) => request.Edition is { } edition ? $"editions/{edition.Id}" : $"titles/{request.Title.Id}";
+    /// <summary>The page of what a request is for: its game on the platform.</summary>
+    public static string PageOf(RequestInfo request) => $"editions/{request.Edition?.Id ?? request.Game.Id}";
 
     // A request by the dump it's for, or its game.
-    private static string Name(RequestInfo request) => request.Dump?.Name ?? request.Title.Name;
+    private static string Name(RequestInfo request) => request.Dump?.Name ?? request.Game.Name;
 
     // To the first of them in Activity, flashed, so where they are is plain.
     private static string Href(Lot lot) => $"activity/fetches?open={lot.Asked[0].Id}";

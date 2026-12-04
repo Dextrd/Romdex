@@ -47,13 +47,16 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
         {
             var (plan, unplayable) = await ResolveAsync(dump, ct);
             var url = plan is null ? null : $"{PlayerPath(id)}?{Query(id)}";
-            return new PlayInfo(dump.Id, dump.TitleId, dump.Name, url, unplayable, plan?.Bios?.Name, app);
+            var edition = await db.DatLinks.AsNoTracking().Where(l => l.TitleId == dump.TitleId).Select(l => (Guid?)l.EditionId).FirstOrDefaultAsync(ct);
+            return new PlayInfo(dump.Id, edition, dump.Name, url, unplayable, plan?.Bios?.Name, app);
         }
         if (await db.LibraryFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is { } file)
         {
             var (plan, unplayable) = await ResolveFileAsync(file, ct);
             var url = plan is null ? null : $"{PlayerPath(id)}?{Query(id)}";
-            return new PlayInfo(file.Id, Guid.Empty, plan?.Name ?? Path.GetFileNameWithoutExtension(file.Path), url, unplayable, plan?.Bios?.Name, app);
+            var edition = await db.CopyLinks.AsNoTracking().Where(l => l.Sha1 == db.LibraryContents.Where(c => c.LibraryFileId == file.Id).Select(c => c.Sha1).FirstOrDefault())
+                .Select(l => (Guid?)l.EditionId).FirstOrDefaultAsync(ct);
+            return new PlayInfo(file.Id, edition, plan?.Name ?? Path.GetFileNameWithoutExtension(file.Path), url, unplayable, plan?.Bios?.Name, app);
         }
         return null;
     }
@@ -154,7 +157,8 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
             if (bios is null && found.Support.BiosRequired)
                 return (null, $"It needs a BIOS, which the library doesn't have: {string.Join(" or ", need.Values.Distinct())}.");
         }
-        return (new PlayPlan(dump.Name, found.Instance, found.Player, playerSystem, found.Support, game, bios, $"titles/{dump.TitleId}"), null);
+        return (new PlayPlan(dump.Name, found.Instance, found.Player, playerSystem, found.Support, game, bios,
+            await db.DatLinks.AsNoTracking().Where(l => l.TitleId == dump.TitleId).Select(l => (Guid?)l.EditionId).FirstOrDefaultAsync(ct) is { } edition ? $"editions/{edition}" : ""), null);
     }
 
     /// <summary>What a system's player needs, for its page: the BIOS it looks for, and whether the library has one.</summary>

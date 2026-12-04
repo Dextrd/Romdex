@@ -23,8 +23,8 @@ public static class ReviewEndpoints
         review.MapGet("/bad-dumps", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.BadDumpsAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
             .WithName("ListBadDumps").WithSummary("Files, and files inside archives, named as a dump's file is but with other hashes: likely bad or modified copies of it.");
 
-        review.MapGet("/matching", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.MatchingAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
-            .WithName("ListUnmatched").WithSummary("Files, and files inside archives, that match nothing and are named as nothing is, with arrivals that match nothing.");
+        review.MapGet("/arrivals/unmatched", (ReviewService service, CancellationToken ct) => service.UnmatchedArrivalsAsync(ct))
+            .WithName("ListUnmatchedArrivals").WithSummary("Arrivals no request is for whose files match nothing, held for a look, newest first.");
 
         review.MapGet("/outdated", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.OutdatedAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
             .WithName("ListOutdated").WithSummary("Files that matched a dump until a new DAT changed it, with the match they had.");
@@ -52,11 +52,6 @@ public static class ReviewEndpoints
                 service.DeferredAsync(true, skip ?? 0, take ?? 100, ct))
             .WithName("ListHidden").WithSummary("Files someone hid, newest first.");
 
-        // The old name for both, kept until the old endpoints go.
-        review.MapGet("/set-aside", (ReviewService service, bool? hidden, int? skip, int? take, CancellationToken ct) =>
-                service.DeferredAsync(hidden ?? false, skip ?? 0, take ?? 100, ct))
-            .ExcludeFromDescription();
-
         review.MapPost("/files/{id:guid}/defer", (Guid id, ReviewService service, CancellationToken ct) => DoAsync(() => service.DeferAsync(id, ct)))
             .RequireScope(Scopes.Review).WithName("DeferFile")
             .WithSummary("Takes a file off Review for now. It's still matched each scan, so a DAT that adds it later finds it.");
@@ -72,16 +67,6 @@ public static class ReviewEndpoints
                 await DoAsync(async () => (await DownloadEndpoints.InfoAsync(db, [await service.DeleteFileAsync(id, ct)], ct))[0]))
             .RequireScope(Scopes.Review).WithName("DeleteFile")
             .WithSummary("Deletes a file that matches nothing, or can't be read, from the library. It's left on Downloads as rejected.");
-
-        review.MapGet("/links", (ReviewService service, Guid? titleId, CancellationToken ct) => service.LinksAsync(titleId, ct))
-            .WithName("ListLinks").WithSummary("Links people made between files and the catalogue: all of them, or a title's.");
-
-        review.MapPost("/links", (LinkFile body, ReviewService service, CancellationToken ct) => DoAsync(() => service.LinkAsync(body, ct)))
-            .RequireScope(Scopes.Review).WithName("LinkFile")
-            .WithSummary("Says what a file is: a dump, which it then counts as while the DATs match its bytes to nothing, or a version of a game no DAT lists.");
-
-        review.MapDelete("/links/{id:guid}", (Guid id, ReviewService service, CancellationToken ct) => DoAsync(() => service.UnlinkAsync(id, ct)))
-            .RequireScope(Scopes.Review).WithName("UnlinkFile").WithSummary("Takes a link away: its file is back under Review if the DATs match it to nothing.");
 
         review.MapPost("/dumps/{id:guid}/keep", (Guid id, ReviewService service, CancellationToken ct) => DoAsync(() => service.KeepIncompleteAsync(id, ct)))
             .RequireScope(Scopes.Review).WithName("KeepIncomplete")

@@ -40,7 +40,7 @@ public sealed class DatFolderFactory : IPluginFactory
         ContractVersion = ContractVersions.Index.ToString(),
         Description = "Reads No-Intro and Redump DATs from a folder, plain or zipped, as Logiqx XML or clrmamepro. Download them from DAT-o-MATIC and "
                       + "redump.info and drop them in; a newer DAT for a system replaces the older one. Retool's clone lists beside them, "
-                      + "such as Sony - PlayStation 2 (Redump).json, make one title of a game released under different names.",
+                      + "such as Sony - PlayStation 2 (Redump).json, make one game of one released under different names.",
         Access = new PluginAccess { Files = ["DAT folder (read)"] },
         SettingsSchema = JsonDocument.Parse($$"""
             {

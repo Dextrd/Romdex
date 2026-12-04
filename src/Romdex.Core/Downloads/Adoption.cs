@@ -28,15 +28,13 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
         public bool Bios => First.Kinds.HasFlag(DumpKinds.Bios) || System.BiosForId is not null;
     }
 
-    public Task<AdoptionReport> ReportAsync(CatalogueSystem system, CancellationToken ct) => ReportAsync([system], ct);
-
     /// <summary>Where these systems' games would go; every system's, for null.</summary>
     public async Task<AdoptionReport> ReportAsync(IReadOnlyList<CatalogueSystem>? systems, CancellationToken ct)
     {
         systems ??= await db.Systems.AsNoTracking().Where(s => db.Dumps.Any(d => d.SystemId == s.Id && d.Files.Any(f => db.LibraryMatches.Any(m => m.DumpFileId == f.Id))))
             .ToListAsync(ct);
         var root = Path.GetFullPath(options.Value.LibraryPath);
-        var moves = new List<AdoptionMove>();
+        var moves = new List<(AdoptionMove Move, Guid TitleId)>();
         var claimed = new HashSet<string>(StringComparer.Ordinal);
         int checkedGames = 0, inPlace = 0;
         foreach (var system in systems.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
@@ -62,10 +60,14 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
                     continue;
                 }
                 var (from, to) = (copies[0], expected[0]);
-                moves.Add(new AdoptionMove(Ref(game.First), from, to, Blocked(game, from, to, root, claimed)));
+                moves.Add((new AdoptionMove(Ref(game.First), from, to, Blocked(game, from, to, root, claimed)), game.First.TitleId));
             }
         }
-        return new AdoptionReport(checkedGames, inPlace, [.. moves.OrderBy(m => m.Dump.Name, StringComparer.OrdinalIgnoreCase)]);
+        // Each linked to its game on its platform, where it's matched to one.
+        var editions = await Catalogue.DatLinked.EditionsAsync(db, moves.Select(m => m.TitleId), ct);
+        return new AdoptionReport(checkedGames, inPlace, [.. moves
+            .Select(m => m.Move with { Dump = m.Move.Dump with { EditionId = editions.GetValueOrDefault(m.TitleId)?.EditionId } })
+            .OrderBy(m => m.Dump.Name, StringComparer.OrdinalIgnoreCase)]);
     }
 
     /// <summary>The layout the library's games are in now: the one that names the most systems' folders as they are.</summary>
@@ -123,8 +125,8 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
         }).GroupBy(v => v).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? (Folder: "", BySystem: true);
 
         var others = inGames.Where(f => names[(best.Layout, f.System.Id)] != f.Name)
-            .Select(f => new SystemFolder(f.System.Id, f.System.Name, f.Name))
-            .OrderBy(f => f.System, StringComparer.OrdinalIgnoreCase).ToList();
+            .Select(f => KnownSystems.Find(f.System.Name) is { } known ? new PlatformFolder(known.Short, known.Name, f.Name) : null).OfType<PlatformFolder>()
+            .DistinctBy(f => f.Platform).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
         return new LayoutDetection(new LibraryFormat(best.Layout, gamesFolder, votes.Folder, votes.BySystem), found.Count, best.Fitting, others);
     }
 
@@ -182,7 +184,7 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
         return null;
     }
 
-    private static DumpRef Ref(Place place) => new(place.DumpId, place.DumpName, place.Regions.Length == 0 ? [] : place.Regions.Split(','), place.TitleId);
+    private static DumpRef Ref(Place place) => new(place.DumpId, place.DumpName, place.Regions.Length == 0 ? [] : place.Regions.Split(','));
 
     // Each copy of the game in the library, as the library files that make it up: an archive, CHD or RVZ holding it all,
     // or the loose files, if they're all there.

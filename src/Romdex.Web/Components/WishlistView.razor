@@ -53,20 +53,15 @@ else
                             <a class="game-name" href="@Href(item)"><Cover Url="@item.Cover" /><span>@item.Name<RegionDot Fit="item.Fit" WantedMissing="item.WantedMissing" /></span></a>
                         </td>
                         <td class="muted small">
-                            <a href="@(item.Platform is { } platform ? $"platforms/{Uri.EscapeDataString(platform)}" : $"systems/{item.SystemId}")">@item.System</a>
+                            <a href="platforms/@Uri.EscapeDataString(item.Platform)">@item.PlatformName</a>
                             @if (item.Region is { } region) { <span> · @Regions.Name(region)</span> }
                         </td>
                         <td class="muted small hide-narrow" title="@item.AddedAt.ToLocalTime().ToString("f")">Added @Format.Ago(item.AddedAt)</td>
                         <td class="num actions">
-                            @if (Wishlist.CanFetch && item.CatalogueId is { } catalogueId && item.Platform is { } on)
+                            @if (Wishlist.CanFetch)
                             {
                                 <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
-                                            OnClick="() => Tracker.GetGameAsync(catalogueId, on, item.Region, null, item.Name)" />
-                            }
-                            else if (Wishlist.CanFetch && item.TitleId is { } titleId)
-                            {
-                                <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
-                                            OnClick="() => Tracker.GetAsync(titleId, item.DumpId, item.Name)" />
+                                            OnClick="() => Tracker.GetGameAsync(item.CatalogueId, item.Platform, item.Region, null, item.Name)" />
                             }
                             <IconButton Icon="wished" On="true" Title="Take it off your wishlist" OnClick="() => RemoveAsync(item)" />
                         </td>
@@ -80,10 +75,8 @@ else
 @code {
     private bool _getting;
 
-    // Its page: the game on its platform, or before the catalogue, the DAT title.
-    private static string Href(WishlistItem item) => item.CatalogueId is { } id && item.Platform is { } platform
-        ? $"games/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(platform)}"
-        : $"titles/{item.TitleId}";
+    // Its page: the game on its platform.
+    private static string Href(WishlistItem item) => $"editions/{item.EditionId}";
 
     private async Task GetAllAsync()
     {
@@ -122,14 +115,14 @@ else
             var items = Wishlist.Items.Where(Matches);
             if (_sort == "newest")
                 return (_descending ? items : items.Reverse()).ToList();
-            Func<WishlistItem, string> key = _sort == "system" ? i => i.System : i => i.Name;
+            Func<WishlistItem, string> key = _sort == "system" ? i => i.PlatformName : i => i.Name;
             var text = StringComparer.CurrentCultureIgnoreCase;
             return (_descending ? items.OrderByDescending(key, text) : items.OrderBy(key, text)).ToList();
         }
     }
 
     private bool Matches(WishlistItem item) =>
-        _filter.Length == 0 || new[] { item.Name, item.System }.Any(s => s.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+        _filter.Length == 0 || new[] { item.Name, item.PlatformName }.Any(s => s.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {

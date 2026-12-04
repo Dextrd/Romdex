@@ -6,11 +6,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Romdex.Client;
 using Romdex.Contracts.Plugins;
+using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Core.Api;
 using Romdex.Core.Apps;
 using Romdex.Core.Catalogue;
+using Romdex.Core.Data;
 using Romdex.Core.Plugins;
 using Romdex.Core.Play;
 using Romdex.Core.Tests.Support;
@@ -20,7 +23,7 @@ namespace Romdex.Core.Tests;
 
 /// <summary>
 /// Playing games the library has in the browser, their covers, and opening them in RomM. EmulatorJS, Hasheous and RomM
-/// are stand-ins; every dump is made up.
+/// are stand-ins, and so is the catalogue, which knows every game it's asked about; every dump is made up.
 /// </summary>
 public sealed class PlayTests : IDisposable
 {
@@ -31,6 +34,7 @@ public sealed class PlayTests : IDisposable
 
     private readonly MadeUpDats _dats = new();
     private readonly FakeServices _services = new();
+    private readonly StandInCatalogue _catalogue = new();
     private readonly WebApplicationFactory<Program> _factory;
     private readonly RomdexClient _api;
 
@@ -53,6 +57,8 @@ public sealed class PlayTests : IDisposable
                 });
                 services.AddHttpClient(PlayEndpoints.PlayerFilesClient).ConfigurePrimaryHttpMessageHandler(() => _services);
                 services.AddHttpClient(CoverCache.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _services);
+                services.AddScoped(sp => new CatalogueGames(sp.GetRequiredService<RomdexDbContext>(),
+                    _ => Task.FromResult<ICataloguePlugin?>(_catalogue), NullLogger<CatalogueGames>.Instance));
             }));
         _api = new RomdexClient(_factory.CreateSignedInClient());
     }
@@ -91,8 +97,11 @@ public sealed class PlayTests : IDisposable
         var player = Assert.Single(await _api.ListPluginsAsync(), p => p.Type == PluginType.Player);
         Assert.Equal(EmulatorJsFactory.PluginId, player.PluginId);
 
-        // A cartridge goes as its file, through a link that needs no sign-in, only its signature.
+        // A cartridge goes as its file, through a link that needs no sign-in, only its signature. Its way back is the
+        // game's page.
+        var pondEdition = await EditionAsync("Pixel Pond");
         var pondPlay = await PlayAsync("Pixel Pond");
+        Assert.Equal(pondEdition, pondPlay.EditionId);
         Assert.NotNull(pondPlay.PlayerUrl);
         Assert.Null(pondPlay.Bios);
         Assert.Null(pondPlay.App);
@@ -101,7 +110,7 @@ public sealed class PlayTests : IDisposable
         Assert.Contains("EJS_core = \"gb\"", page);
         Assert.Contains("EJS_disableDatabases = true", page);
         Assert.Contains($"EJS_pathtodata = \"../../../../players/{player.Id}/data/\"", page);
-        Assert.Contains($"href=\"../../../../titles/{pondPlay.TitleId}\"", page);
+        Assert.Contains($"href=\"../../../../editions/{pondEdition}\"", page);
         Assert.Contains("\"loader.js\"", page);
         var gameUrl = Between(page, "EJS_gameUrl = \"", "\"");
         Assert.Equal(pond[0].Data, await anyone.GetByteArrayAsync(Under(pondPlay.PlayerUrl!, gameUrl)));
@@ -119,8 +128,10 @@ public sealed class PlayTests : IDisposable
         using (var zip = new ZipArchive(new MemoryStream(await anyone.GetByteArrayAsync(Under(harborPlay.PlayerUrl!, Between(page, "EJS_gameUrl = \"", "\""))))))
             Assert.Equal(harbor.Select(f => f.Name).Order(), zip.Entries.Select(e => e.FullName).Order());
         Assert.Contains("EJS_biosUrl = \"\"", page);
-        var system = (await _api.ListSystemsAsync()).Single(s => s.Name == PlayStation);
-        var need = (await _api.ListBiosAsync(system.Id)).Needed;
+        // A game no one has kept has no page of its own to go back to: the way back is the library.
+        Assert.Null(harborPlay.EditionId);
+        Assert.Contains("href=\"../../../../\"", page);
+        var need = (await _api.ListPlatformBiosAsync("PS1")).Needed;
         Assert.NotNull(need);
         Assert.False(need.Ready);
         Assert.False(need.Required);
@@ -156,10 +167,9 @@ public sealed class PlayTests : IDisposable
 
         var hasheous = await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
         Assert.Equal(PluginType.Metadata, hasheous.Type);
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond"));
 
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
-        Assert.Equal("Pixel Pond Deluxe", (await _api.GetTitleAsync(title.Id))!.KnownAs);
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
         Assert.Equal(1, _services.Lookups);
 
         // Looked up once: another scan doesn't ask again.
@@ -174,8 +184,8 @@ public sealed class PlayTests : IDisposable
         _dats.Dump(GameBoy, "Night Owl (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var kiteCover = Assert.Single((await _api.SearchCatalogueAsync("kite")).Items).Cover!;
-        var owlCover = Assert.Single((await _api.SearchCatalogueAsync("owl")).Items).Cover!;
+        var kiteCover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Paper Kite"));
+        var owlCover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Night Owl"));
 
         // Every game has a cover's place, but with no plugin for covers there's none, at once.
         var client = _factory.CreateSignedInClient();
@@ -188,7 +198,7 @@ public sealed class PlayTests : IDisposable
         Assert.Equal(1, _services.Lookups);
 
         // One no source knows is looked up once, which the page hears about with the rest it's waiting on.
-        var status = await WaitAsync(async () => await (await client.PostAsJsonAsync("api/v1/titles/covers/status", new[] { "/" + owlCover, "/" + kiteCover }))
+        var status = await WaitAsync(async () => await (await client.PostAsJsonAsync("api/v1/covers/status", new[] { "/" + owlCover, "/" + kiteCover }))
             .Content.ReadFromJsonAsync<Dictionary<string, string>>(), s => s!["/" + owlCover] != "pending");
         Assert.Equal("none", status!["/" + owlCover]);
         Assert.Equal("ready", status["/" + kiteCover]);
@@ -200,32 +210,29 @@ public sealed class PlayTests : IDisposable
     public async Task A_games_page_has_what_wikipedia_knows_of_the_game_hasheous_found()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
-        // More of its series: one on another system, and one on two.
-        _dats.Dump(GameBoy, "Pixel Pond 2 (USA)", [".gb"]);
-        _dats.Dump(PlayStation, "Pixel Pond 2 (USA)", [".cue", ".bin"]);
-        _dats.Dump(PlayStation, "Lily Leap (USA)", [".cue", ".bin"]);
-        _dats.Dump(GameBoy, "Frog Racer (USA)", [".gb"]);
         _dats.WriteDats();
         _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
         await SetUpAsync();
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond"));
 
         // Without a plugin for it there's nothing to say.
-        var info = (await _api.GetGameInfoAsync(title.Id))!;
+        var info = await AboutAsync("Pixel Pond");
         Assert.Null(info.Summary);
         Assert.Empty(info.Links);
 
         _services.Hasheous[Md5(pond[0].Data)] = "Pixel Pond";
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
-        // Hasheous alone: its description, and where else the game is known.
-        info = (await _api.GetGameInfoAsync(title.Id))!;
+        // Hasheous alone, once it's found the game by its dump, as it does when the game's cover is first shown: its
+        // description, and where else the game is known.
+        await CoverAsync(cover);
+        info = await AboutAsync("Pixel Pond");
         Assert.Equal("Pixel Pond\n\nA pond of pixels.", info.Summary);
         Assert.StartsWith("Hasheous", info.SummarySource);
         Assert.Equal(["IGDB", "Wikipedia"], info.Links.Select(l => l.Site));
 
         // With Wikipedia, what it is: shown as it's found, until there's no more to come.
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
-        info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        info = await AboutAsync("Pixel Pond");
         Assert.Equal("Pixel Pond is a 1998 puzzle game.\n\nIt was well liked.", info.Summary);
         Assert.Equal(("Wikipedia", "https://en.wikipedia.org/wiki/Pixel_Pond"), (info.SummarySource, info.SummaryUrl));
         Assert.Equal([new ReleaseDate("Japan", "1998", null), new ReleaseDate("United States", "1998-06-01", null)], info.Released);
@@ -239,69 +246,11 @@ public sealed class PlayTests : IDisposable
         // Ratings by their boards' marks; one the page has no mark for is left out.
         Assert.Equal([new AgeRating("ESRB", "e", "Everyone"), new AgeRating("PEGI", "7", "PEGI 7")], info.Ratings);
         Assert.Empty(info.Images);
-        // The rest of its series that the catalogue has, the most widely released first (Pixel Pond 2 is on two
-        // systems), each once on every system it's on; then the series that one's part of, without those already listed.
-        Assert.Equal([("Pond Tales", ["Pixel Pond 2", "Lily Leap"]), ("Pond Universe", ["Frog Racer"])],
-            info.InSeries.Select(s => (s.Name, s.Games.Select(g => g.Name).ToArray())).ToArray());
-        Assert.Equal(2, info.InSeries[0].Games[0].Titles.Count);
 
         // Kept: the page shown again doesn't ask Wikipedia again.
         var asked = _services.WikipediaLookups;
-        await _api.GetGameInfoAsync(title.Id);
+        await AboutAsync("Pixel Pond");
         Assert.Equal(asked, _services.WikipediaLookups);
-    }
-
-    [Fact]
-    public async Task A_games_page_shows_whats_kept_and_looks_the_game_up_again_each_time_its_opened()
-    {
-        var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
-        _dats.WriteDats();
-        _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
-        await SetUpAsync();
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
-        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
-        async Task<GameInfo> OpenAsync() => await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
-
-        // Hasheous doesn't know it yet, as it wouldn't a DAT's checksums it hasn't.
-        var info = await OpenAsync();
-        Assert.Null(info.Summary);
-        Assert.Null(info.CoverUpdatedAt);
-        var asked = _services.Lookups;
-
-        // It does now. Opened again at once, what's kept is the answer, without asking.
-        _services.Hasheous[Md5(pond[0].Data)] = "Pixel Pond";
-        Assert.Null((await OpenAsync()).Summary);
-        Assert.Equal(asked, _services.Lookups);
-
-        // Opened later, it's asked again, though what it found, nothing, would have been kept for a month.
-        Age();
-        info = await OpenAsync();
-        Assert.Equal("Pixel Pond\n\nA pond of pixels.", info.Summary);
-        Assert.NotNull(info.CoverUpdatedAt);
-        Assert.Equal(asked + 1, _services.Lookups);
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
-
-        // A lookup that finds nothing, as when a source is down, leaves what was found, and the same cover isn't new.
-        _services.Hasheous.Clear();
-        Age();
-        var again = await OpenAsync();
-        Assert.Equal(asked + 2, _services.Lookups);
-        Assert.Equal(info.Summary, again.Summary);
-        Assert.Equal(["IGDB", "Wikipedia"], again.Links.Select(l => l.Site));
-        Assert.Equal(info.CoverUpdatedAt, again.CoverUpdatedAt);
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
-
-        // As if the game were last looked up an hour ago.
-        void Age()
-        {
-            using var scope = _factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<Romdex.Core.Data.RomdexDbContext>();
-            foreach (var art in db.DumpArt)
-                art.LookedUpAt -= TimeSpan.FromHours(1);
-            foreach (var about in db.GameAbout)
-                about.LookedUpAt -= TimeSpan.FromHours(1);
-            db.SaveChanges();
-        }
     }
 
     [Fact]
@@ -317,11 +266,11 @@ public sealed class PlayTests : IDisposable
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.thegamesdb", Settings: JsonSerializer.SerializeToElement(new { apiKey = "tgdb-test" })));
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond"));
 
-        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
-        // TheGamesDB's name and summary, as it's first; and Wikipedia's review scores, by the article Hasheous linked.
-        Assert.Equal("Pixel Pond Deluxe", (await _api.GetTitleAsync(title.Id))!.KnownAs);
+        // TheGamesDB's cover and summary, as it's first; and Wikipedia's review scores, by the article Hasheous linked.
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
+        var info = await AboutAsync("Pixel Pond");
         Assert.Equal("TheGamesDB", info.SummarySource);
         Assert.Contains(info.Scores, s => s.Reviewer == "Metacritic");
         Assert.Contains(info.Links, l => l.Site == "IGDB");
@@ -339,9 +288,9 @@ public sealed class PlayTests : IDisposable
         _services.HasheousLinksWikipedia = false;
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        await CoverAsync(LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond")));
 
-        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        var info = await AboutAsync("Pixel Pond");
         Assert.Equal(("Wikipedia", "https://en.wikipedia.org/wiki/Pixel_Pond"), (info.SummarySource, info.SummaryUrl));
     }
 
@@ -354,12 +303,12 @@ public sealed class PlayTests : IDisposable
         _services.LibretroBoxes.Add("Paper Kite (USA)");
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.libretro-thumbnails"));
-        var title = Assert.Single((await _api.SearchCatalogueAsync("kite")).Items);
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Paper Kite"));
 
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
         Assert.Contains("/Nintendo - Game Boy/Named_Boxarts/Paper Kite (USA).png", _services.Pictures);
         // It's the cover, not one of the game's pictures.
-        var info = await WaitAsync(async () => (await _api.GetGameInfoSoFarAsync(title.Id))!, i => !i.Loading);
+        var info = await AboutAsync("Paper Kite");
         Assert.DoesNotContain(info.Images, i => i.Kind == "box");
     }
 
@@ -372,10 +321,10 @@ public sealed class PlayTests : IDisposable
         _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
         await SetUpAsync();
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.libretro-thumbnails"));
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var edition = await EditionAsync("Pixel Pond");
 
         // libretro has the title screen of both, and play of only the European one.
-        var info = (await _api.GetGameInfoAsync(title.Id))!;
+        var info = await AboutAsync("Pixel Pond");
         Assert.Equal(["title", "screenshot"], info.Images.Select(i => i.Kind));
         Assert.All(info.Images, i => Assert.Equal("libretro thumbnails", i.Source));
         using var client = _factory.CreateSignedInClient();
@@ -388,7 +337,7 @@ public sealed class PlayTests : IDisposable
         Assert.Equal(2, _services.Pictures.Count);
         // Its boxes, title screens and screenshots, each listed once.
         Assert.Equal(3, _services.LibretroLists);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"api/v1/titles/{title.Id}/images/2")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"api/v1/about/{edition}/images/2")).StatusCode);
     }
 
     [Fact]
@@ -400,16 +349,13 @@ public sealed class PlayTests : IDisposable
         await SetUpAsync();
         _services.TheGamesDb = Md5(pond[0].Data);
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.thegamesdb", Settings: JsonSerializer.SerializeToElement(new { apiKey = "tgdb-test" })));
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond"));
 
-        // Its cover and name, by the dump's hash, once it's been looked up: a cover asked for just as the lookup
-        // finishes can miss it.
-        await WaitAsync(async () => (await _api.GetTitleAsync(title.Id))!.KnownAs, k => k is not null);
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
-        Assert.Equal("Pixel Pond Deluxe", (await _api.GetTitleAsync(title.Id))!.KnownAs);
+        // Its cover, by the dump's hash.
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
 
         // What it is, with the names of what it gives by ID, and its title screen before its screenshots.
-        var info = (await _api.GetGameInfoAsync(title.Id))!;
+        var info = await AboutAsync("Pixel Pond");
         Assert.Equal(("A pond of pixels.", "TheGamesDB", "https://thegamesdb.net/game.php?id=53"), (info.Summary, info.SummarySource, info.SummaryUrl));
         Assert.Equal([new ReleaseDate(null, "1998-06-01", null)], info.Released);
         Assert.Equal(["Lilypad Soft"], info.Developers);
@@ -440,14 +386,13 @@ public sealed class PlayTests : IDisposable
         _services.ScreenScraper = Md5(pond[0].Data);
         await _api.AddPluginAsync(new AddPlugin("romdex.metadata.screenscraper",
             Settings: JsonSerializer.SerializeToElement(new { devId = "dev", devPassword = "devpass", username = "frog", password = "ribbit" })));
-        var title = (await _api.ListAllTitlesAsync(have: true)).Items.Single();
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Pixel Pond"));
 
-        // Its cover and its name as ScreenScraper has it, by the dump's hashes.
-        Assert.Equal(FakeServices.Png, await CoverAsync(title.Cover!));
-        Assert.Equal("Pixel Pond Deluxe", (await _api.GetTitleAsync(title.Id))!.KnownAs);
+        // Its cover, by the dump's hashes.
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
 
         // What it is, in English, with the ratings the page has marks for.
-        var info = (await _api.GetGameInfoAsync(title.Id))!;
+        var info = await AboutAsync("Pixel Pond");
         Assert.Equal(("A pond of pixels.", "ScreenScraper"), (info.Summary, info.SummarySource));
         Assert.Equal([new ReleaseDate("Japan", "1998-03-01", null), new ReleaseDate("North America", "1998-06-01", null)], info.Released);
         Assert.Equal(["Lilypad Soft"], info.Developers);
@@ -492,17 +437,30 @@ public sealed class PlayTests : IDisposable
 
     private async Task SetUpAsync()
     {
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         await RunAsync(await _api.ScanLibraryAsync());
     }
 
+    // A DAT title's first dump, on a DAT's system when given: how to play it.
     private async Task<PlayInfo> PlayAsync(string name, string? system = null)
     {
-        var systems = (await _api.ListSystemsAsync()).ToDictionary(s => s.Id, s => s.Name);
-        var title = (await _api.ListAllTitlesAsync(q: name)).Items.Single(t => system is null || systems[t.SystemId] == system);
-        var detail = (await _api.GetTitleAsync(title.Id))!;
-        return (await _api.GetPlayAsync(detail.Dumps[0].Id))!;
+        var title = (await _factory.SystemsAsync()).Where(s => system is null || s.Summary.Name == system).SelectMany(s => s.Titles).Single(t => t.Name == name);
+        return (await _api.GetPlayAsync(title.Dumps[0].Id))!;
     }
+
+    // A game on the Game Boy, kept, with the DAT's titles of its name linked to it, as identifying the library does
+    // when a catalogue plugin is on.
+    private async Task<Guid> EditionAsync(string name)
+    {
+        var edition = await _api.EditionAsync(name, "GB");
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<EditionDumps>().LinkAsync(CancellationToken.None, [edition]);
+        return edition;
+    }
+
+    // A game's page on the Game Boy: what it is, once there's no more to come.
+    private Task<GameInfo> AboutAsync(string name) =>
+        WaitAsync(async () => (await _api.GetCatalogueGameInfoSoFarAsync(name, "GB"))!, i => !i.Loading);
 
     // A link on the player page, which is relative to the page.
     private static string Under(string playerUrl, string relative) =>

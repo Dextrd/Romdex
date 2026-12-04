@@ -308,21 +308,21 @@ public sealed class AccessTests : IDisposable
         var admin = new RomdexClient(_factory.CreateSignedInClient());
         var game = Guid.NewGuid();
         // There's no such game.
-        Assert.Equal(HttpStatusCode.NotFound, (await Assert.ThrowsAsync<RomdexApiException>(() => admin.SetMarkAsync(MarkKind.Game, game, new SetMark(true)))).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Assert.ThrowsAsync<RomdexApiException>(() => admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(true)))).Status);
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
-            var system = new CatalogueSystem { Name = "Test - Starred", Source = "other", DatVersion = "1", PluginSystemId = "starred" };
-            db.Systems.Add(system);
-            db.Titles.Add(new Title { Id = game, SystemId = system.Id, Name = "Star Fox Hunt", Key = "star fox hunt" });
+            var platform = new Platform { Key = "GB", Name = "Game Boy" };
+            var made = new Game { Scheme = "local", SourceId = "star-fox-hunt", Name = "Star Fox Hunt" };
+            db.AddRange(platform, made, new Edition { Id = game, GameId = made.Id, PlatformId = platform.Id });
             await db.SaveChangesAsync();
         }
 
-        var starred = await admin.SetMarkAsync(MarkKind.Game, game, new SetMark(Starred: true));
+        var starred = await admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(Starred: true));
         Assert.NotNull(starred!.StarredAt);
-        var rated = await admin.SetMarkAsync(MarkKind.Game, game, new SetMark(Rating: 4));
+        var rated = await admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(Rating: 4));
         Assert.Equal((4, starred.StarredAt), (rated!.Rating, rated.StarredAt));
-        var tooMany = await Assert.ThrowsAsync<RomdexApiException>(() => admin.SetMarkAsync(MarkKind.Game, game, new SetMark(Rating: 6)));
+        var tooMany = await Assert.ThrowsAsync<RomdexApiException>(() => admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(Rating: 6)));
         Assert.Equal(HttpStatusCode.BadRequest, tooMany.Status);
 
         // Someone else's are their own.
@@ -332,8 +332,8 @@ public sealed class AccessTests : IDisposable
         Assert.Equal(game, Assert.Single(await admin.ListMarksAsync()).Id);
 
         // Unstarred and unrated, it has no mark.
-        await admin.SetMarkAsync(MarkKind.Game, game, new SetMark(Starred: false));
-        Assert.Null(await admin.SetMarkAsync(MarkKind.Game, game, new SetMark(Rating: 0)));
+        await admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(Starred: false));
+        Assert.Null(await admin.SetMarkAsync(MarkKind.Edition, game, new SetMark(Rating: 0)));
         Assert.Empty(await admin.ListMarksAsync());
     }
 

@@ -82,7 +82,7 @@ public sealed class EditionDownloadTests : IDisposable
         var request = await SettleAsync(Assert.Single(started.Requests!).Id);
 
         Assert.Equal(RequestState.Done, request.State);
-        Assert.Equal(("Kite Story: Return", edition), (request.Title.Name, request.Edition!.Id));
+        Assert.Equal(("Kite Story: Return", edition), (request.Game.Name, request.Edition!.Id));
         Assert.Equal(("1", "GB"), (request.Edition.CatalogueId, request.Edition.Platform));
         // The retriever was asked for the game by its name, on the platform, in the formats it takes.
         var target = Assert.Single(_plugin.Searches).Target;
@@ -239,7 +239,7 @@ public sealed class EditionDownloadTests : IDisposable
 
     private async Task SetUpAsync()
     {
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         await RunAsync(await _api.ScanLibraryAsync());
         await _api.AddPluginAsync(new AddPlugin(Endpoint: FakeRetriever.Endpoint));
     }

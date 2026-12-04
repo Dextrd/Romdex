@@ -7,8 +7,8 @@
 <PageTitle>@(_platform?.Name ?? Key) · Romdex</PageTitle>
 
 @*
-    A platform's games you have, as the catalogue sees them, from the Library's Platforms tab: the catalogue's
-    counterpart of a system's page.
+    A platform's games you have, as the catalogue sees them, from the Library's Platforms tab, with its BIOS files,
+    region tiers and filing.
 *@
 <p class="small"><a href="">Library</a></p>
 <h1>@(_platform?.Name ?? Key)</h1>
@@ -48,6 +48,64 @@ else
     }
 }
 
+@if (_bios is { } biosList && (biosList.Items.Count > 0 || biosList.Needed is not null))
+{
+    var held = biosList.Items.Where(b => b.Status != DumpStatus.Missing).ToList();
+    var missing = biosList.Items.Where(b => b.Status == DumpStatus.Missing).ToList();
+    <h2>BIOS and firmware</h2>
+    @if (biosList.Needed is { } need)
+    {
+        var names = string.Join(" or ", need.Files);
+        <p class="small bios-need">
+            @if (need.Ready)
+            {
+                <span class="badge owned">Ready</span> <span>The library has a BIOS the browser's emulator can use.</span>
+            }
+            else if (need.Required)
+            {
+                <span class="badge missing">Needed</span> <span>Games won't start in the browser without a BIOS. The emulator looks for @names.</span>
+            }
+            else
+            {
+                <span class="badge neutral">Optional</span> <span>The browser's emulator plays most games without a BIOS, using a stand-in, and more with one. It looks for @names.</span>
+            }
+        </p>
+    }
+    <p class="muted small">The BIOS and firmware the verifiers list for this platform. Emulators need some of them to start games.</p>
+    @if (held.Count > 0)
+    {
+        <div class="card">
+            <table class="table">
+                <tbody>
+                    @foreach (var bios in held)
+                    {
+                        <tr>
+                            <td>@bios.Name</td>
+                            <td><span class="badge @Format.Badge(bios.Status)">@(bios.Status == DumpStatus.Good ? "Verified" : bios.Status.ToString())</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    @if (missing.Count > 0)
+    {
+        <details>
+            <summary>Not in the library (@missing.Count)</summary>
+            <div class="card">
+                <table class="table">
+                    <tbody>
+                        @foreach (var bios in missing)
+                        {
+                            <tr><td>@bios.Name</td><td class="muted small">@string.Join(", ", bios.Regions)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    }
+}
+
 <h2>Regions</h2>
 <RegionPreferences Platform="@Key" OnSaved="() => LoadEditionsAsync(Math.Max(_editions.Count, PageSize))" />
 
@@ -66,6 +124,7 @@ else
     private static readonly IReadOnlyList<(string Key, string Label)> Sorts = [("name", "Name"), (Added, "Recently added")];
 
     private LibraryPlatform? _platform;
+    private BiosList? _bios;
     private LibraryEditionPage? _page;
     private List<LibraryEdition> _editions = [];
     private string _query = "";
@@ -100,8 +159,9 @@ else
         {
             _platform = (await Api.ListLibraryPlatformsAsync()).FirstOrDefault(p => p.Key.Equals(Key, StringComparison.OrdinalIgnoreCase));
             await LoadEditionsAsync(Math.Max(_editions.Count, PageSize));
+            _bios = await Api.ListPlatformBiosAsync(Key);
         }
-        catch (HttpRequestException)
+        catch (Exception e) when (e is HttpRequestException or RomdexApiException)
         {
             // Keep what's shown; the next event tries again.
         }

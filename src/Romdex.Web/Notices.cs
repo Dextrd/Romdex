@@ -5,7 +5,7 @@ namespace Romdex.Web;
 /// <summary>What a notification is about, each kind of which can be turned off under Appearance.</summary>
 public enum NoticeKind
 {
-    /// <summary>A long task finishing: a scan, a catalogue update, an import, formatting.</summary>
+    /// <summary>A long task finishing: a scan, a verifier update, an import, formatting.</summary>
     Task,
 
     /// <summary>Something you asked for finishing: in the library, to review, or failed.</summary>

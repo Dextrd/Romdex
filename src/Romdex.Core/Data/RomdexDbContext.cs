@@ -227,7 +227,6 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
         modelBuilder.Entity<Download>(e =>
         {
             e.HasOne<PluginInstance>().WithMany().HasForeignKey(i => i.PluginInstanceId).OnDelete(DeleteBehavior.SetNull);
-            e.HasOne<Title>().WithMany().HasForeignKey(i => i.TitleId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Edition>().WithMany().HasForeignKey(i => i.EditionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Dump>().WithMany().HasForeignKey(i => i.WantedDumpId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(i => new { i.State, i.CreatedAt });
@@ -255,7 +254,6 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
 
         modelBuilder.Entity<Request>(e =>
         {
-            e.HasOne<Title>().WithMany().HasForeignKey(r => r.TitleId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Dump>().WithMany().HasForeignKey(r => r.DumpId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Edition>().WithMany().HasForeignKey(r => r.EditionId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.State, r.UpdatedAt });

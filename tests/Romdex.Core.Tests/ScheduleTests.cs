@@ -105,7 +105,7 @@ public sealed class ScheduleTests : IDisposable
         Assert.NotNull(last?.FinishedAt);
         Assert.Equal(ScheduledStepState.Done, last.Steps[0].State);
         Assert.Equal(ScheduledStepState.Done, last.Steps[1].State);
-        Assert.Single(await _api.ListSystemsAsync());
+        Assert.Single(await _factory.SystemsAsync());
         Assert.Equal((ScheduledStepState.Done, "No fetches had failed"), (last.Steps[2].State, last.Steps[2].Detail));
 
         // The same window doesn't run again.
@@ -118,7 +118,7 @@ public sealed class ScheduleTests : IDisposable
     {
         _dats.Dump("Test - Handheld", "Hopper Quest (USA)", [".gb"]);
         _dats.WriteDats();
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         var settings = (await _api.GetSchedulesAsync()).Settings;
         var now = DateTime.UtcNow;
         await _api.SaveSchedulesAsync(settings with
@@ -129,11 +129,14 @@ public sealed class ScheduleTests : IDisposable
         });
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
-        var title = await db.Titles.SingleAsync();
+        var platform = new Platform { Key = "GB", Name = "Game Boy" };
+        var game = new Game { Scheme = "local", SourceId = "hopper-quest", Name = "Hopper Quest" };
+        var edition = new Edition { GameId = game.Id, PlatformId = platform.Id };
+        db.AddRange(platform, game, edition);
         // With no retriever set up, each one looked for again fails again at once.
         var failed = Enumerable.Range(0, 5).Select(i => new Request
         {
-            TitleId = title.Id, State = RequestState.Failed, Message = "Nothing was offered.", UpdatedAt = now.AddMinutes(i),
+            EditionId = edition.Id, State = RequestState.Failed, Message = "Nothing was offered.", UpdatedAt = now.AddMinutes(i),
         }).ToList();
         db.Requests.AddRange(failed);
         await db.SaveChangesAsync();

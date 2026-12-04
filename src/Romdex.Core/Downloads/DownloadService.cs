@@ -27,11 +27,10 @@ public sealed class DownloadService(
     ILogger<DownloadService> logger)
 {
     /// <summary>Asks a plugin to stage a candidate, and adds it as an item that's fetching.</summary>
-    /// <param name="titleId">The title it's for, when someone asked for one.</param>
     /// <param name="replaces">Library files it replaces, deleted once it's filed and verifies.</param>
     /// <param name="requestId">The request it's an attempt for, if any.</param>
     /// <param name="editionId">The game on a platform it's for, when someone asked for one by the catalogue.</param>
-    public async Task<Download> FetchAsync(PluginInstance instance, Candidate candidate, RetrievalTarget? target, Guid? titleId, Guid? dumpId, CancellationToken ct,
+    public async Task<Download> FetchAsync(PluginInstance instance, Candidate candidate, RetrievalTarget? target, Guid? dumpId, CancellationToken ct,
         IReadOnlyList<Guid>? replaces = null, Guid? requestId = null, Guid? editionId = null)
     {
         var item = new Download
@@ -41,7 +40,6 @@ public sealed class DownloadService(
             CandidateId = candidate.CandidateId,
             Name = candidate.Name,
             CandidateJson = JsonSerializer.Serialize(candidate, RetrievalJson.Options),
-            TitleId = titleId,
             EditionId = editionId,
             WantedDumpId = dumpId,
             Replaces = replaces is { Count: > 0 } ? string.Join('|', replaces) : null,
@@ -140,7 +138,7 @@ public sealed class DownloadService(
                 .Select(i => i.CandidateId).ToListAsync(ct);
             foreach (var candidate in listed.Where(c => !seen.Contains(c.CandidateId)))
             {
-                await FetchAsync(instance, candidate, null, null, null, ct);
+                await FetchAsync(instance, candidate, null, null, ct);
                 added++;
             }
         }
@@ -229,8 +227,7 @@ public sealed class DownloadService(
             return false;
         }
         var candidate = JsonSerializer.Deserialize<Candidate>(item.CandidateJson, RetrievalJson.Options)!;
-        var target = item.EditionId is { } editionId ? await targets.ForEditionAsync(editionId, item.WantedDumpId, ct)
-            : item.TitleId is { } titleId ? await targets.ForAsync(titleId, item.WantedDumpId, ct) : null;
+        var target = item.EditionId is { } editionId ? await targets.ForEditionAsync(editionId, item.WantedDumpId, ct) : null;
         MakeStaging(item);
         item.State = DownloadState.Fetching;
         item.Message = null;
@@ -416,7 +413,7 @@ public sealed class DownloadSignal
 /// What the plugins are told to find for a title: its dumps in the order you'd want them, by the system's region tiers,
 /// without those only of regions never to be fetched, unless one of those is the dump asked for.
 /// </summary>
-public sealed class RetrievalTargets(RomdexDbContext db, LibraryViewBuilder views, Catalogue.Preferences preferences, LibraryEditions editions,
+public sealed class RetrievalTargets(RomdexDbContext db, Catalogue.Preferences preferences, LibraryEditions editions,
     Catalogue.PlatformFormats formats)
 {
     /// <summary>
@@ -476,45 +473,6 @@ public sealed class RetrievalTargets(RomdexDbContext db, LibraryViewBuilder view
             released,
             takes,
             prefs.VerifiedOnly);
-    }
-
-    /// <param name="regions">Only dumps of any of these regions, or World; null or empty for every region.</param>
-    /// <param name="includeNever">Dumps only of regions never to be fetched too.</param>
-    public async Task<RetrievalTarget?> ForAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null,
-        bool includeNever = false)
-    {
-        var title = await db.Titles.AsNoTracking().Include(t => t.System).FirstOrDefaultAsync(t => t.Id == titleId, ct);
-        if (title is null)
-            return null;
-        var dumps = await db.Dumps.AsNoTracking().Include(d => d.Files).Where(d => d.TitleId == titleId).ToListAsync(ct);
-        var owner = title.System!.BiosForId is { } parentId ? await db.Systems.AsNoTracking().FirstAsync(s => s.Id == parentId, ct) : title.System;
-        var (prefs, _) = await preferences.GetAsync(owner.Name, ct);
-        var view = (await views.GetAsync(owner.Id, ct))?.ById.GetValueOrDefault(titleId);
-        // The releases as 1G1R ranks them, the one it prefers first; a dump the views don't have goes last.
-        var order = view is null ? [] : LibraryViewBuilder.Rank(view.Dumps.GroupBy(d => d.Release).Select(g => g.ToList()), prefs)
-            .SelectMany(r => r).Select(d => d.Id).ToList();
-        if (view?.Preferred is { } preferred)
-            order = [.. order.Where(id => view.Dumps.Any(d => d.Id == id && d.Release == preferred.Release)), .. order.Where(id => !view.Dumps.Any(d => d.Id == id && d.Release == preferred.Release))];
-        int Place(Dump d) => order.IndexOf(d.Id) is var at and >= 0 ? at : int.MaxValue;
-        var wanted = dumpId is { } id ? dumps.FirstOrDefault(d => d.Id == id)?.Name : null;
-        var ordered = dumps
-            .Where(d => d.Name == wanted || (includeNever || prefs.TierOf(Split(d.Regions)) != RegionTier.Never) && Covers(d, regions))
-            .OrderBy(Place).ThenBy(d => d.Name, StringComparer.Ordinal);
-        return new RetrievalTarget(title.System.Name, title.Name, ordered.Select(d => new TargetDump(
-                d.Name, Split(d.Regions), d.Serial,
-                d.Files.OrderBy(f => f.Name, StringComparer.Ordinal).Select(f => new TargetFile(f.Name, f.Size, f.Crc32, f.Md5, f.Sha1)).ToList()))
-            .ToList(), wanted);
-    }
-
-    /// <summary>
-    /// The names of a title's dumps that aren't to be fetched for this: only of regions never to be fetched, or not of
-    /// the regions asked for; the dump asked for always is.
-    /// </summary>
-    public async Task<IReadOnlySet<string>> OutsideAsync(Guid titleId, Guid? dumpId, CancellationToken ct, IReadOnlyList<string>? regions = null)
-    {
-        var all = await db.Dumps.AsNoTracking().Where(d => d.TitleId == titleId).Select(d => d.Name).ToListAsync(ct);
-        var target = await ForAsync(titleId, dumpId, ct, regions);
-        return all.Except(target?.Dumps.Select(d => d.Name) ?? []).ToHashSet(StringComparer.Ordinal);
     }
 
     private static IReadOnlyList<string> Split(string regions) => regions.Length == 0 ? [] : regions.Split(',');

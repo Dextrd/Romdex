@@ -77,7 +77,7 @@ public sealed record LogSettings
     /// <summary>Days the backup files under <c>data/logs</c> are kept, from 1 to 3650; at least <see cref="MemoryDays"/>.</summary>
     public int FileDays { get; init; } = 30;
 
-    /// <summary>Days a finished task's list (what a scan, format or catalogue update did, row by row) is kept, from 1 to 3650.</summary>
+    /// <summary>Days a finished task's list (what a scan, format or verifier update did, row by row) is kept, from 1 to 3650.</summary>
     public int TaskDays { get; init; } = 30;
 }
 

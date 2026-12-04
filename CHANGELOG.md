@@ -19,42 +19,37 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   name finds no game does the DAT say which it is. A file whose region nothing says waits in Review, where you can link
   it with its region or with none. Hashes that say another region flag the link. Each DAT title is linked to its game,
   and a game's regions are the catalogue's and the DATs' combined.
-- With a catalogue plugin on, Review has three tabs. **Matching** is files with no game, or whose hashes say another
+- Review has three tabs. **Matching** is files with no game, or whose hashes say another
   game or region, with the files you deferred or hid. **File problems** is one list of files that failed
   verification, are no longer verified, are missing files, or can't be read. **Couldn't fetch** is as before. Files
   are no longer matched to a dump by hand: approving or keeping one defers it, still linked to its game.
-- With a catalogue plugin on, **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers
-  update on their schedule, or now with **Update** on each in Plugins.
-- With a catalogue plugin on, the Library is what you have as the catalogue sees it: **Platforms** (each opening its
-  games) and **Games**, one for each platform, with its cover, the regions your copies are from, and whether a verifier
-  vouches for one. A game opens a first page of its own, with its regions, the catalogue's and the verifiers'
-  together.
-- With a catalogue plugin on, every game has a page on each platform it came out on, whether or not you have it:
-  your copies and whether each is verified, its regions and release dates, and the verifiers' dumps of it, with Get
-  for one you don't have. **Search** asks the catalogue live, on one platform or any, and marks what you have. A DAT
-  dump's page, from Review or Activity, opens its game's page instead.
+- **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers update on their schedule,
+  or now with **Update** on each in Plugins.
+- The Library is what you have as the catalogue sees it: **Platforms** (each opening its games) and **Games**, one
+  for each platform, with its cover, the regions your copies are from, and whether a verifier vouches for one.
+- Every game has a page on each platform it came out on, whether or not you have it: your copies and whether each is
+  verified, its regions and release dates, and the verifiers' dumps of it, with Get for one you don't have. **Search**
+  asks the catalogue live, on one platform or any, and marks what you have. Review and Activity link to games' pages.
 - Catalogue plugins can give each game's cover (catalogue contract 1.1), and IGDB does. Where the catalogue has none,
   a metadata plugin's is used. Games kept before this are looked up again for theirs.
 - API: `GET /catalogue/games/{id}/platforms/{platform}` and `GET /editions/{id}` give a game's page;
-  `GET /catalogue/games/{id}/cover` a catalogue game's cover; `GET /catalogue/platforms` the platforms it has;
-  `GET /titles/{id}/game` the game a DAT title is. Searching the catalogue says which platforms you have each game on.
-- API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`. The old path still answers
-  until the old endpoints are removed.
+  `GET /catalogue/games/{id}/cover` a catalogue game's cover; `GET /catalogue/platforms` the platforms it has.
+  Searching the catalogue says which platforms you have each game on.
+- API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`.
 - A catalogue plugin is now needed: setup asks for one first, and the Library, Search and Review say so while none is
   on. The DAT folder and Redump are optional verifiers; setup's Games step is the library folder and your regions.
 - On a game's page you can star and rate it, put it on your wishlist in a region or any, and ignore it; with what it's
   about, its reviews and its screenshots. Stars and ratings are for the game on every platform, or, with the new
   setting in Settings → Appearance, for each platform separately. The Library's Games can show only those you starred,
   and each has a dot for how well your copies fit your regions.
-- Region preferences and filing are kept by platform, shared by all its DATs, on each platform's page. Setting them on
-  a DAT system's page sets its platform's.
+- Region preferences and filing are kept by platform, shared by all its DATs, on each platform's page.
 - Upgrading moves what was kept by DAT title onto the catalogue's games once, after the library is first identified:
   wishlists, ignores, stars and ratings, files matched to a dump by hand, and each DAT's region preferences and filing.
   What it couldn't find, and where two became one, is listed on the Tools page.
 - API: `PUT /catalogue/games/{id}/platforms/{platform}/mark`, `POST` and `DELETE …/ignore` and `GET …/about`;
   `GET` and `PUT /marks/settings`; `GET`, `PUT` and `DELETE /platforms/{key}/preferences`; `GET` and `PUT
   /platforms/{key}/filing` and `GET /platforms/{key}/filing/formats`; `GET /catalogue/migration`. The wishlist takes a
-  catalogue game, platform and region, and `DELETE /wishlist/{id}` takes an edition's ID too. `GET /library/editions`
+  catalogue game, platform and region, and `DELETE /wishlist/{id}` an edition's ID. `GET /library/editions`
   takes `starred`.
 - Getting a game asks the retrievers for it by its name on a platform, as the catalogue names it (retrieval contract
   1.1), with the regions it came out in and the formats the platform takes. Their offers are tried in the order of the
@@ -73,7 +68,25 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - API: `POST /editions/{id}/get` and `POST /editions/{id}/offers`; `POST /catalogue/games/{id}/platforms/{platform}/get`.
   Requests and arrivals say the game and platform they're for (`edition`), and an arrival filed by its name where it
   went (`filed`). `GET /play/{id}` takes a library file's ID. Hold reasons `Unverified` and `WrongFormat`. The igir
-  worker has `POST /v1/place`. Requests and downloads started before this finish the old way.
+  worker has `POST /v1/place`.
+- A DAT's titles, its own grouping of a game's dumps, are no longer shown anywhere: games are the catalogue's, on each
+  platform. Each title is still worked out when the DAT is imported, from its parent/clone data, then Retool's clone
+  lists, then Romdex's reading of the names, and linked to its game by name, so the verifiers can check your copies.
+- The DAT update is now **Verifier update**, scheduled as **Update the verifiers**.
+- A platform's page lists its BIOS and firmware files, from its DATs, and the one its player in the browser needs.
+- A game's cover still being looked up from a metadata plugin now appears once it's found, rather than staying blank.
+
+### Removed
+
+- The pages of DAT titles and systems, the Library's and Review's views from before the catalogue, and linking a file to
+  a dump by hand. Ignoring a DAT title, choosing its preferred dump, wishing for a system's missing games, and the
+  igir-style report of a system go with them.
+- API: `/systems/…`, `/titles/…`, `GET /catalogue/search`, `GET /library/missing`, `GET /library/unknown`,
+  `GET /review/matching`, `/review/links`, `GET /review/set-aside`, and filing and format preview by DAT system. Use
+  `GET /platforms/{key}/bios`, `GET /review/arrivals/unmatched` (held arrivals that match nothing),
+  `POST /covers/status` and `POST /verifiers/update` (was `POST /catalogue/refresh`). Requests, arrivals, the wishlist
+  and marks are by game on a platform only: a request or arrival started for a DAT title moves to its game, and a
+  request for a title linked to no game is dropped.
 
 ## [0.1.0] - 2026-11-18
 

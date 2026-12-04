@@ -12,7 +12,7 @@ guide covers what the reference can't: how the pieces fit together.
 - [Getting a key](#getting-a-key)
 - [Scopes](#scopes)
 - [IDs](#ids)
-- [Systems, titles and dumps](#systems-titles-and-dumps)
+- [Games, platforms and dumps](#games-platforms-and-dumps)
 - [The library](#the-library)
 - [Downloads](#downloads)
 - [Playing](#playing)
@@ -29,7 +29,7 @@ choosing what it may do, and gives it to your app. A key belongs to whoever made
 may: if their permissions shrink, or they're removed, so does the key. Send it on every call in the `X-Api-Key` header:
 
 ```bash
-curl -H "X-Api-Key: rdx_..." http://romdex.local:8788/api/v1/systems
+curl -H "X-Api-Key: rdx_..." http://romdex.local:8788/api/v1/library/platforms
 ```
 
 Where a header can't be set, such as a browser's `EventSource`, pass it as the `apikey` query parameter instead.
@@ -50,12 +50,12 @@ Each key has one or more scopes, the same permissions users are given:
 
 | Scope | Allows |
 | --- | --- |
-| `read` | Browsing the systems, the catalogue and the library, what's arriving, tasks, and following `GET /events` |
-| `download` | Fetching, accepting, rejecting and retrying downloads; setting each system's 1G1R preferences; ignoring titles and choosing a dump |
+| `read` | Browsing the catalogue and the library, what's arriving, tasks, your wishlist, stars and ratings, and following `GET /events` |
+| `download` | Getting games, and accepting, rejecting and retrying downloads; setting each platform's region tiers; ignoring games |
 | `play` | Playing games in the browser, and opening them in the connected app |
-| `review` | Looking over unknown files and bad dumps, and sending them back through Downloads |
-| `files` | Changing how each system's games are filed: folder layout and storage format |
-| `scan` | Scanning the library, updating the catalogue, and pausing, cancelling and moving tasks |
+| `review` | Linking files to their games, looking over files that failed verification, and sending them back through Downloads |
+| `files` | Changing how each platform's games are filed: folder layout and storage format |
+| `scan` | Scanning the library, updating the verifiers, and pausing, cancelling and moving tasks |
 | `settings` | Reading and changing settings and plugins, and reading the log |
 | `keys` | Making and revoking API keys, and managing webhooks |
 | `users` | Adding, changing and removing users |
@@ -72,54 +72,46 @@ Calling something your key can't do gives `403`, with the scope it needed:
 
 ## IDs
 
-Romdex IDs are GUIDs, and stable: a system, title or dump keeps its ID when its DAT is updated, as long as the DAT
-still lists it. They aren't No-Intro's or Redump's own numbers. What identifies a dump everywhere is its files'
-hashes, which each dump carries: CRC32, MD5 and SHA-1, as the DAT gives them.
+Romdex IDs are GUIDs, and stable. Games come from the catalogue plugin, such as IGDB, and keep the catalogue's own
+ID for them too (`catalogueId`); Romdex keeps only the games something of yours points to.
 
-The catalogue has three levels:
+- **Game**: one game, as the catalogue has it, such as *Ember Isle*, on every platform it came out on.
+- **Platform**: a console or computer, by Romdex's short name for it, such as `PS2` or `GB`.
+- **Edition**: a game on one platform. Your copies, the wishlist, requests and per-platform stars belong to an
+  edition; its page is `GET /catalogue/games/{catalogueId}/platforms/{platform}`, or `GET /editions/{id}` for one
+  Romdex keeps.
+- **Dump**: one verified copy a verifier's DAT lists, such as *Ember Isle (Japan)*, with its files and their hashes:
+  CRC32, MD5 and SHA-1. A disc's dump is its cue sheet and tracks. What identifies a dump everywhere is its hashes.
 
-- **System**: one DAT's worth, such as *Nintendo - Game Boy* or *Sony - PlayStation*, named as the DAT names it. A
-  DAT of only BIOS files, such as Redump's *Sony - PlayStation - BIOS Images*, belongs to its system rather than
-  being one of its own.
-- **Title**: a game, grouping its releases: every region, revision and disc of it.
-- **Dump**: one verified copy the DAT lists, such as *Ember Isle (Japan)*, with its files. A disc's dump is its cue
-  sheet and tracks; a game of several discs has a dump per disc.
-
-## Systems, titles and dumps
+## Games, platforms and dumps
 
 | Call | What |
 | --- | --- |
-| `GET /systems` | Every system, with how many of its titles are owned, partial, bad and missing |
-| `GET /systems/{id}/titles` | A system's titles, with each one's `status` and the dump 1G1R prefers. Filter by `status` and `q`, page with `skip` and `take` |
-| `GET /titles` | Every system's titles together, filtered the same way |
-| `GET /titles/{id}` | A title with every dump of it, their files and hashes, and where the library has them: a place counted by someone's link rather than the DAT's hashes has the link's `linkId`, as `GET /review/links` lists it |
-| `GET /catalogue/search?q=...` | Every game the DATs list, in the library or not, once each with its title on every system it's on (`titles`), owned when any is. Words can come in any order; regions and versions count, so `kart japan` finds Japanese releases |
-| `GET /systems/{id}/bios` | A system's BIOS files, and which of them its browser emulator looks for |
-| `GET /titles/{id}/cover` | Its cover, from a metadata plugin such as Hasheous, whether the library has the game or not. Looked up the first time it's asked for: `503` with `Retry-After` until then, `404` when there's none. Given as `cover` on every title, and on downloads and requests for the game they hold or ask for |
-| `GET /titles/{id}/about` | What the game is, from the metadata plugins: a summary, release dates, developers, publishers, genres, credits, review scores and links elsewhere. Looked up the first time it's asked for, which can take a few seconds, then kept, and looked up again each time it's asked for after ten minutes: with `partial=true`, what's kept comes at once, marked `loading`, and asking again gives what's new; `coverUpdatedAt` says when the cover last changed |
-| `POST /titles/covers/status` | For covers that answered `503`: a list of their paths in, and `ready`, `none` or `pending` for each out, so a page asks once for all of them |
+| `GET /catalogue/games/search?q=...` | Search the catalogue live, on one `platform` or any, with the platforms you have each game on |
+| `GET /catalogue/games/{id}/platforms/{platform}` | A game's page on a platform, whether you have it or not: its regions and release dates, your copies and whether a verifier vouches for each. `GET /editions/{id}` is the same by edition |
+| `GET /editions/{id}/dumps` | The verifiers' dumps of a game on a platform, with their files and hashes and where the library has them |
+| `GET …/platforms/{platform}/about` | What the game is, from the metadata plugins: a summary, release dates, developers, credits, review scores, age ratings, pictures and links. With `partial=true`, what's found so far comes at once, marked `loading` |
+| `GET /editions/{id}/cover`, `GET /catalogue/games/{id}/cover` | A game's cover: the catalogue's, else a metadata plugin's. `503` with `Retry-After` while a metadata plugin's is still being looked up, `404` when there's none |
+| `POST /covers/status` | For covers that answered `503`: a list of their paths in, and `ready`, `none` or `pending` for each out, so a page asks once for all of them |
+| `GET /platforms/{key}/bios` | A platform's BIOS and firmware files, from its verifiers' DATs, and which of them its browser emulator looks for |
+| `POST /verifiers/update` | Read the verifiers' DATs again, fetching new ones where a verifier fetches its own (`scan`) |
 
-A title's `status` is `owned` (the library has a whole dump of it), `partial` (some discs of a release, not all),
-`bad` (files of it that don't verify, such as a disc with a track missing) or `missing`. A dump's is `good`,
-`incomplete`, `bad` or `missing`. Status is worked out from hashes each time, never from names.
-
-Each system has **1G1R preferences** ("one game, one ROM"): regions and languages in order, and which kinds of dump
-to leave out, such as demos. They decide which dump of a title is preferred, and which titles count as missing. They
-live at `GET /systems/{id}/preferences`, or `GET /preferences` for everyone's default. `PUT /titles/{id}/preferred`
-picks a dump by hand; `POST /titles/{id}/ignore` stops a title being listed as missing.
+The verifiers' DATs only check your copies: a copy whose hashes a DAT lists is verified. Each platform has **region
+tiers**, at `GET /platforms/{key}/preferences` (or `GET /preferences` for everyone's): the regions you want, those
+that will do, and those never to fetch. They decide which regions Get asks for and which offers come first.
 
 ## The library
 
 | Call | What |
 | --- | --- |
 | `GET /library` | How many files the library holds, how many match nothing, and when it was last scanned |
-| `GET /library/missing` | Titles not owned, across every system, after each system's preferences |
-| `GET /library/unknown` | Files that match nothing in the catalogue, and files that couldn't be read |
-| `GET /systems/{id}/report.csv` | Every dump in a system's DAT and whether the library has it, in the shape of igir's report |
+| `GET /library/platforms` | Each platform you have games on, with how many, and how many a verifier vouches for a copy of |
+| `GET /library/editions` | The games you have, on each platform: filter by `platform`, `q` or `starred`, page with `skip` and `take` |
+| `GET /library/files/{id}/game` | The game a file is linked to, how, and whether the verifiers agree; `PUT` links it by hand (`review`) |
 | `POST /library/scan` | Hash what's new or changed (`scan`). Asking while one is queued returns that one |
 
-Missing means games the DATs list that the library doesn't have: ones you own but haven't dumped, or haven't filed
-yet. A scan hashes each file once; later scans only hash what's new or changed. Romdex only reads the library: every
+After each scan, each file is linked to its game in the catalogue by its name, on its platform, and the verifiers
+check the link by its hashes. A scan hashes each file once; later scans only hash what's new or changed. Romdex only reads the library: every
 change to it goes through Downloads and the igir worker.
 
 ## Downloads
@@ -132,8 +124,10 @@ Which retrievers there are is up to whoever runs Romdex; Romdex itself comes wit
 | --- | --- |
 | `GET /downloads` | What's arrived, newest first, with how many are `waiting` for someone |
 | `GET /downloads/{id}` | One, with its files' hashes and what they matched |
-| `POST /titles/{id}/search` | Ask every retriever that searches for dumps of a title (`download`) |
-| `POST /downloads/fetch` | Have a retriever fetch one of the candidates it offered (`download`) |
+| `POST /editions/{id}/get` | Get a game on a platform: a request for each wanted region you're missing, or for a `region` or verifier's `dumpId` given, each trying the retrievers' offers in turn (`download`) |
+| `POST /editions/{id}/offers` | What every retriever that searches offers for it, best first (`download`) |
+| `POST /downloads/fetch` | Have a retriever fetch one of the candidates it offered, for an `editionId` (`download`) |
+| `GET /requests` | What you've asked for, each with its attempts |
 | `POST /downloads/{id}/accept`, `/reject`, `/retry` | Act on one that's held or failed (`download`) |
 
 A download's `state` moves `fetching` → `queued` → `working`, then stops at one of:
@@ -151,19 +145,20 @@ when one stops.
 
 ## Playing
 
-`GET /play/{dumpId}` (`play`) says how to play a dump the library has:
+`GET /play/{dumpId}` (`play`) says how to play a dump the library has, or, by a library file's ID, a copy no DAT
+knows:
 
 ```json
-{ "dumpId": "...", "titleId": "...", "name": "Ember Isle (Japan)", "playerUrl": "api/v1/play/.../player?exp=...&sig=...",
+{ "dumpId": "...", "editionId": "...", "name": "Ember Isle (Japan)", "playerUrl": "api/v1/play/.../player?exp=...&sig=...",
   "bios": "scph5501.bin", "app": "RomM" }
 ```
 
-- `playerUrl` opens the game in the browser, in the first player plugin that plays its system (EmulatorJS, built
+- `playerUrl` opens the game in the browser, in the first player plugin that plays its platform (EmulatorJS, built
   in), relative to the server. It needs no key, and stops working after 12 hours: get a fresh one rather than keeping
   it. Open it in a window or frame of its own.
-- `unplayable` comes instead when it can't play in the browser, saying why: no player plays the system, or none is set
+- `unplayable` comes instead when it can't play in the browser, saying why: no player plays the platform, or none is set
   up or working, the library doesn't have all of it, or it needs a BIOS the library lacks.
-- `bios` names the BIOS the player is given, when the system uses one.
+- `bios` names the BIOS the player is given, when the platform uses one.
 - `app` names the connected app, such as RomM, when there is one.
 
 `POST /play/{dumpId}/app` (`play`) gives the game's page in the connected app as `url`. When the app hasn't found it
@@ -211,7 +206,7 @@ Every event has the same envelope:
 | `download.filed` | A download is in the library | `{ download }` |
 | `download.needs_review` | A download is held for someone to look at | `{ download }` |
 | `download.failed` | A download failed | `{ download }` |
-| `task.completed` | A background task, such as a library scan or catalogue update, finished | `{ task }` |
+| `task.completed` | A background task, such as a library scan or verifier update, finished | `{ task }` |
 | `task.failed` | A background task failed | `{ task }` |
 | `ping` | Only from **Test** on a webhook | `{ message }` |
 

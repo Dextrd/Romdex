@@ -2,7 +2,7 @@
 @inject AuthState Auth
 
 @*
-    Region tiers, for everyone or for one platform (or, before the catalogue, one system), with Save; a platform's can go back to everyone's. Who may get games
+    Region tiers, for everyone or for one platform, with Save; a platform's can go back to everyone's. Who may get games
     may change them.
 *@
 @if (_value is null)
@@ -12,10 +12,10 @@
 else
 {
     <div class="card region-card">
-        @if (SystemId is not null || Platform is not null)
+        @if (Platform is not null)
         {
             <p class="muted small region-own">
-                @(_own ? $"This {What} has region tiers of its own." : $"This {What} follows everyone's region tiers, set under Settings → Regions. Change them here to give it its own.")
+                @(_own ? "This platform has region tiers of its own." : "This platform follows everyone's region tiers, set under Settings → Regions. Change them here to give it its own.")
             </p>
         }
         <RegionTiers Value="_value" ValueChanged="v => { _value = v; _saved = false; _changed = true; }" Disabled="@(!CanChange)" />
@@ -36,7 +36,7 @@ else
         {
             <div class="toolbar">
                 <button class="primary" disabled="@(_busy || !_changed)" @onclick="SaveAsync">@if (_busy) { <span class="spinner"></span> }Save</button>
-                @if ((SystemId is not null || Platform is not null) && _own)
+                @if (Platform is not null && _own)
                 {
                     <button disabled="@_busy" @onclick="ResetAsync">Follow everyone's</button>
                 }
@@ -47,15 +47,10 @@ else
 }
 
 @code {
-    /// <summary>The system whose own tiers these are; null for everyone's.</summary>
-    [Parameter] public Guid? SystemId { get; set; }
-
-    /// <summary>The platform whose own tiers these are, by its short name, such as <c>PS2</c>: shared by all its DATs.</summary>
+    /// <summary>The platform whose own tiers these are, by its short name, such as <c>PS2</c>; null for everyone's.</summary>
     [Parameter] public string? Platform { get; set; }
 
-    private string What => Platform is not null ? "platform" : "system";
-
-    /// <summary>Called once they're saved, such as for a page to show the system again.</summary>
+    /// <summary>Called once they're saved, such as for a page to show the platform again.</summary>
     [Parameter] public EventCallback OnSaved { get; set; }
 
     private SystemPreferences? _value;
@@ -74,11 +69,6 @@ else
             var info = await Api.GetPlatformPreferencesAsync(platform);
             (_value, _own) = (info.Preferences, info.Own);
         }
-        else if (SystemId is { } id)
-        {
-            var info = await Api.GetSystemPreferencesAsync(id);
-            (_value, _own) = (info.Preferences, info.Own);
-        }
         else
             _value = await Api.GetDefaultPreferencesAsync();
     }
@@ -92,11 +82,6 @@ else
             if (Platform is { } platform)
             {
                 var info = await Api.SetPlatformPreferencesAsync(platform, _value!);
-                (_value, _own) = (info.Preferences, info.Own);
-            }
-            else if (SystemId is { } id)
-            {
-                var info = await Api.SetSystemPreferencesAsync(id, _value!);
                 (_value, _own) = (info.Preferences, info.Own);
             }
             else
@@ -120,7 +105,7 @@ else
         _busy = true;
         try
         {
-            var info = Platform is { } platform ? await Api.ResetPlatformPreferencesAsync(platform) : await Api.ResetSystemPreferencesAsync(SystemId!.Value);
+            var info = await Api.ResetPlatformPreferencesAsync(Platform!);
             (_value, _own, _changed) = (info.Preferences, info.Own, false);
             await OnSaved.InvokeAsync();
         }

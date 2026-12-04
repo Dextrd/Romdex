@@ -31,7 +31,7 @@ public sealed class LibretroDatsFactory : IPluginFactory
         ContractVersion = ContractVersions.Index.ToString(),
         Description = "Fetches No-Intro's DATs for the cartridge systems you choose, as libretro keeps them for RetroArch, and checks for new versions "
                       + "every few days. libretro updates them every month or two, so they can trail DAT-o-MATIC's: a newer DAT dropped in the DAT "
-                      + "folder wins. With them, Retool's clone lists make one title of a game released under different names.",
+                      + "folder wins. With them, Retool's clone lists make one game of one released under different names.",
         Homepage = "https://github.com/libretro/libretro-database",
         Capabilities = [IndexCapabilities.FetchDats],
         Access = new PluginAccess { Network = ["raw.githubusercontent.com", "api.github.com"] },
@@ -125,7 +125,7 @@ public sealed class LibretroDats(HttpClient http, string folder, string baseUrl,
             // Not fetched yet: check libretro answers at all, with the first system's DAT, without downloading it.
             using var response = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, UrlOf(systems[0])), cancellationToken);
             return response.IsSuccessStatusCode
-                ? new HealthReport(HealthStatus.Healthy, $"libretro answers. Its DATs for {Count(systems.Count)} are fetched with the next catalogue update.")
+                ? new HealthReport(HealthStatus.Healthy, $"libretro answers. Its DATs for {Count(systems.Count)} are fetched with the next verifier update.")
                 : new HealthReport(HealthStatus.Unhealthy, $"libretro answered {(int)response.StatusCode} for {systems[0]}.");
         }
         if (_dats.HeaderedNote(systems, cancellationToken) is { } headered)

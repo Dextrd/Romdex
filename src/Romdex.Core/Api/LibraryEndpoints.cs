@@ -15,7 +15,7 @@ public static class LibraryEndpoints
     {
         var library = api.MapGroup("/library").WithTags("Library");
 
-        library.MapGet("", async (RomdexDbContext db, ReviewService review, LibraryIdentifier identifier, CancellationToken ct) =>
+        library.MapGet("", async (RomdexDbContext db, ReviewService review, CancellationToken ct) =>
             {
                 var files = await db.LibraryFiles.CountAsync(ct);
                 var bytes = files == 0 ? 0 : await db.LibraryFiles.SumAsync(f => f.Size, ct);
@@ -25,12 +25,7 @@ public static class LibraryEndpoints
                     .MaxAsync(t => t.FinishedAt, ct);
                 var updated = await db.Systems.MaxAsync(s => (DateTime?)s.ImportedAt, ct);
                 var waiting = await review.SummarizeAsync(ct);
-                var problems = waiting.BadDumps + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
-                // With a catalogue on, Matching is files with no game, or whose hashes disagree, and arrivals nothing knows.
-                var toReview = await identifier.SummarizeAsync(ct) is { Plugin: not null } games
-                    ? problems + games.Unknown + games.Contradicted
-                      + await db.Downloads.CountAsync(d => d.State == Data.DownloadState.NeedsReview && d.RequestId == null && d.HeldFor == HoldReason.Unmatched, ct)
-                    : problems + waiting.Matching;
+                var toReview = waiting.BadDumps + waiting.Matching + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
                 return new LibraryStatus(files, bytes, unknown, unreadable, scanned, updated, toReview);
             })
             .WithName("GetLibraryStatus").WithSummary("What the library holds, and when it was last scanned and the catalogue last updated.");
@@ -89,45 +84,6 @@ public static class LibraryEndpoints
             .WithSummary("Looks up covers for every game the library has that hasn't had one looked up lately, as each scan does. "
                          + "409 without a metadata plugin. Asking while a lookup is queued returns that one.")
             .Produces<TaskInfo>().Produces(StatusCodes.Status409Conflict);
-
-        library.MapGet("/missing", async (LibraryViewBuilder views, int? skip, int? take, CancellationToken ct) =>
-            {
-                var missing = new List<TitleSummary>();
-                foreach (var view in await views.GetAllAsync(ct))
-                    missing.AddRange(view.Titles.Where(t => t.Shown && !t.Ignored && t.Status != TitleStatus.Owned)
-                        .Select(t => CatalogueEndpoints.Summary(view.Summary.Id, t)));
-                return CatalogueEndpoints.Page(missing, skip, take);
-            })
-            .WithName("ListMissing").WithSummary("Titles not owned, across every system, after each system's preferences: missing, partial and bad.");
-
-        library.MapGet("/unknown", async (RomdexDbContext db, int? skip, int? take, CancellationToken ct) =>
-            {
-                // Files someone hid or put off deciding about aren't listed.
-                var contents = db.LibraryContents.AsNoTracking().Where(c => !c.Matches.Any() && c.File!.HiddenAt == null && c.File.DeferredAt == null);
-                var unreadable = db.LibraryFiles.AsNoTracking().Where(f => f.Error != null && f.HiddenAt == null && f.DeferredAt == null);
-                var total = await contents.CountAsync(ct) + await unreadable.CountAsync(ct);
-                var from = Math.Max(0, skip ?? 0);
-                var size = Math.Clamp(take ?? 100, 1, 1000);
-                var errors = await unreadable.OrderBy(f => f.Path).Skip(from).Take(size)
-                    .Select(f => new UnknownFile(f.Id, f.Path, null, f.Size, null, null, null, null, f.Error)).ToListAsync(ct);
-                var rest = size - errors.Count;
-                var skipContents = Math.Max(0, from - await unreadable.CountAsync(ct));
-                var found = rest == 0 ? [] : await contents.OrderBy(c => c.File!.Path).ThenBy(c => c.Entry).Skip(skipContents).Take(rest)
-                    .Select(c => new { c.LibraryFileId, c.File!.Path, c.Entry, c.Size, c.Crc32, c.Md5, c.Sha1 }).ToListAsync(ct);
-                var names = found.Select(c => Path.GetFileName(c.Entry ?? c.Path)).Distinct().ToList();
-                var lookalikes = (await db.DumpFiles.AsNoTracking().Where(f => names.Contains(f.Name))
-                        .Select(f => new { f.Name, f.Dump!.Id, DumpName = f.Dump.Name, f.Dump.Regions }).ToListAsync(ct))
-                    .GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-                var items = errors.Concat(found.Select(c =>
-                {
-                    var looks = lookalikes.GetValueOrDefault(Path.GetFileName(c.Entry ?? c.Path));
-                    return new UnknownFile(c.LibraryFileId, c.Path, c.Entry, c.Size, c.Crc32, c.Md5, c.Sha1,
-                        looks is null ? null : new DumpRef(looks.Id, looks.DumpName, looks.Regions.Length == 0 ? [] : looks.Regions.Split(',')), null);
-                })).ToList();
-                return new UnknownPage(items, total);
-            })
-            .WithName("ListUnknown")
-            .WithSummary("Files that couldn't be read, then files, and files inside archives, that match nothing in the catalogue. They're never renamed or moved.");
 
         library.MapGet("/platforms", (LibraryEditions editions, CancellationToken ct) => editions.PlatformsAsync(ct))
             .WithName("ListLibraryPlatforms")

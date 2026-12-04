@@ -1,6 +1,6 @@
 namespace Romdex.Client;
 
-/// <summary>Where a title stands in the library. Worked out from hashes each time; never stored.</summary>
+/// <summary>Where a game stands in the library. Worked out from hashes each time; never stored.</summary>
 public enum TitleStatus
 {
     /// <summary>A whole dump of it is in the library: every file, every disc.</summary>
@@ -165,83 +165,9 @@ public sealed record SystemPreferences(
 /// <param name="Own">The system has preferences of its own; otherwise it follows everyone's default.</param>
 public sealed record SystemPreferencesInfo(SystemPreferences Preferences, bool Own);
 
-/// <summary>A system with how much of it is owned, after 1G1R.</summary>
-/// <param name="Titles">Titles listed after the preferences: owned, partial, bad and missing together, without ignored ones.</param>
-/// <param name="Ignored">Titles someone said never to list as missing.</param>
-/// <param name="Bios">BIOS and firmware files the system's DATs list, and how many of them are owned.</param>
-/// <param name="ShortName">What people call it for short, such as <c>PS2</c> for <c>Sony - PlayStation 2</c>.</param>
-public sealed record SystemSummary(
-    Guid Id,
-    string Name,
-    string Source,
-    string DatVersion,
-    DateTime? DatDate,
-    int Titles,
-    int Owned,
-    int Partial,
-    int Bad,
-    int Missing,
-    int Ignored,
-    int Bios,
-    int BiosOwned,
-    bool OwnPreferences,
-    string? ShortName = null,
-    string? Art = null)
-{
-    /// <summary>The share owned, from 0 to 1.</summary>
-    public double Completeness => Titles == 0 ? 0 : Owned / (double)Titles;
-}
-
-/// <summary>One title in a system's list.</summary>
-/// <param name="Preferred">The dump 1G1R picks, or the one someone chose instead.</param>
-/// <param name="Have">The dump owned, when one is; the preferred one when that's owned.</param>
-/// <param name="Cover">Where its cover is, relative to the app's base: 404 there when no metadata plugin has one, 503 while it's being looked up.</param>
-/// <param name="Fit">How well what the library has fits the region tiers, the dot beside it; null when it has no whole release.</param>
-/// <param name="WantedMissing">Wanted regions it came out in that the library has no whole release of.</param>
-public sealed record TitleSummary(Guid Id, Guid SystemId, string Name, TitleStatus Status, DumpRef Preferred, DumpRef? Have, bool Ignored, int Dumps,
-    string? Cover = null, RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null);
-
 /// <summary>A dump, named.</summary>
-/// <param name="TitleId">Its title, where the answer gives it, such as under Review, to get the dump by.</param>
-public sealed record DumpRef(Guid Id, string Name, IReadOnlyList<string> Regions, Guid? TitleId = null);
-
-/// <summary>A page of a system's titles.</summary>
-public sealed record TitlePage(IReadOnlyList<TitleSummary> Items, int Total);
-
-/// <summary>
-/// One game, on every system it's on: Search lists games, not each system's titles. Its titles are one game when their
-/// names are the same but for punctuation, or a metadata plugin found the same game for them, such as IGDB's.
-/// </summary>
-/// <param name="Id">The title its name and cover are from: the one the library has, if any.</param>
-/// <param name="Status">The best of its titles': owned when the library has it on any system.</param>
-/// <param name="Titles">Its title on each system, best first, the first being <paramref name="Id"/>.</param>
-public sealed record GameSummary(Guid Id, string Name, TitleStatus Status, string? Cover, IReadOnlyList<TitleSummary> Titles);
-
-/// <summary>A page of games.</summary>
-public sealed record GamePage(IReadOnlyList<GameSummary> Items, int Total);
-
-/// <summary>The same game on another system, or the title itself, in a title's list of versions.</summary>
-public sealed record TitleVersion(Guid Id, Guid SystemId, string System, string Name, TitleStatus Status);
-
-/// <summary>A title with every dump the DAT lists for it.</summary>
-/// <param name="ChosenDumpId">The dump someone chose to prefer over what 1G1R picks; null to let 1G1R pick.</param>
-/// <param name="Cover">Where its cover is, relative to the app's base: 404 there when no metadata plugin has one, 503 while it's being looked up.</param>
-/// <param name="KnownAs">Its name as people know it, from a metadata plugin, where that differs from the DAT's.</param>
-/// <param name="Versions">The game on every system it's on, this one included, by short system name; just this one when it's on no other.</param>
-public sealed record TitleDetail(
-    Guid Id,
-    Guid SystemId,
-    string SystemName,
-    string Name,
-    TitleStatus Status,
-    bool Ignored,
-    Guid? ChosenDumpId,
-    IReadOnlyList<DumpInfo> Dumps,
-    string? Cover = null,
-    string? KnownAs = null,
-    IReadOnlyList<TitleVersion>? Versions = null,
-    RegionFit? Fit = null,
-    IReadOnlyList<string>? WantedMissing = null);
+/// <param name="EditionId">The game on a platform it's a dump of, where the answer gives it, such as under Review, to get it by.</param>
+public sealed record DumpRef(Guid Id, string Name, IReadOnlyList<string> Regions, Guid? EditionId = null);
 
 /// <summary>
 /// What a game is, from the metadata plugins, such as Hasheous and Wikipedia: what it's about, when it came out, who
@@ -250,12 +176,11 @@ public sealed record TitleDetail(
 /// <param name="Summary">What it's about, in a paragraph or a few, as plain text; paragraphs are separated by a blank line.</param>
 /// <param name="SummarySource">Who wrote it, to credit, such as <c>Wikipedia</c>.</param>
 /// <param name="SummaryUrl">The page it's from, to read more.</param>
-/// <param name="Released">When it came out, earliest first: on this title's system where the plugins say, else everywhere they know of.</param>
+/// <param name="Released">When it came out, earliest first: on its platform where the plugins say, else everywhere they know of.</param>
 /// <param name="Scores">What reviewers gave it, the aggregates such as Metacritic first.</param>
 /// <param name="Links">Pages about it elsewhere, such as IGDB's and Wikipedia's.</param>
 /// <param name="Ratings">What age rating boards gave it, one each.</param>
-/// <param name="Images">Pictures of it on this title's system, such as its title screen.</param>
-/// <param name="InSeries">The other games in each of its series that the catalogue has, on any system, the most widely released first, as Search puts them.</param>
+/// <param name="Images">Pictures of it on its platform, such as its title screen.</param>
 public sealed record GameInfo(
     string? Summary,
     string? SummarySource,
@@ -270,22 +195,13 @@ public sealed record GameInfo(
     IReadOnlyList<ReviewScore> Scores,
     IReadOnlyList<GameLink> Links,
     IReadOnlyList<AgeRating> Ratings,
-    IReadOnlyList<Screenshot> Images,
-    IReadOnlyList<SeriesGames> InSeries)
+    IReadOnlyList<Screenshot> Images)
 {
-    public static GameInfo Empty { get; } = new(null, null, null, [], [], [], [], [], [], [], [], [], [], [], []);
+    public static GameInfo Empty { get; } = new(null, null, null, [], [], [], [], [], [], [], [], [], [], []);
 
     /// <summary>Still being looked up: this is what's been found so far, and asking again gives more.</summary>
     public bool Loading { get; init; }
-
-    /// <summary>When the game's cover last changed, so a page showing it can load it again when it does; null for none.</summary>
-    public DateTime? CoverUpdatedAt { get; init; }
 }
-
-/// <summary>The games in a series that the catalogue has, such as the Sonic the Hedgehog games.</summary>
-/// <param name="Name">The series' name.</param>
-/// <param name="Games">Its games, earliest first, each on every system it's on.</param>
-public sealed record SeriesGames(string Name, IReadOnlyList<GameSummary> Games);
 
 /// <summary>What an age rating board gave a game.</summary>
 /// <param name="Board">Which: <c>ESRB</c>, <c>PEGI</c>, <c>CERO</c>, <c>USK</c> or <c>ACB</c>.</param>
@@ -342,30 +258,9 @@ public sealed record DumpFileInfo(string Name, long Size, string? Crc32, string?
 /// </param>
 public sealed record LibraryPlace(Guid FileId, string Path, string? Entry, Guid? LinkId = null);
 
-/// <summary>A system's BIOS and firmware.</summary>
-/// <param name="Needed">What the system's emulator looks for, when it plays in the browser and uses a BIOS.</param>
+/// <summary>A platform's BIOS and firmware.</summary>
+/// <param name="Needed">What the platform's emulator looks for, when it plays in the browser and uses a BIOS.</param>
 public sealed record BiosList(IReadOnlyList<DumpInfo> Items, BiosNeed? Needed = null);
-
-/// <summary>A library file, or a file inside one, that matches nothing in the catalogue, or couldn't be read.</summary>
-/// <param name="LooksLike">A dump with a file of this name, whose hashes differ: likely a bad or modified dump.</param>
-/// <param name="Error">Why it couldn't be read, when it couldn't.</param>
-public sealed record UnknownFile(
-    Guid FileId,
-    string Path,
-    string? Entry,
-    long Size,
-    string? Crc32,
-    string? Md5,
-    string? Sha1,
-    DumpRef? LooksLike,
-    string? Error);
-
-/// <summary>A page of unknown files.</summary>
-public sealed record UnknownPage(IReadOnlyList<UnknownFile> Items, int Total);
-
-/// <summary>Body of <c>PUT /titles/{id}/preferred</c>.</summary>
-/// <param name="DumpId">The dump to prefer; null to let 1G1R pick again.</param>
-public sealed record ChoosePreferred(Guid? DumpId);
 
 /// <summary>What the library holds, in total.</summary>
 /// <param name="Unknown">Files, and files inside archives, that match nothing.</param>
@@ -457,11 +352,6 @@ public sealed record EditionMark(bool Starred, int? Rating);
 /// <summary>How you star and rate games.</summary>
 /// <param name="PerPlatform">Each platform's edition of a game separately, rather than the game for all of them.</param>
 public sealed record MarkSettings(bool PerPlatform);
-
-/// <summary>The catalogue's game a DAT title is, on its platform.</summary>
-/// <param name="CatalogueId">The catalogue's ID for the game.</param>
-/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
-public sealed record TitleGame(string CatalogueId, string Platform, Guid EditionId);
 
 /// <summary>One of your files of a game.</summary>
 /// <param name="Regions">The catalogue's regions it's from; empty when no one knows.</param>

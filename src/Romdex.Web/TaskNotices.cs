@@ -4,7 +4,7 @@ using Romdex.Client;
 namespace Romdex.Web;
 
 /// <summary>
-/// Shows a notification when a long task ends, saying how: scans, catalogue updates and formatting. A scan that leaves
+/// Shows a notification when a long task ends, saying how: scans, verifier updates and formatting. A scan that leaves
 /// something to review says so, and goes to Review. What's queued after them on its own, such as finding covers,
 /// doesn't pop up. Reads the running tasks when the server says tasks changed, and every few seconds while one runs.
 /// </summary>
@@ -14,7 +14,7 @@ public sealed partial class TaskNotices : IDisposable
     private static readonly TimeSpan Idle = TimeSpan.FromSeconds(30);
 
     // The kinds that get one.
-    // Romdex's: its catalogue update is "catalogue-refresh".
+    // Romdex's: its verifier update is "catalogue-refresh".
     private static readonly HashSet<string> Shown = ["library-scan", "catalogue-refresh", "library-format", "art-lookup"];
 
     private readonly RomdexClient _api;

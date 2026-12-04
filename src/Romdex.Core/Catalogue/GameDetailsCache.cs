@@ -16,7 +16,7 @@ namespace Romdex.Core.Catalogue;
 /// a lookup that found little, such as by a DAT's checksums a source didn't know, isn't kept as all there is. What's
 /// new replaces what's kept as it comes; what a lookup didn't find stays as it was.
 /// </summary>
-public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache covers, ILogger<GameDetailsCache> logger) : IDisposable
+public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDetailsCache> logger) : IDisposable
 {
     /// <summary>
     /// How soon a game's page can be opened again without it being looked up again: what's kept is the answer within it,
@@ -29,20 +29,10 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private readonly ConcurrentDictionary<Guid, Task<GameInfo>> _titles = new();
+    private readonly ConcurrentDictionary<Guid, Task<GameInfo>> _finding = new();
     // What's been found of each game being looked up, so far.
     private readonly ConcurrentDictionary<Guid, GameInfo> _soFar = new();
     private readonly CancellationTokenSource _stopping = new();
-
-    /// <summary>The title's game, as far as the plugins know it; empty when none do or none are on.</summary>
-    public Task<GameInfo> GetAsync(Guid titleId, CancellationToken ct) => _titles.GetOrAdd(titleId, id => FindOnceAsync(id, TitleSubject(id))).WaitAsync(ct);
-
-    /// <summary>
-    /// The title's game, if it's found within <paramref name="patience"/>; else what's been found so far, marked as
-    /// <see cref="GameInfo.Loading"/>, with the lookup carrying on.
-    /// </summary>
-    public Task<GameInfo> GetSoFarAsync(Guid titleId, TimeSpan patience, CancellationToken ct) =>
-        SoFarAsync(titleId, TitleSubject(titleId), patience, ct);
 
     /// <summary>
     /// A game on a platform, as far as the plugins know it, by the catalogue's IDs for it and the DAT titles that are it,
@@ -53,7 +43,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
 
     private async Task<GameInfo> SoFarAsync(Guid key, Func<RomdexDbContext, CancellationToken, Task<Subject?>> subject, TimeSpan patience, CancellationToken ct)
     {
-        var finding = _titles.GetOrAdd(key, id => FindOnceAsync(id, subject));
+        var finding = _finding.GetOrAdd(key, id => FindOnceAsync(id, subject));
         if (await Task.WhenAny(finding, Task.Delay(patience, ct)) == finding)
             return await finding;
         return (_soFar.GetValueOrDefault(key) ?? GameInfo.Empty) with { Loading = true };
@@ -67,17 +57,12 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
     public sealed record EditionAbout(Guid Key, string Platform, IReadOnlyDictionary<string, string> Ids, IReadOnlyList<Guid> TitleIds);
 
     // What's looked up about one game: its platform's names, the IDs, links and description it's found by, what to ask
-    // for its pictures by, where its pictures are served, and its DAT title, for its cover and series.
+    // for its pictures by, and where its pictures are served.
     private sealed record Subject(
         IReadOnlyList<string> System,
         Func<CancellationToken, Task<(Dictionary<string, string> Ids, Dictionary<string, string> Links, string? Description)>> Art,
         Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<GameImageQuery?>> Images,
-        string ImagePath,
-        Guid? TitleId);
-
-    private static Func<RomdexDbContext, CancellationToken, Task<Subject?>> TitleSubject(Guid titleId) => async (db, ct) =>
-        new Subject(await SystemAsync(db, titleId, ct), c => ArtAsync(db, titleId, c), (ids, c) => ImageQueryAsync(db, titleId, ids, c),
-            $"api/v1/titles/{titleId}/images", titleId);
+        string ImagePath);
 
     private static Func<RomdexDbContext, CancellationToken, Task<Subject?>> EditionSubject(EditionAbout edition) => (db, ct) =>
     {
@@ -104,7 +89,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
                 await db.Dumps.AsNoTracking().Where(d => edition.TitleIds.Contains(d.TitleId))
                     .OrderByDescending(d => db.LibraryMatches.Any(m => m.DumpFile!.DumpId == d.Id)).ThenBy(d => d.Name).Select(d => d.Name).ToListAsync(c),
                 ids),
-            $"api/v1/about/{edition.Key}/images", null));
+            $"api/v1/about/{edition.Key}/images"));
     };
 
     private async Task<GameInfo> FindOnceAsync(Guid key, Func<RomdexDbContext, CancellationToken, Task<Subject?>> find)
@@ -119,8 +104,6 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             var plugins = await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct);
             if (plugins.Count == 0 || await find(db, ct) is not { } subject)
                 return GameInfo.Empty;
-            var games = scope.ServiceProvider.GetRequiredService<Games>();
-            var titleId = subject.TitleId;
             var system = subject.System;
 
             // What's kept, at once, while the game is looked up again.
@@ -128,26 +111,15 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             var kept = await db.GameAbout.AsNoTracking().FirstOrDefaultAsync(a => a.TitleId == key, ct);
             var keptDetails = Read<GameDetails>(kept?.DetailsJson);
             var keptImages = Read<List<GameImage>>(kept?.ImagesJson) ?? [];
-            var cover = titleId is { } t ? await covers.CoverChangedAsync(t, ct) : null;
-            _soFar[key] = Info(subject.ImagePath, keptDetails, keptImages, links, description, system,
-                titleId is { } t1 ? await SeriesAsync(games, t1, keptDetails, ct) : []) with { CoverUpdatedAt = cover };
+            _soFar[key] = Info(subject.ImagePath, keptDetails, keptImages, links, description, system);
 
-            if (titleId is { } t2)
-                await covers.CheckTitleAsync(t2, CheckedLately, ct);
-            (var ids, links, description) = await subject.Art(ct);
-            if (titleId is { } t3)
-            {
-                ids = await SharedIdsAsync(db, games, t3, ids, ct);
-                cover = await covers.CoverChangedAsync(t3, ct);
-            }
             // Each plugin's details as they come, where nothing was kept; what was kept stays until they're all in.
-            var (details, images) = await DetailsAsync(db, key, ids, plugins, subject.Images, soFar =>
+            var (details, images) = await DetailsAsync(db, key, (await subject.Art(ct)).Ids, plugins, subject.Images, soFar =>
             {
                 if (keptDetails is null)
-                    _soFar[key] = Info(subject.ImagePath, soFar, keptImages, links, description, system, []) with { CoverUpdatedAt = cover };
+                    _soFar[key] = Info(subject.ImagePath, soFar, keptImages, links, description, system);
             }, ct);
-            var series = titleId is { } t4 ? await SeriesAsync(games, t4, details, ct) : [];
-            return Info(subject.ImagePath, details, images, links, description, system, series) with { CoverUpdatedAt = cover };
+            return Info(subject.ImagePath, details, images, links, description, system);
         }
         catch (OperationCanceledException)
         {
@@ -155,23 +127,9 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         }
         finally
         {
-            _titles.TryRemove(key, out _);
+            _finding.TryRemove(key, out _);
             _soFar.TryRemove(key, out _);
         }
-    }
-
-    // One game's versions on other systems share the IDs its details are found by, such as its Wikipedia article: a
-    // version whose own dumps no source linked to them borrows its others', its own coming first.
-    private static async Task<Dictionary<string, string>> SharedIdsAsync(RomdexDbContext db, Games games, Guid titleId, Dictionary<string, string> ids,
-        CancellationToken ct)
-    {
-        if (CoverCache.DetailIds.All(ids.ContainsKey) || (await games.GetAsync(ct)).GetValueOrDefault(titleId) is not { } game)
-            return ids;
-        foreach (var other in game.Where(t => t.Title.Id != titleId))
-            foreach (var (key, value) in (await ArtAsync(db, other.Title.Id, ct)).Ids)
-                if (CoverCache.DetailIds.Contains(key))
-                    ids.TryAdd(key, value);
-        return ids;
     }
 
     // The IDs, links and description the title's dumps were found with, the best dump's first: one the library has,
@@ -253,7 +211,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         return (merged, images);
     }
 
-    /// <summary>The pictures of a title's game, or a game on a platform, as the plugins gave them, by their place in the list its page is given.</summary>
+    /// <summary>The pictures of a game on a platform, as the plugins gave them, by their place in the list its page is given.</summary>
     public static async Task<GameImage?> ImageAsync(RomdexDbContext db, Guid key, int index, CancellationToken ct) =>
         await db.GameAbout.AsNoTracking().Where(a => a.TitleId == key).Select(a => a.ImagesJson).FirstOrDefaultAsync(ct) is { } json
         && Read<List<GameImage>>(json) is { } images && index >= 0 && index < images.Count
@@ -322,15 +280,6 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
         return merged;
     }
 
-    // The names the title's system goes by on a platform's list: as its DAT names it after the maker, such as
-    // "PlayStation 2" for "Sony - PlayStation 2", for short, such as "PS2", and as reviewers write it, such as "PSX".
-    private static async Task<IReadOnlyList<string>> SystemAsync(RomdexDbContext db, Guid titleId, CancellationToken ct)
-    {
-        if (await db.Titles.AsNoTracking().Where(t => t.Id == titleId).Select(t => t.System!.Name).FirstOrDefaultAsync(ct) is not { } name)
-            return [];
-        return SystemNames.Names(name);
-    }
-
     // Whether a platform, or one of a list of them such as "Xbox, PS2", is the system.
     private static bool IsSystem(string platforms, IReadOnlyList<string> system) =>
         platforms.Split(',', StringSplitOptions.TrimEntries).Any(p => system.Contains(p, StringComparer.OrdinalIgnoreCase));
@@ -393,9 +342,9 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
     }
 
     private static GameInfo Info(string imagePath, GameDetails? details, IReadOnlyList<GameImage> images, IReadOnlyDictionary<string, string> links,
-        string? description, IReadOnlyList<string> system, IReadOnlyList<SeriesGames> series)
+        string? description, IReadOnlyList<string> system)
     {
-        // The releases on this title's system, where the plugins say which were where.
+        // The releases on this platform, where the plugins say which were where.
         var released = details?.Released ?? [];
         var here = released.Where(r => r.Platform is { } platform && IsSystem(platform, system)).ToList();
         if (here.Count > 0)
@@ -418,34 +367,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, CoverCache cov
             allLinks.OrderBy(l => l.Site, StringComparer.OrdinalIgnoreCase).ToList(),
             (details?.Ratings ?? []).Select(r => new AgeRating(r.Board, r.Rating, r.Name)).ToList(),
             // Served by the core, which fetches and keeps each the first time it's shown.
-            images.Select((image, i) => new Screenshot(image.Kind, $"{imagePath}/{i}", image.Source)).ToList(),
-            series);
-    }
-
-    // The games of each of the game's series that the catalogue has, by their names the same but for punctuation, as
-    // Search joins games: on every system, without this one, the most widely released first, as Search puts them.
-    private static async Task<IReadOnlyList<SeriesGames>> SeriesAsync(Games games, Guid titleId, GameDetails? details, CancellationToken ct)
-    {
-        if (details?.SeriesGames is not { Count: > 0 } all)
-            return [];
-        var byTitle = await games.GetAsync(ct);
-        var byName = new Dictionary<string, IReadOnlyList<GameTitle>>();
-        foreach (var game in byTitle.Values.Distinct())
-            foreach (var title in game)
-                byName.TryAdd(Games.Key(title.Title.Name), game);
-        // Each game once: in the first series it's in, such as Sonic Adventure before the Sonic the Hedgehog games.
-        var shown = new HashSet<IReadOnlyList<GameTitle>>();
-        if (byTitle.GetValueOrDefault(titleId) is { } mine)
-            shown.Add(mine);
-        var found = new List<SeriesGames>();
-        foreach (var series in all)
-        {
-            var listed = series.Games.Select(name => byName.GetValueOrDefault(Games.Key(name))).OfType<IReadOnlyList<GameTitle>>()
-                .Where(shown.Add).OrderByDescending(Games.Reach).Select(Api.CatalogueEndpoints.Game).ToList();
-            if (listed.Count > 0)
-                found.Add(new SeriesGames(series.Name, listed));
-        }
-        return found;
+            images.Select((image, i) => new Screenshot(image.Kind, $"{imagePath}/{i}", image.Source)).ToList());
     }
 
     public void Dispose()

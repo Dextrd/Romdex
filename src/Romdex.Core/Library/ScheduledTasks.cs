@@ -249,27 +249,19 @@ public sealed class ScheduledTasks(
         var wished = new List<WishlistItem>();
         foreach (var user in users)
             wished.AddRange((await wishlists.GetAsync(user, ct)).Items);
-        // A game on a platform is got by its name; one wished for before the catalogue, by its DAT title.
-        return wished.Where(w => w.EditionId is not null || w.TitleId is not null).OrderBy(w => w.AddedAt)
-            .Select(w => new Wished($"{w.EditionId ?? w.TitleId}:{w.DumpId}:{w.Region}", w.EditionId, w.TitleId, w.DumpId, w.Region))
-            .DistinctBy(w => w.EditionId ?? w.TitleId).ToList();
+        return wished.OrderBy(w => w.AddedAt)
+            .Select(w => new Wished($"{w.EditionId}:{w.Region}", w.EditionId, w.Region))
+            .DistinctBy(w => w.EditionId).ToList();
     }
 
-    private sealed record Wished(string Key, Guid? EditionId, Guid? TitleId, Guid? DumpId, string? Region);
+    private sealed record Wished(string Key, Guid EditionId, string? Region);
 
     // Gets a game as Get does, unless it's being fetched already: the requests it started.
     private async Task<IReadOnlyList<Guid>> AskForAsync(Wished wished, CancellationToken ct)
     {
-        if (wished.EditionId is { } editionId)
-        {
-            if (await db.Requests.AnyAsync(r => r.EditionId == editionId && (r.State == RequestState.Active || r.State == RequestState.Queued), ct))
-                return [];
-            return await requests.StartEditionAsync(editionId, null, wished.Region, null, ct) is { } byName ? byName.Requests.Select(r => r.Id).ToList() : [];
-        }
-        var titleId = wished.TitleId!.Value;
-        if (await db.Requests.AnyAsync(r => r.TitleId == titleId && (r.State == RequestState.Active || r.State == RequestState.Queued), ct))
+        if (await db.Requests.AnyAsync(r => r.EditionId == wished.EditionId && (r.State == RequestState.Active || r.State == RequestState.Queued), ct))
             return [];
-        return await requests.StartAsync(titleId, wished.DumpId, null, ct) is { } started ? started.Requests.Select(r => r.Id).ToList() : [];
+        return await requests.StartEditionAsync(wished.EditionId, null, wished.Region, null, ct) is { } started ? started.Requests.Select(r => r.Id).ToList() : [];
     }
 
     /// <summary>Retry failed: looks again, all at once, for every request that ran out of offers. Returns how many.</summary>

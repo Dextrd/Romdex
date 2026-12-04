@@ -41,23 +41,21 @@ public static class MarkEndpoints
             {
                 if (Owner(http) is not { } user)
                     return NoOwner();
-                if (!Enum.TryParse<MarkKind>(kind, ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = ["Choose game, cataloguegame or edition."] });
+                // A DAT title's (game) is only kept from before the catalogue, for its migration to move.
+                if (!Enum.TryParse<MarkKind>(kind, ignoreCase: true, out var parsed) || parsed is not (MarkKind.CatalogueGame or MarkKind.Edition))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["kind"] = ["Choose cataloguegame or edition."] });
                 if (body.Rating is < 0 or > 5)
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["rating"] = ["A rating is 1 to 5, or 0 to take it away."] });
-                var exists = parsed switch
-                {
-                    MarkKind.CatalogueGame => await db.Games.AnyAsync(g => g.Id == id, ct),
-                    MarkKind.Edition => await db.Editions.AnyAsync(e => e.Id == id, ct),
-                    _ => await db.Titles.AnyAsync(t => t.Id == id, ct),
-                };
+                var exists = parsed == MarkKind.CatalogueGame
+                    ? await db.Games.AnyAsync(g => g.Id == id, ct)
+                    : await db.Editions.AnyAsync(e => e.Id == id, ct);
                 if (!exists)
                     return Results.NotFound();
                 return await service.SetAsync(user, parsed, id, body, ct) is { } mark ? Results.Ok(mark) : Results.NoContent();
             })
             .WithName("SetMark")
             .WithSummary("Star or unstar a game, or rate it 1 to 5 (0 takes the rating away): a catalogue game by Romdex's ID for it "
-                         + "(cataloguegame), one platform's edition of it (edition), or before the catalogue, a DAT title (game). What's left out stays "
+                         + "(cataloguegame), or one platform's edition of it (edition). What's left out stays "
                          + "as it was. No content once it has neither a star nor a rating.")
             .Produces<ItemMark>().Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound).ProducesValidationProblem();
 

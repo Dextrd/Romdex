@@ -1,14 +1,11 @@
-@* The Library page's tabs, as Melodex's: every platform (or, before the catalogue, system) you have games on, every game together, and games you'd like. *@
+@* The Library page's tabs, as Melodex's: every platform you have games on, every game together, and games you'd like. *@
 <nav class="page-tabs" aria-label="Library">
-    <a href="" class="@(Current == "systems" ? "active" : null)" aria-current="@(Current == "systems" ? "page" : null)">@(Platforms ? "Platforms" : "Systems")</a>
+    <a href="" class="@(Current == "platforms" ? "active" : null)" aria-current="@(Current == "platforms" ? "page" : null)">Platforms</a>
     <a href="games" class="@(Current == "games" ? "active" : null)" aria-current="@(Current == "games" ? "page" : null)">Games</a>
     <a href="wishlist" class="@(Current == "wishlist" ? "active" : null)" aria-current="@(Current == "wishlist" ? "page" : null)">Wishlist</a>
 </nav>
 
 @code {
-    /// <summary><c>systems</c>, <c>games</c> or <c>wishlist</c>.</summary>
-    [Parameter, EditorRequired] public string Current { get; set; } = "systems";
-
-    /// <summary>Whether the first tab is the catalogue's platforms rather than the DATs' systems.</summary>
-    [Parameter] public bool Platforms { get; set; }
+    /// <summary><c>platforms</c>, <c>games</c> or <c>wishlist</c>.</summary>
+    [Parameter, EditorRequired] public string Current { get; set; } = "platforms";
 }

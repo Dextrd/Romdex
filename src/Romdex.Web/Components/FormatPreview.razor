@@ -3,19 +3,19 @@
 @inject AuthState Auth
 
 @*
-    Formatting the library, or one system's games: a preview of what would move where, and nothing moves until it's
+    Formatting the library: a preview of what would move where, and nothing moves until it's
     confirmed. Files that match nothing aren't games, and are never moved.
 *@
 <div class="toolbar">
     <button @onclick="PreviewAsync" disabled="@_checking"
-            title="Compare the games in the library with where the layout puts them. Nothing is moved.">@(SystemId is null ? "Preview formatting" : "Check the library")</button>
+            title="Compare the games in the library with where the layout puts them. Nothing is moved.">Preview formatting</button>
     @if (_report is { Problem: null } report && report.Checked > 0)
     {
         <span class="muted small">@report.InPlace.ToString("N0") of @Format.Count(report.Checked, "game is", "games are") where the layout puts @(report.Checked == 1 ? "it" : "them").</span>
     }
     else if (_report is { Problem: null })
     {
-        <span class="muted small">@(SystemId is null ? "No games are" : "None of this system's games are") in the library whole.</span>
+        <span class="muted small">No games are in the library whole.</span>
     }
 </div>
 @if (_report?.Problem is { } problem) { <div class="error small">@problem</div> }
@@ -74,9 +74,6 @@
 }
 
 @code {
-    /// <summary>Just this system's games; null for the whole library.</summary>
-    [Parameter] public Guid? SystemId { get; set; }
-
     private AdoptionReport? _report;
     private bool _checking;
     private bool _confirming;
@@ -99,7 +96,7 @@
         _shown = 200;
         try
         {
-            _report = await Api.PreviewLibraryFormatAsync(SystemId);
+            _report = await Api.PreviewLibraryFormatAsync();
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
@@ -116,7 +113,7 @@
         _error = null;
         try
         {
-            _started = await Api.FormatLibraryAsync(SystemId);
+            _started = await Api.FormatLibraryAsync();
             Tasks.Started(_started);
             _confirming = false;
             _report = null;

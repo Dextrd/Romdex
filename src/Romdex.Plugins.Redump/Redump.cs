@@ -19,7 +19,7 @@ public sealed class RedumpFactory : IPluginFactory
         Type = PluginType.Index,
         ContractVersion = ContractVersions.Index.ToString(),
         Description = "Fetches Redump's DATs for the disc systems you choose, and their BIOS DATs where Redump has them, and checks for new "
-                      + "versions every few days. With them, Retool's clone lists make one title of a game released under different names.",
+                      + "versions every few days. With them, Retool's clone lists make one game of one released under different names.",
         Homepage = "https://redump.info",
         Capabilities = [IndexCapabilities.FetchDats],
         Access = new PluginAccess { Network = ["redump.info", "raw.githubusercontent.com"] },
@@ -139,7 +139,7 @@ public sealed class Redump(HttpClient http, string folder, string baseUrl, IRead
             // Not fetched yet: check Redump answers at all.
             using var response = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, $"{baseUrl}/downloads/"), cancellationToken);
             return response.IsSuccessStatusCode
-                ? new HealthReport(HealthStatus.Healthy, $"Redump answers. Its DATs for {string.Join(", ", systems)} are fetched with the next catalogue update.")
+                ? new HealthReport(HealthStatus.Healthy, $"Redump answers. Its DATs for {string.Join(", ", systems)} are fetched with the next verifier update.")
                 : new HealthReport(HealthStatus.Unhealthy, $"Redump answered {(int)response.StatusCode} at {baseUrl}.");
         }
         return new HealthReport(HealthStatus.Healthy, $"{Count(have)}, last checked {state.FetchedAt:d MMM yyyy}.");

@@ -33,6 +33,9 @@ public sealed record DumpView(
 public sealed record TitleView(Guid Id, string Name, TitleStatus Status, DumpView Preferred, DumpView? Have, bool Ignored, bool Shown, IReadOnlyList<DumpView> Dumps,
     RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null);
 
+/// <summary>A DAT's system, by its ID and name.</summary>
+public sealed record SystemSummary(Guid Id, string Name);
+
 /// <summary>A system worked out: its summary, its titles and its BIOS.</summary>
 public sealed record SystemView(SystemSummary Summary, IReadOnlyList<TitleView> Titles, IReadOnlyList<DumpView> Bios)
 {
@@ -40,7 +43,7 @@ public sealed record SystemView(SystemSummary Summary, IReadOnlyList<TitleView> 
 }
 
 /// <summary>
-/// Systems as last worked out, kept until something changes them: a scan, a catalogue update, a preference, an ignore.
+/// Systems as last worked out, kept until something changes them: a scan, a verifier update, a preference.
 /// Owned and missing are never stored as fact, so this is only a cache.
 /// </summary>
 public sealed class LibraryViews
@@ -88,7 +91,7 @@ public sealed class LibraryViewBuilder(RomdexDbContext db, LibraryViews cache, P
 
     private async Task<SystemView> BuildAsync(CatalogueSystem system, CancellationToken ct)
     {
-        var (prefs, ownPreferences) = await preferences.GetAsync(system.Name, ct);
+        var (prefs, _) = await preferences.GetAsync(system.Name, ct);
         var systemIds = await db.Systems.Where(s => s.Id == system.Id || s.BiosForId == system.Id).Select(s => s.Id).ToListAsync(ct);
         var dumps = await db.Dumps.AsNoTracking().Where(d => systemIds.Contains(d.SystemId)).ToListAsync(ct);
         var files = await db.DumpFiles.AsNoTracking().Where(f => systemIds.Contains(f.Dump!.SystemId))
@@ -174,19 +177,7 @@ public sealed class LibraryViewBuilder(RomdexDbContext db, LibraryViews cache, P
         titleViews.Sort((a, b) => string.Compare(DumpNames.SortKey(a.Name), DumpNames.SortKey(b.Name), StringComparison.OrdinalIgnoreCase));
 
         var bios = views.Where(v => (v.Kinds & DumpKinds.Bios) != 0).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var shown = titleViews.Where(t => t.Shown && !t.Ignored).ToList();
-        var summary = new SystemSummary(system.Id, system.Name, system.Source, system.DatVersion, system.DatDate,
-            shown.Count,
-            shown.Count(t => t.Status == TitleStatus.Owned),
-            shown.Count(t => t.Status == TitleStatus.Partial),
-            shown.Count(t => t.Status == TitleStatus.Bad),
-            shown.Count(t => t.Status == TitleStatus.Missing),
-            titleViews.Count(t => t.Ignored),
-            bios.Count,
-            bios.Count(b => b.Status == DumpStatus.Good),
-            ownPreferences,
-            SystemNames.Short(system.Name),
-            Api.CatalogueEndpoints.SystemArtPath(system.Id));
+        var summary = new SystemSummary(system.Id, system.Name);
         return new SystemView(summary, titleViews, bios);
     }
 

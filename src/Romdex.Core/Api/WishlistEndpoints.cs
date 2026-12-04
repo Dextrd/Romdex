@@ -23,7 +23,7 @@ public static class WishlistEndpoints
                 try
                 {
                     return await service.AddAsync(user, body, ct) is { } problem
-                        ? Results.ValidationProblem(new Dictionary<string, string[]> { [body.CatalogueId is null ? "titleId" : "catalogueId"] = [problem] })
+                        ? Results.ValidationProblem(new Dictionary<string, string[]> { ["catalogueId"] = [problem] })
                         : Results.NoContent();
                 }
                 catch (Romdex.Contracts.Plugins.Catalogue.CatalogueUnavailableException e)
@@ -33,20 +33,8 @@ public static class WishlistEndpoints
             })
             .WithName("AddToWishlist")
             .WithSummary("Put a game on a platform on your wishlist, by the catalogue's ID for it and the platform's short name, in one of the "
-                         + "catalogue's regions or any; or, before the catalogue, a DAT title or one of its dumps. Adding one already there changes "
-                         + "only its region or dump. 503 when the catalogue can't answer for now.")
+                         + "catalogue's regions or any. Adding one already there changes only its region. 503 when the catalogue can't answer for now.")
             .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-
-        // Romdex's own: Melodex has no list of what an artist's missing to wish for all at once.
-        api.MapPost("/systems/{id:guid}/wishlist", async (Guid id, HttpContext http, WishlistService service, CancellationToken ct) =>
-            {
-                if (Owner(http) is not { } user)
-                    return NoOwner();
-                return await service.AddMissingAsync(user, id, ct) is { } added ? Results.Ok(new AddedToWishlist(added)) : Results.NotFound();
-            })
-            .RequireScope(Scopes.Read).WithTags("Wishlist").WithName("WishForMissing")
-            .WithSummary("Put every game a system is missing on your wishlist, as its Missing list has them. Added says how many weren't on it already.")
-            .Produces<AddedToWishlist>().Produces(StatusCodes.Status404NotFound);
 
         wishlist.MapPost("/get", async (HttpContext http, Romdex.Core.Library.ScheduledTasks scheduled, CancellationToken ct) =>
                 Owner(http) is { } user ? Results.Ok(new AskedAgain(await scheduled.GetWishlistsAsync(user, ct))) : NoOwner())
@@ -58,7 +46,7 @@ public static class WishlistEndpoints
         wishlist.MapDelete("/{id:guid}", async (Guid id, HttpContext http, WishlistService service, CancellationToken ct) =>
                 Owner(http) is { } user ? await service.RemoveAsync(user, id, ct) ? Results.NoContent() : Results.NotFound() : NoOwner())
             .WithName("RemoveFromWishlist")
-            .WithSummary("Take a game off your wishlist, by its edition's ID, or, before the catalogue, its title's.")
+            .WithSummary("Take a game on a platform off your wishlist, by its edition's ID.")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
 
         return api;

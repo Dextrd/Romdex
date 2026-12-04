@@ -10,7 +10,6 @@
 @inject RomdexClient Api
 @inject AuthState Auth
 @inject NavigationManager Nav
-@inject RequestTracker Tracker
 @inject Notices Notices
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
@@ -18,9 +17,8 @@
 <PageTitle>Review · Romdex</PageTitle>
 
 <h1>Review</h1>
-@* What needs a person, a tab for each thing that can be done about it. With a catalogue plugin on: Matching, for files
-   no game could be found for; File problems, for files whose bytes aren't right; and Couldn't fetch. Without one, as
-   before the catalogue: the DATs' matching, and a tab for each problem, until a catalogue is required. *@
+@* What needs a person, a tab for each thing that can be done about it: Matching, for files no game could be found for;
+   File problems, for files whose bytes aren't right; and Couldn't fetch. Each old tab's address opens the one it's in now. *@
 <nav class="page-tabs review-tabs" aria-label="Review">
     @foreach (var (tab, label, count) in Tabs)
     {
@@ -35,7 +33,7 @@
     <CatalogueNeeded />
 }
 
-@if (Catalogue && Tab == Matching)
+@if (Tab == Matching)
 {
     <p class="muted">
         Files Romdex couldn't say the game and region of by their names, and files whose contents say they're another game or
@@ -62,10 +60,13 @@
             </div>
         </div>
     }
-    <GameReview OnChanged="LoadAsync" />
+    @if (Catalogue)
+    {
+        <GameReview OnChanged="LoadAsync" />
+    }
     @DeferredAndHidden()
 }
-else if (Catalogue && Tab == Problems)
+else if (Tab == Problems)
 {
     <p class="muted">
         Files whose contents aren't right, whatever game they are: each is still linked to its game. <strong>Replace</strong>
@@ -76,75 +77,20 @@ else if (Catalogue && Tab == Problems)
 }
 else
 {
-
 <p class="muted">
-    @switch (Tab)
-    {
-        case Matching:
-            <span>
-                Files that match nothing in the catalogue, and aren't named as anything in it is. <strong>Search</strong> for what one is:
-                pick the dump it is, and it counts as that dump while no DAT matches it, or keep it as a version of a game no DAT lists, such
-                as a translation. <strong>Defer</strong> takes it off this list; each scan still matches it, so a DAT that adds it later
-                finds it. <strong>Hide</strong> takes it out of Romdex altogether. Every file stays in your library folder until you delete it.
-            </span>
-            break;
-        case BadDumps:
-            <span>
-                Files named as a dump's file is, but with other hashes: most likely bad or modified copies of it, or a hack under its name.
-                <strong>Approve</strong> counts one as the dump anyway. <strong>Replace</strong> fetches a good copy, and deletes this one once
-                it's in.
-            </span>
-            break;
-        case Outdated:
-            <span>
-                Files that matched a dump until a new DAT changed it, such as after a redump. <strong>Upgrade</strong> fetches the dump as
-                the DAT has it now. <strong>Keep</strong> counts the file as that dump all the same.
-            </span>
-            break;
-        case Incomplete:
-            <span>
-                Dumps the library has some files of, but not all, such as a disc missing a track. <strong>Get</strong> fetches the whole
-                dump. <strong>Keep as it is</strong> if the missing files are meant to be, such as audio tracks left out to save room: it
-                counts as whole while only those are missing.
-            </span>
-            break;
-        case Corrupted:
-            <span>
-                Files that couldn't be read: damaged, or not what their extension says. <strong>Replace</strong> fetches the dump the file's
-                name suggests. Each scan tries every one again.
-            </span>
-            break;
-        default:
-            <span>
-                What you asked for that no retriever could bring: each offer was tried in turn, and each attempt says why it was turned
-                away. <strong>Accept</strong> files another game that came instead, as what it is. <strong>Look again</strong> searches
-                every retriever again, passing over what was turned away. <strong>Dismiss</strong> takes it off this list. Arrivals no one
-                asked for that failed are here too.
-            </span>
-            break;
-    }
+    What you asked for that no retriever could bring: each offer was tried in turn, and each attempt says why it was turned
+    away. <strong>Accept</strong> files what came instead, as what it is. <strong>Look again</strong> searches every retriever
+    again, passing over what was turned away. <strong>Dismiss</strong> takes it off this list. Arrivals no one asked for that
+    failed are here too.
 </p>
 
-@if (Tab is Corrupted or Matching)
-{
-    @NoTool()
-}
-
-@if (!Loaded)
+@if (_couldntFetch is null)
 {
     <Loading />
 }
-else if (Total == 0)
+else if (_couldntFetch.Total == 0)
 {
-    <div class="empty card">@(Tab switch
-    {
-        Matching => "Nothing to match: every file is one the catalogue knows, or is deferred or hidden below.",
-        BadDumps => "No bad dumps: no file is named as a dump but differs from it.",
-        Outdated => "Nothing outdated: every file that matched a dump still does.",
-        Incomplete => "No incomplete dumps.",
-        Corrupted => "Every file could be read.",
-        _ => "Nothing waits: every fetch brought what it was for.",
-    })</div>
+    <div class="empty card">Nothing waits: every fetch brought what it was for.</div>
 }
 else
 {
@@ -152,334 +98,125 @@ else
     var these = some ? "these" : "all";
     <div class="library-bar review-bar">
         <div class="toolbar one-line">
-            <input class="filter" type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
+            <input class="filter" type="search" placeholder="Filter by name" aria-label="Filter by name" @bind="_filter" @bind:event="oninput" />
             @* Where there's no room for the box, a button opens it below. *@
-            <button class="icon-button filter-toggle @(_filterOpen || some ? "on" : "")" type="button" title="Filter by name or path" aria-label="Filter by name or path"
+            <button class="icon-button filter-toggle @(_filterOpen || some ? "on" : "")" type="button" title="Filter by name" aria-label="Filter by name"
                     aria-expanded="@(_filterOpen ? "true" : "false")" @onclick="() => _filterOpen = !_filterOpen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
             </button>
-            <SortMenu Options="Sorts" Value="@Sort.Key" Descending="Sort.Descending" DirectionHint="@(Sort.Descending ? "Reverse: reversed now" : "Reverse the order")"
+            <SortMenu Options="Sorts" Value="@_sort" Descending="_descending" DirectionHint="@(_descending ? "Reverse: reversed now" : "Reverse the order")"
                       OnChange="SortByAsync" OnReverse="ReverseAsync" />
             <span class="spacer"></span>
-            @switch (Tab)
+            @if (MayDownload && (VisibleArrivals.Any() || VisibleRequests.Any()))
             {
-                case Matching when MayReview && VisibleFiles.Any():
-                    @if (VisibleFiles.Any(f => f.Suggestion is not null))
-                    {
-                        <IconButton Icon="approve" Primary="true" Label="@($"Accept {these}")" Disabled="_busy"
-                                    Title="@($"Count every file {(some ? "the filter shows" : "here")} that has a suggestion as the dump suggested")" OnClick="@(() => _confirm = "accept")" />
-                    }
-                    <IconButton Icon="defer" Label="@($"Defer {these}")" Disabled="_busy" Title="@($"Defer every file {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = "defer")" />
-                    <IconButton Icon="hide" Label="@($"Hide {these}")" Disabled="_busy" Title="@($"Hide every file {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = "hide")" />
-                    break;
-                case BadDumps when MayReview && VisibleFiles.Any():
-                    <IconButton Icon="approve" Primary="true" Label="@($"Approve {these}")" Disabled="_busy" Title="@($"Count every file {(some ? "the filter shows" : "here")} as the dump it's named as")"
-                                OnClick="@(() => _confirm = "approve")" />
-                    break;
-                case Outdated when MayReview && VisibleFiles.Any(f => f.Was?.Now is not null):
-                    <IconButton Icon="approve" Label="@($"Keep {these}")" Disabled="_busy" Title="@($"Keep every file {(some ? "the filter shows" : "here")} as the dump it was")"
-                                OnClick="@(() => _confirm = "keep-outdated")" />
-                    break;
-                case Incomplete when MayReview && VisibleDumps.Any():
-                    <IconButton Icon="approve" Label="@($"Keep {these} as they are")" Disabled="_busy" Title="@($"Keep every dump {(some ? "the filter shows" : "here")} without the files it's missing")"
-                                OnClick="@(() => _confirm = "keep-incomplete")" />
-                    break;
-                case CouldntFetch when MayDownload && (VisibleArrivals.Any() || VisibleRequests.Any()):
-                    <IconButton Icon="retry" Primary="true" Label="@($"Try again for {these}")" Disabled="_busy" Title="@($"Fetch the next best offer for every one {(some ? "the filter shows" : "here")}")"
-                                OnClick="TryAgainShownAsync" />
-                    <IconButton Icon="cancel" Label="@($"Dismiss {these}")" Disabled="_busy" Title="@($"Throw away every one {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = "dismiss")" />
-                    break;
+                <IconButton Icon="retry" Primary="true" Label="@($"Try again for {these}")" Disabled="_busy" Title="@($"Fetch the next best offer for every one {(some ? "the filter shows" : "here")}")"
+                            OnClick="TryAgainShownAsync" />
+                <IconButton Icon="cancel" Label="@($"Dismiss {these}")" Disabled="_busy" Title="@($"Throw away every one {(some ? "the filter shows" : "here")}")" OnClick="@(() => _confirm = true)" />
             }
         </div>
         @if (_filterOpen)
         {
             <div class="filter-drop">
-                <input type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
+                <input type="search" placeholder="Filter by name" aria-label="Filter by name" @bind="_filter" @bind:event="oninput" />
             </div>
         }
     </div>
 
-    @if (_confirm is { } confirm)
+    @if (_confirm)
     {
-        var (title, text, button, danger) = Confirmation(confirm);
-        <Dialog Title="@title" OnClose="() => _confirm = null" Alert="true">
-            <p>@text</p>
+        <Dialog Title="@($"Dismiss {Format.Count(VisibleRequests.Count() + VisibleArrivals.Count(), "fetch", "fetches")}?")" OnClose="() => _confirm = false" Alert="true">
+            <p>Each leaves this list, and what it fetched is thrown away.</p>
             <div class="toolbar dialog-buttons">
-                <button @onclick="() => _confirm = null">Cancel</button>
-                <button class="@(danger ? "danger" : "primary")" disabled="@_busy" @onclick="() => ConfirmAsync(confirm)">@if (_busy) { <span class="spinner"></span> }@button</button>
+                <button @onclick="() => _confirm = false">Cancel</button>
+                <button class="danger" disabled="@_busy" @onclick="DismissShownAsync">@if (_busy) { <span class="spinner"></span> }Dismiss</button>
             </div>
         </Dialog>
     }
 
-    @if (Shown == 0)
+    @if (!VisibleRequests.Any() && !VisibleArrivals.Any())
     {
         <div class="empty card">Nothing matches that filter.</div>
     }
 
-    @foreach (var arrival in Tab == CouldntFetch ? [] : VisibleArrivals)
+    @foreach (var request in VisibleRequests)
+    {
+        var acceptable = request.Acceptable;
+        <div class="card review-item" @key="request.Id">
+            <div>
+                <div class="label">Asked for</div>
+                <a class="dump-name" href="@RequestTracker.PageOf(request)">@(request.Dump?.Name ?? request.Game.Name)</a>
+                <div class="muted small">
+                    @(request.Regions.Count > 0 ? $"In {string.Join(", ", request.Regions)} · " : "")@Format.Count(request.Attempts.Count, "attempt", "attempts") · @Format.Ago(request.UpdatedAt)
+                </div>
+            </div>
+            <div>
+                <div class="label">What went wrong</div>
+                @if (request.Attempts.Count == 0) { <div class="small">@request.Message</div> }
+                else
+                {
+                    <ol class="small reasons">
+                        @foreach (var attempt in request.Attempts)
+                        {
+                            <li>@attempt.Source, @attempt.Name: @attempt.Message</li>
+                        }
+                    </ol>
+                }
+            </div>
+            <div class="review-actions">
+                @if (MayDownload && acceptable is not null)
+                {
+                    <IconButton Icon="approve" Title="@($"Accept: file {acceptable.Name} as what it is")" Disabled="_busy" OnClick="() => AcceptAsync(acceptable)" />
+                }
+                <IconButton Icon="retry" Primary="true" Requires="@UserPermissions.Download" Title="Look again: search every retriever again, passing over what was turned away" Disabled="_busy"
+                            OnClick="() => TryRequestAgainAsync(request)" />
+                <IconButton Icon="cancel" Requires="@UserPermissions.Download" Title="Dismiss: take it off this list, without fetching anything" Disabled="_busy" OnClick="() => DismissAsync(request)" />
+            </div>
+        </div>
+    }
+    @foreach (var arrival in VisibleArrivals)
     {
         <div class="card review-item" @key="arrival.Id">
             <div>
-                <div class="label">Arrived</div>
-                <div class="dump-name">@arrival.Name</div>
-                <div class="muted small">@arrival.Source · @Format.Ago(arrival.UpdatedAt)</div>
+                <div class="label">Asked for</div>
+                @if (arrival is { Game: { } asked, Edition: { } edition }) { <a class="dump-name" href="editions/@edition.Id">@asked.Name</a> }
+                else { <div class="dump-name">@arrival.Name</div> }
+                <div class="muted small">@arrival.Source · @arrival.Name · @Format.Ago(arrival.UpdatedAt)</div>
             </div>
             <div>
-                <div class="label">What's wrong</div>
+                <div class="label">What went wrong</div>
                 <div class="small">@arrival.Message</div>
             </div>
             <div class="review-actions">
-                <IconButton Icon="retry" Requires="@UserPermissions.Download" Title="Retry: identify it again, such as after a catalogue update" Disabled="_busy" OnClick="() => RetryAsync(arrival)" />
-                <IconButton Icon="discard" Requires="@UserPermissions.Download" Title="Reject: throw its files away" Disabled="_busy" OnClick="() => RejectAsync(arrival)" />
+                @if (MayDownload && arrival.CanAccept)
+                {
+                    <IconButton Icon="approve" Title="@(arrival.Dumps.Count > 0 ? "Accept: file what arrived as what it is" : "Accept: file it as the game asked for, by its name")" Disabled="_busy" OnClick="() => AcceptAsync(arrival)" />
+                }
+                <IconButton Icon="retry" Primary="true" Requires="@UserPermissions.Download" Title="Try again: fetch the next best offer, and throw this one away" Disabled="_busy" OnClick="() => TryAgainAsync(arrival)" />
+                <IconButton Icon="cancel" Requires="@UserPermissions.Download" Title="Dismiss: throw it away" Disabled="_busy" OnClick="() => RejectAsync(arrival)" />
                 <IconButton Icon="open" Title="Details: its files, their hashes and what each matched" OnClick="@(() => Nav.NavigateTo($"activity/fetches?open={arrival.Id}"))" />
             </div>
         </div>
     }
 
-    @switch (Tab)
-    {
-        case Incomplete:
-            @foreach (var dump in VisibleDumps)
-            {
-                <div class="card review-item" @key="dump.Dump.Id">
-                    <div>
-                        <div class="label">Dump</div>
-                        <a class="dump-name" href="titles/@dump.TitleId">@dump.Dump.Name</a>
-                        <div class="muted small">@dump.System</div>
-                        @foreach (var place in dump.Have)
-                        {
-                            <div class="muted small path">@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</div>
-                        }
-                    </div>
-                    <div>
-                        <div class="label">Missing</div>
-                        @foreach (var name in dump.Missing)
-                        {
-                            <div class="small path">@name</div>
-                        }
-                    </div>
-                    <div class="review-actions">
-                        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Get: fetch the whole dump" Disabled="@(_busy || _fetching.Contains(dump.Dump.Id))"
-                                    OnClick="@(() => FetchAsync(dump.Dump.Id, dump.TitleId, dump.Dump.Id, dump.Have.Select(h => h.FileId).Distinct().ToList(), dump.Dump.Name, "what you had of it"))" />
-                        <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Keep as it is: count it as whole while only these files are missing" Disabled="_busy" OnClick="() => KeepIncompleteAsync(dump)" />
-                        <IconButton Icon="discard" Requires="@UserPermissions.Review" Title="Delete: take what the library has of it out, if those files hold nothing else" Disabled="_busy"
-                                    OnClick="() => DeleteIncompleteAsync(dump)" />
-                    </div>
-                </div>
-            }
-            break;
-        case CouldntFetch:
-            @foreach (var request in VisibleRequests)
-            {
-                var acceptable = request.Acceptable;
-                <div class="card review-item" @key="request.Id">
-                    <div>
-                        <div class="label">Asked for</div>
-                        <a class="dump-name" href="@RequestTracker.PageOf(request)">@(request.Dump?.Name ?? request.Title.Name)</a>
-                        <div class="muted small">
-                            @(request.Regions.Count > 0 ? $"In {string.Join(", ", request.Regions)} · " : "")@Format.Count(request.Attempts.Count, "attempt", "attempts") · @Format.Ago(request.UpdatedAt)
-                        </div>
-                    </div>
-                    <div>
-                        <div class="label">What went wrong</div>
-                        @if (request.Attempts.Count == 0) { <div class="small">@request.Message</div> }
-                        else
-                        {
-                            <ol class="small reasons">
-                                @foreach (var attempt in request.Attempts)
-                                {
-                                    <li>@attempt.Source, @attempt.Name: @attempt.Message</li>
-                                }
-                            </ol>
-                        }
-                    </div>
-                    <div class="review-actions">
-                        @if (MayDownload && acceptable is not null)
-                        {
-                            <IconButton Icon="approve" Title="@($"Accept: file {acceptable.Name} as what it is")" Disabled="_busy" OnClick="() => AcceptAsync(acceptable)" />
-                        }
-                        <IconButton Icon="retry" Primary="true" Requires="@UserPermissions.Download" Title="Look again: search every retriever again, passing over what was turned away" Disabled="_busy"
-                                    OnClick="() => TryRequestAgainAsync(request)" />
-                        <IconButton Icon="cancel" Requires="@UserPermissions.Download" Title="Dismiss: take it off this list, without fetching anything" Disabled="_busy" OnClick="() => DismissAsync(request)" />
-                    </div>
-                </div>
-            }
-            @foreach (var arrival in VisibleArrivals)
-            {
-                <div class="card review-item" @key="arrival.Id">
-                    <div>
-                        <div class="label">Asked for</div>
-                        @if (arrival.Title is { } asked) { <a class="dump-name" href="@(arrival.Edition is { } edition ? $"editions/{edition.Id}" : $"titles/{asked.Id}")">@asked.Name</a> }
-                        else { <div class="dump-name">@arrival.Name</div> }
-                        <div class="muted small">@arrival.Source · @arrival.Name · @Format.Ago(arrival.UpdatedAt)</div>
-                    </div>
-                    <div>
-                        <div class="label">What went wrong</div>
-                        <div class="small">@arrival.Message</div>
-                    </div>
-                    <div class="review-actions">
-                        @if (MayDownload && arrival.CanAccept)
-                        {
-                            <IconButton Icon="approve" Title="@(arrival.Dumps.Count > 0 ? "Accept: file what arrived as what it is" : "Accept: file it as the game asked for, by its name")" Disabled="_busy" OnClick="() => AcceptAsync(arrival)" />
-                        }
-                        <IconButton Icon="retry" Primary="true" Requires="@UserPermissions.Download" Title="Try again: fetch the next best offer, and throw this one away" Disabled="_busy" OnClick="() => TryAgainAsync(arrival)" />
-                        <IconButton Icon="cancel" Requires="@UserPermissions.Download" Title="Dismiss: throw it away" Disabled="_busy" OnClick="() => RejectAsync(arrival)" />
-                        <IconButton Icon="open" Title="Details: its files, their hashes and what each matched" OnClick="@(() => Nav.NavigateTo($"activity/fetches?open={arrival.Id}"))" />
-                    </div>
-                </div>
-            }
-            break;
-        default:
-            @foreach (var file in VisibleFiles)
-            {
-                <div class="card review-item" @key="(file.FileId, file.Entry)">
-                    <div>
-                        <div class="label">File</div>
-                        <div class="dump-name path">@System.IO.Path.GetFileName(file.Entry ?? file.Path)</div>
-                        <div class="muted small path">@file.Path@(file.Entry is null ? "" : $" → {file.Entry}") · @Format.Size(file.Size)</div>
-                        @if (file.Sha1 is not null) { <div class="hashes"><code title="CRC32">@file.Crc32</code><code title="SHA-1">@file.Sha1</code></div> }
-                    </div>
-                    <div>
-                        @switch (Tab)
-                        {
-                            case BadDumps:
-                                <div class="label">Named as</div>
-                                <a class="dump-name" href="titles/@file.LooksLike!.TitleId">@file.LooksLike.Name</a>
-                                <div class="muted small">Its hashes differ from the DAT's.</div>
-                                break;
-                            case Outdated:
-                                var was = file.Was!;
-                                <div class="label">Was</div>
-                                @if (was.Now is { } now) { <a class="dump-name" href="titles/@now.TitleId">@was.Dump</a> }
-                                else { <div class="dump-name">@was.Dump</div> }
-                                <div class="muted small">
-                                    Matched in the @was.System DAT, version @was.DatVersion.
-                                    @(was.Now is null ? "The dump has left the DAT." : "The DAT has new hashes for it.")
-                                </div>
-                                break;
-                            case Corrupted:
-                                <div class="label">What's wrong</div>
-                                <div class="small error full">@file.Error</div>
-                                @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was <a href="titles/@looks.TitleId">@looks.Name</a>.</div> }
-                                break;
-                            default:
-                                @if (file.Suggestion is { } suggested)
-                                {
-                                    <div class="label">Looks like</div>
-                                    <div class="suggestion">
-                                        <a class="dump-name" href="titles/@suggested.TitleId">@suggested.Name</a>
-                                        @if (file.Confidence is { } confidence)
-                                        {
-                                            <span class="confidence @ConfidenceClass(confidence)" title="How alike its name is">@confidence.ToString("P0")</span>
-                                        }
-                                    </div>
-                                    <div class="muted small">By its name: nothing in the catalogue has its bytes.</div>
-                                }
-                                else
-                                {
-                                    <div class="label">Matches</div>
-                                    <div class="muted">Nothing in the catalogue</div>
-                                }
-                                break;
-                        }
-                    </div>
-                    <div class="review-actions">
-                        @switch (Tab)
-                        {
-                            case BadDumps:
-                                <IconButton Icon="approve" Primary="true" Requires="@UserPermissions.Review" Title="Approve: count it as the dump it's named as" Disabled="_busy"
-                                            OnClick="() => LinkAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.LooksLike!.Id))" />
-                                <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Replace: fetch a good copy of the dump" Disabled="@(_busy || _fetching.Contains(file.LooksLike!.Id))"
-                                            OnClick="() => FetchAsync(file.LooksLike!.Id, file.LooksLike.TitleId!.Value, file.LooksLike.Id, [file.FileId], file.LooksLike.Name, System.IO.Path.GetFileName(file.Path))" />
-                                break;
-                            case Outdated when file.Was?.Now is { } now:
-                                <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Upgrade: fetch the dump as the DAT has it now" Disabled="@(_busy || _fetching.Contains(now.Id))"
-                                            OnClick="() => FetchAsync(now.Id, now.TitleId!.Value, now.Id, [file.FileId], now.Name, System.IO.Path.GetFileName(file.Path))" />
-                                <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Keep: count it as the dump it was" Disabled="_busy"
-                                            OnClick="() => LinkAsync(new LinkFile(file.FileId, file.Entry, DumpId: now.Id))" />
-                                break;
-                            case Outdated:
-                                <IconButton Icon="search" Primary="true" Requires="@UserPermissions.Review" Title="Search for what it is now" OnClick="() => _linking = file" />
-                                break;
-                            case Corrupted when file.LooksLike is { } looks:
-                                <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Replace: fetch the dump its name says it was" Disabled="@(_busy || _fetching.Contains(looks.Id))"
-                                            OnClick="() => FetchAsync(looks.Id, looks.TitleId!.Value, looks.Id, [file.FileId], looks.Name, System.IO.Path.GetFileName(file.Path))" />
-                                break;
-                            case Matching:
-                                @if (file.Suggestion is { } accept)
-                                {
-                                    <IconButton Icon="approve" Primary="true" Requires="@UserPermissions.Review" Title="@($"Accept: count it as {accept.Name}")" Disabled="_busy"
-                                                OnClick="() => LinkAsync(new LinkFile(file.FileId, file.Entry, DumpId: accept.Id))" />
-                                }
-                                <IconButton Icon="search" Primary="@(file.Suggestion is null)" Requires="@UserPermissions.Review"
-                                            Title="@(file.Suggestion is null ? "Search for what it is" : "Search for something else it is")" OnClick="() => _linking = file" />
-                                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => DeferOrHideAsync(file, hide: false)" />
-                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Hide: Romdex never matches or lists it again, until you put it back" Disabled="_busy" OnClick="() => DeferOrHideAsync(file, hide: true)" />
-                                break;
-                        }
-                        @if (Tab is not Matching || file.Entry is null)
-                        {
-                            <IconButton Icon="retry" Requires="@UserPermissions.Review" Title="Send to Downloads: take it out of the library to be identified again, such as after adding a DAT" Disabled="_busy"
-                                        OnClick="() => ReclaimAsync(file)" />
-                        }
-                        <IconButton Icon="discard" Requires="@UserPermissions.Review"
-                                    Title="@(file.Entry is null ? "Delete: take it out of the library and throw it away" : "Delete: take the whole archive out of the library and throw it away")"
-                                    Disabled="_busy" OnClick="() => _deleting = file" />
-                    </div>
-                </div>
-            }
-            break;
-    }
-
-    @if (Loaded && Total > LoadedCount)
+    @if (_couldntFetch.Requests.Count + _couldntFetch.Arrivals.Count < _couldntFetch.Total)
     {
         <div class="toolbar">
             <button @onclick="MoreAsync">Show more</button>
-            <span class="muted small">@LoadedCount.ToString("N0") of @Total.ToString("N0")</span>
+            <span class="muted small">@((_couldntFetch.Requests.Count + _couldntFetch.Arrivals.Count).ToString("N0")) of @_couldntFetch.Total.ToString("N0")</span>
         </div>
     }
 }
-
-@if (Tab == Matching)
-{
-    @DeferredAndHidden()
-}
-
-@if (_linking is { } linking)
-{
-    <LinkDialog FileId="linking.FileId" Entry="@linking.Entry" FileName="@System.IO.Path.GetFileName(linking.Entry ?? linking.Path)"
-                Query="@SearchHint(linking)" Systems="_systems" OnClose="() => _linking = null" OnLinked="LinkedAsync" />
-}
-@if (_deleting is { } deleting)
-{
-    <Dialog Title="@($"Delete {System.IO.Path.GetFileName(deleting.Path)}?")" OnClose="() => _deleting = null" Alert="true">
-        <p>
-            It's taken out of the library and thrown away; it can't be put back. @(deleting.Entry is null ? "" : "It's an archive: everything in it goes.")
-            Downloads keeps a note of it.
-        </p>
-        <div class="toolbar dialog-buttons">
-            <button @onclick="() => _deleting = null">Cancel</button>
-            <button class="danger" disabled="@_busy" @onclick="() => DeleteAsync(deleting)">@if (_busy) { <span class="spinner"></span> }Delete</button>
-        </div>
-    </Dialog>
-}
-
 }
 
 @code {
     private const string Matching = "matching";
-    private const string BadDumps = "bad-dumps";
-    private const string Outdated = "outdated";
-    private const string Incomplete = "incomplete";
-    private const string Corrupted = "corrupted";
-    private const string CouldntFetch = "couldnt-fetch";
-    private const string Games = "games";
     private const string Problems = "problems";
+    private const string CouldntFetch = "couldnt-fetch";
 
-    // Whether a catalogue plugin is on: Review is then Matching against the catalogue, File problems and Couldn't fetch.
+    // Whether a catalogue plugin is on: files can only be matched to games with one.
     private bool Catalogue => _games?.Plugin is not null;
 
-    // Arrivals nothing could say what they are, with Matching while a catalogue's on.
+    // Arrivals nothing could say what they are, with Matching.
     private IReadOnlyList<DownloadInfo> _heldUnmatched = [];
 
     private RenderFragment NoTool() => __builder =>
@@ -496,7 +233,7 @@ else
     {
         if (_deferred is not { Total: > 0 } && _hidden is not { Total: > 0 })
             return;
-        @foreach (var (list, title, hint) in new[] { (_deferred, "Deferred", Catalogue ? "Off Review's lists, as they are; each scan still checks them." : "Off the list for now; each scan still matches them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
+        @foreach (var (list, title, hint) in new[] { (_deferred, "Deferred", "Off Review's lists, as they are; each scan still checks them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
         {
             @if (list is { Total: > 0 })
             {
@@ -521,96 +258,44 @@ else
         }
     };
 
-    // How much of the library the catalogue gave no game, or whose hashes disagree: the Games tab, while one's on.
+    // How much of the library the catalogue gave no game, or whose hashes disagree.
     private LibraryGamesSummary? _games;
 
     private ReviewSummary? _summary;
-    private ReviewFilePage? _files;
-    private ReviewDumpPage? _dumps;
     private CouldntFetchPage? _couldntFetch;
     private ReviewFilePage? _deferred;
     private ReviewFilePage? _hidden;
     private string? _loadedTab;
     private string _filter = "";
     private bool _filterOpen;
-    private string? _confirm;
-    private ReviewFile? _linking;
-    private ReviewFile? _deleting;
+    private bool _confirm;
     private bool _busy;
-    private readonly HashSet<Guid> _fetching = [];
-    private IReadOnlyDictionary<Guid, string> _systems = new Dictionary<Guid, string>();
+    private string _sort = "date";
+    private bool _descending = true;
 
     private string Tab => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last() switch
     {
         CouldntFetch => CouldntFetch,
-        BadDumps or Outdated or Incomplete or Corrupted or Problems when Catalogue => Problems,
-        var tab and (BadDumps or Outdated or Incomplete or Corrupted) => tab,
+        "bad-dumps" or "outdated" or "incomplete" or "corrupted" or Problems => Problems,
         _ => Matching,
     };
 
-    private IEnumerable<(string Tab, string Label, int Count)> Tabs => Catalogue
-        ?
-        [
-            (Matching, "Matching", _games!.Unknown + _games.Contradicted + _heldUnmatched.Count),
-            (Problems, "File problems", (_summary?.BadDumps ?? 0) + (_summary?.Outdated ?? 0) + (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
-            (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
-        ]
-        :
+    private IEnumerable<(string Tab, string Label, int Count)> Tabs =>
     [
-        (Matching, "Matching", _summary?.Matching ?? 0),
-        (BadDumps, "Bad dumps", _summary?.BadDumps ?? 0),
-        (Outdated, "Outdated", _summary?.Outdated ?? 0),
-        (Incomplete, "Incomplete", _summary?.Incomplete ?? 0),
-        (Corrupted, "Corrupted", _summary?.Corrupted ?? 0),
+        (Matching, "Matching", (_games?.Unknown ?? 0) + (_games?.Contradicted ?? 0) + _heldUnmatched.Count),
+        (Problems, "File problems", (_summary?.BadDumps ?? 0) + (_summary?.Outdated ?? 0) + (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
         (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
     ];
 
-    private bool MayReview => Auth.May(UserPermissions.Review);
     private bool MayDownload => Auth.May(UserPermissions.Download);
-
-    private bool Loaded => _loadedTab == Tab && Tab switch
-    {
-        Matching or Problems when Catalogue => true,
-        Incomplete => _dumps is not null,
-        CouldntFetch => _couldntFetch is not null,
-        _ => _files is not null,
-    };
-
-    private IReadOnlyList<DownloadInfo> Arrivals => Tab switch
-    {
-        Incomplete => _dumps?.Arrivals ?? [],
-        CouldntFetch => _couldntFetch?.Arrivals ?? [],
-        _ => _files?.Arrivals ?? [],
-    };
-
-    private int Total => Tab switch
-    {
-        Incomplete => (_dumps?.Total ?? 0) + Arrivals.Count,
-        CouldntFetch => _couldntFetch?.Total ?? 0,
-        _ => (_files?.Total ?? 0) + Arrivals.Count,
-    };
-
-    private int LoadedCount => Tab switch
-    {
-        Incomplete => (_dumps?.Items.Count ?? 0) + Arrivals.Count,
-        CouldntFetch => (_couldntFetch?.Requests.Count ?? 0) + (_couldntFetch?.Arrivals.Count ?? 0),
-        _ => (_files?.Items.Count ?? 0) + Arrivals.Count,
-    };
-
-    private int Shown => Tab switch
-    {
-        Incomplete => VisibleDumps.Count() + VisibleArrivals.Count(),
-        CouldntFetch => VisibleRequests.Count() + VisibleArrivals.Count(),
-        _ => VisibleFiles.Count() + VisibleArrivals.Count(),
-    };
 
     private bool Matches(params string?[] texts) =>
         _filter.Trim() is not { Length: > 0 } filter || texts.Any(t => t?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);
 
-    private IEnumerable<ReviewFile> VisibleFiles => (_files?.Items ?? []).Where(f => Matches(f.Path, f.Entry, f.LooksLike?.Name, f.Was?.Dump));
-    private IEnumerable<ReviewDump> VisibleDumps => (_dumps?.Items ?? []).Where(d => Matches(d.Dump.Name, d.System));
-    private IEnumerable<RequestInfo> VisibleRequests => (_couldntFetch?.Requests ?? []).Where(r => Matches(r.Title.Name, r.Dump?.Name, r.Message));
-    private IEnumerable<DownloadInfo> VisibleArrivals => Arrivals.Where(a => Matches(a.Name, a.Title?.Name, a.Message));
+    private IEnumerable<RequestInfo> VisibleRequests => (_couldntFetch?.Requests ?? []).Where(r => Matches(r.Game.Name, r.Dump?.Name, r.Message));
+    private IEnumerable<DownloadInfo> VisibleArrivals => (_couldntFetch?.Arrivals ?? []).Where(a => Matches(a.Name, a.Game?.Name, a.Message));
+
+    private static readonly IReadOnlyList<(string Key, string Label)> Sorts = [("date", "Date"), ("name", "Name")];
 
     protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
 
@@ -618,7 +303,15 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadSortsAsync();
+        try
+        {
+            if (await JS.InvokeAsync<string?>("localStorage.getItem", "romdex.review.couldnt-fetch.sort") is { Length: > 0 } saved)
+                (_sort, _descending) = (saved.Split(':')[0], saved.EndsWith(":desc"));
+        }
+        catch (JSException)
+        {
+            // Storage is turned off in this browser.
+        }
         await LoadAsync();
     }
 
@@ -634,7 +327,7 @@ else
         {
             await JS.InvokeVoidAsync("romdexScroll.tabIntoView");
         }
-        catch (Microsoft.JSInterop.JSException)
+        catch (JSException)
         {
         }
     }
@@ -644,7 +337,7 @@ else
         if (_loadedTab == Tab)
             return;
         _filter = "";
-        _confirm = null;
+        _confirm = false;
         await LoadAsync();
         StateHasChanged();
     }
@@ -653,26 +346,19 @@ else
     {
         try
         {
-            await LoadGamesAsync();
+            try
+            {
+                _games = await Api.GetLibraryGamesAsync();
+            }
+            catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+            {
+                // Review stands without it.
+            }
             var tab = Tab;
             var summary = Api.GetReviewSummaryAsync();
-            switch (tab)
-            {
-                case Problems:
-                    break;
-                case Matching when Catalogue:
-                    _heldUnmatched = (await Api.ListUnmatchedAsync(0, 1)).Arrivals;
-                    break;
-                case Incomplete:
-                    _dumps = await DumpsAsync(0);
-                    break;
-                case CouldntFetch:
-                    _couldntFetch = await FetchesAsync(0);
-                    break;
-                default:
-                    _files = await FilesAsync(tab, 0);
-                    break;
-            }
+            _heldUnmatched = await Api.ListUnmatchedArrivalsAsync();
+            if (tab == CouldntFetch)
+                _couldntFetch = await Api.ListCouldntFetchAsync(0, sort: _sort, descending: _descending);
             if (tab == Matching)
             {
                 _deferred = await Api.ListDeferredAsync();
@@ -687,60 +373,16 @@ else
         }
     }
 
-    private async Task LoadGamesAsync()
-    {
-        try
-        {
-            _games = await Api.GetLibraryGamesAsync();
-        }
-        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
-        {
-            // Review stands without it.
-        }
-    }
-
-    private Task<ReviewFilePage> FilesAsync(string tab, int skip)
-    {
-        var (sort, descending) = SortOf(tab);
-        return tab switch
-        {
-            BadDumps => Api.ListBadDumpsAsync(skip, sort: sort, descending: descending),
-            Outdated => Api.ListOutdatedAsync(skip, sort: sort, descending: descending),
-            Corrupted => Api.ListCorruptedAsync(skip, sort: sort, descending: descending),
-            _ => Api.ListUnmatchedAsync(skip, sort: sort, descending: descending),
-        };
-    }
-
-    private Task<ReviewDumpPage> DumpsAsync(int skip) => Api.ListIncompleteAsync(skip, sort: SortOf(Incomplete).Key, descending: SortOf(Incomplete).Descending);
-
-    private Task<CouldntFetchPage> FetchesAsync(int skip) => Api.ListCouldntFetchAsync(skip, sort: SortOf(CouldntFetch).Key, descending: SortOf(CouldntFetch).Descending);
-
-    // ---- Sorting: each tab's own, kept in this browser ----
-
-    private readonly Dictionary<string, (string Key, bool Descending)> _sorts = [];
-
-    private IReadOnlyList<(string Key, string Label)> Sorts => Tab switch
-    {
-        Incomplete => [("name", "Name"), ("system", "System"), ("missing", "Files missing")],
-        CouldntFetch => [("date", "Date"), ("name", "Name")],
-        _ => [("path", "Path"), ("name", "Name"), ("size", "Size"), ("modified", "Last changed")],
-    };
-
-    private (string Key, bool Descending) Sort => SortOf(Tab);
-
-    private (string Key, bool Descending) SortOf(string tab) =>
-        _sorts.TryGetValue(tab, out var sort) ? sort : tab switch { Incomplete => ("name", false), CouldntFetch => ("date", true), _ => ("path", false) };
-
     private async Task SortByAsync(string key)
     {
-        // Dates and sizes start biggest and newest first, names and paths from A.
-        _sorts[Tab] = (key, key is "date" or "size" or "modified");
+        // Dates start newest first, names from A.
+        (_sort, _descending) = (key, key == "date");
         await SaveSortAsync();
     }
 
     private async Task ReverseAsync()
     {
-        _sorts[Tab] = (Sort.Key, !Sort.Descending);
+        _descending = !_descending;
         await SaveSortAsync();
     }
 
@@ -748,7 +390,7 @@ else
     {
         try
         {
-            await JS.InvokeVoidAsync("localStorage.setItem", $"romdex.review.{Tab}.sort", $"{Sort.Key}{(Sort.Descending ? ":desc" : "")}");
+            await JS.InvokeVoidAsync("localStorage.setItem", "romdex.review.couldnt-fetch.sort", $"{_sort}{(_descending ? ":desc" : "")}");
         }
         catch (JSException)
         {
@@ -757,44 +399,15 @@ else
         await LoadAsync();
     }
 
-    private async Task LoadSortsAsync()
-    {
-        foreach (var tab in new[] { Matching, BadDumps, Outdated, Incomplete, Corrupted, CouldntFetch })
-        {
-            try
-            {
-                if (await JS.InvokeAsync<string?>("localStorage.getItem", $"romdex.review.{tab}.sort") is { Length: > 0 } saved)
-                    _sorts[tab] = (saved.Split(':')[0], saved.EndsWith(":desc"));
-            }
-            catch (JSException)
-            {
-                return;
-            }
-        }
-    }
-
     private async Task MoreAsync()
     {
-        switch (Tab)
-        {
-            case Incomplete when _dumps is not null:
-                var dumps = await DumpsAsync(_dumps.Items.Count);
-                _dumps = _dumps with { Items = [.. _dumps.Items, .. dumps.Items], Total = dumps.Total };
-                break;
-            case CouldntFetch when _couldntFetch is not null:
-                var more = await FetchesAsync(_couldntFetch.Requests.Count + _couldntFetch.Arrivals.Count);
-                _couldntFetch = _couldntFetch with { Requests = [.. _couldntFetch.Requests, .. more.Requests], Arrivals = [.. _couldntFetch.Arrivals, .. more.Arrivals], Total = more.Total };
-                break;
-            default:
-                if (_files is null)
-                    return;
-                var files = await FilesAsync(Tab, _files.Items.Count);
-                _files = _files with { Items = [.. _files.Items, .. files.Items], Total = files.Total };
-                break;
-        }
+        if (_couldntFetch is null)
+            return;
+        var more = await Api.ListCouldntFetchAsync(_couldntFetch.Requests.Count + _couldntFetch.Arrivals.Count, sort: _sort, descending: _descending);
+        _couldntFetch = _couldntFetch with { Requests = [.. _couldntFetch.Requests, .. more.Requests], Arrivals = [.. _couldntFetch.Arrivals, .. more.Arrivals], Total = more.Total };
     }
 
-    // Each action reloads the tab and the counts afterwards: one decision can move a file to another tab.
+    // Each action reloads the tab and the counts afterwards: one decision can move something to another tab.
     private async Task DoAsync(Func<Task> action, string? done = null)
     {
         _busy = true;
@@ -819,53 +432,7 @@ else
     private void Say(string message, bool error = false) =>
         Notices.Show(new Notice($"review:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
 
-    private Task DeferOrHideAsync(ReviewFile file, bool hide) =>
-        DoAsync(() => hide ? Api.HideFileAsync(file.FileId) : Api.DeferFileAsync(file.FileId));
-
     private Task PutBackAsync(ReviewFile file) => DoAsync(() => Api.PutBackFileAsync(file.FileId));
-
-    private Task LinkAsync(LinkFile link) => DoAsync(() => Api.LinkFileAsync(link));
-
-    private async Task LinkedAsync(ManualMatchInfo link)
-    {
-        _linking = null;
-        Say(link.Dump is { } dump ? $"It counts as {dump.Name} now." : $"It's kept as {link.Name}, a version no DAT lists.");
-        await LoadAsync();
-    }
-
-    private Task ReclaimAsync(ReviewFile file) =>
-        DoAsync(() => Api.ReclaimLibraryFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is on its way through Downloads.");
-
-    private async Task DeleteAsync(ReviewFile file)
-    {
-        await DoAsync(() => Api.DeleteLibraryFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} was deleted.");
-        _deleting = null;
-    }
-
-    private Task KeepIncompleteAsync(ReviewDump dump) => DoAsync(() => Api.KeepIncompleteAsync(dump.Dump.Id), $"{dump.Dump.Name} is kept as it is.");
-
-    private Task DeleteIncompleteAsync(ReviewDump dump) =>
-        DoAsync(() => Api.DeleteIncompleteAsync(dump.Dump.Id), $"What the library had of {dump.Dump.Name} was deleted.");
-
-    // What's fetched from Review replaces the files it's for: they're deleted once it's filed and verifies.
-    private async Task FetchAsync(Guid key, Guid titleId, Guid dumpId, IReadOnlyList<Guid> replaces, string name, string replaced)
-    {
-        _fetching.Add(key);
-        try
-        {
-            var fetch = await Api.FetchTitleAsync(titleId, dumpId, replaces);
-            Tracker.Asked(name, fetch, replaced);
-            if (fetch.Download is { } started)
-                Say($"{started.Source} is fetching {started.Name}. It's checked against the DAT and filed once it arrives, and what it replaces is deleted then.");
-            else
-                Say($"Nothing could be fetched: {string.Join(" ", fetch.Problems)}", error: true);
-        }
-        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
-        {
-            Say(e.Message, error: true);
-            _fetching.Remove(key);
-        }
-    }
 
     private Task RetryAsync(DownloadInfo arrival) => DoAsync(() => Api.RetryDownloadAsync(arrival.Id), $"{arrival.Name} is being identified again.");
 
@@ -898,78 +465,14 @@ else
         Say(again.Active ? $"{again.Message}." : $"Nothing else to fetch: {again.Message}", error: !again.Active);
     });
 
-    // Below this, a suggestion is worth a look before it's accepted.
-    private const double Unsure = 0.65;
-
-    private static string ConfidenceClass(double confidence) => confidence >= 0.85 ? "high" : confidence >= Unsure ? "medium" : "low";
-
     private Task DismissAsync(RequestInfo request) => DoAsync(() => Api.DismissRequestAsync(request.Id));
 
-    private (string Title, string Text, string Button, bool Danger) Confirmation(string confirm)
+    private Task DismissShownAsync() => DoAsync(async () =>
     {
-        var files = Format.Count(VisibleFiles.Count(), "file", "files");
-        return confirm switch
-        {
-            "defer" => ($"Defer {files}?", "Each leaves this list. Each scan still matches it, so a DAT that adds it later finds it. You can put any back from the list below.", "Defer", false),
-            "hide" => ($"Hide {files}?", "Romdex never matches or lists them again, though they stay in your library folder. You can put any back from the list below.", "Hide", true),
-            "approve" => ($"Approve {files}?", "Each counts as the dump it's named as, while no DAT matches it.", "Approve", false),
-            "accept" => ($"Accept {Format.Count(VisibleFiles.Count(f => f.Suggestion is not null), "suggestion", "suggestions")}?",
-                "Each file counts as the dump suggested for it by its name, while no DAT matches it."
-                + (VisibleFiles.Count(f => f.Suggestion is not null && f.Confidence < Unsure) is var unsure and > 0
-                    ? $" {Format.Count(unsure, "is", "are")} less than {Unsure:P0} alike: check {(unsure == 1 ? "it" : "them")} first." : ""), "Accept", false),
-            "keep-outdated" => ($"Keep {Format.Count(VisibleFiles.Count(f => f.Was?.Now is not null), "file", "files")}?", "Each counts as the dump it was, while no DAT matches it.", "Keep", false),
-            "keep-incomplete" => ($"Keep {Format.Count(VisibleDumps.Count(), "dump", "dumps")} as they are?", "Each counts as whole while only the files it's missing now are.", "Keep", false),
-            _ => ($"Dismiss {Format.Count(VisibleRequests.Count() + VisibleArrivals.Count(), "fetch", "fetches")}?", "Each leaves this list, and what it fetched is thrown away.", "Dismiss", true),
-        };
-    }
-
-    private Task ConfirmAsync(string confirm) => DoAsync(async () =>
-    {
-        switch (confirm)
-        {
-            case "defer" or "hide":
-                foreach (var fileId in VisibleFiles.Select(f => f.FileId).Distinct().ToList())
-                    await (confirm == "hide" ? Api.HideFileAsync(fileId) : Api.DeferFileAsync(fileId));
-                break;
-            case "approve":
-                foreach (var file in VisibleFiles.ToList())
-                    await Api.LinkFileAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.LooksLike!.Id));
-                break;
-            case "accept":
-                foreach (var file in VisibleFiles.Where(f => f.Suggestion is not null).ToList())
-                    await Api.LinkFileAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.Suggestion!.Id));
-                break;
-            case "keep-outdated":
-                foreach (var file in VisibleFiles.Where(f => f.Was?.Now is not null).ToList())
-                    await Api.LinkFileAsync(new LinkFile(file.FileId, file.Entry, DumpId: file.Was!.Now!.Id));
-                break;
-            case "keep-incomplete":
-                foreach (var dump in VisibleDumps.ToList())
-                    await Api.KeepIncompleteAsync(dump.Dump.Id);
-                break;
-            case "dismiss":
-                foreach (var request in VisibleRequests.ToList())
-                    await Api.DismissRequestAsync(request.Id);
-                foreach (var arrival in VisibleArrivals.ToList())
-                    await Api.RejectDownloadAsync(arrival.Id);
-                break;
-        }
-        _confirm = null;
+        foreach (var request in VisibleRequests.ToList())
+            await Api.DismissRequestAsync(request.Id);
+        foreach (var arrival in VisibleArrivals.ToList())
+            await Api.RejectDownloadAsync(arrival.Id);
+        _confirm = false;
     });
-
-    // What to search the catalogue for first: the file's name, without its extension or the brackets a dump name has.
-    private string SearchHint(ReviewFile file)
-    {
-        if (_systems.Count == 0)
-            _ = LoadSystemsAsync();
-        var name = System.IO.Path.GetFileNameWithoutExtension(file.Entry ?? file.Path);
-        var cut = name.IndexOfAny(['(', '[']);
-        return (cut > 0 ? name[..cut] : name).Replace('_', ' ').Trim();
-    }
-
-    private async Task LoadSystemsAsync()
-    {
-        _systems = (await Api.ListSystemsAsync()).ToDictionary(s => s.Id, s => s.ShortName ?? s.Name);
-        StateHasChanged();
-    }
 }

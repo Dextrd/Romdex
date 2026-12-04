@@ -5,9 +5,8 @@
 @inject ServerEvents Events
 
 @*
-    Shows the scan button, or what a scan or catalogue update is doing, with a menu of the other things done to the
-    whole library: reviewing files and, until a catalogue plugin is on, updating the DATs (with one on, the catalogue
-    is asked live and verifiers update on their schedule, or from Plugins). Reloads when tasks change.
+    Shows the scan button, or what a scan or verifier update is doing, with a menu of the other things done to the
+    whole library: reviewing files. Verifiers update on their schedule, or from Plugins. Reloads when tasks change.
 *@
 <div class="row small scan-status">
     @if (Running is { } task)
@@ -37,12 +36,6 @@
                 <button type="button" role="menuitem" @onclick="ScanAsync">
                     Scan for changes<span class="muted small">Read new and changed files, and say which game each is</span>
                 </button>
-                @if (!_liveCatalogue)
-                {
-                    <button type="button" role="menuitem" @onclick="RefreshAsync">
-                        Update the catalogue<span class="muted small">Read the DATs again@(_status?.CatalogueUpdatedAt is { } at ? $"; last updated {Format.Ago(at)}" : "")</span>
-                    </button>
-                }
                 @if (Auth.May(UserPermissions.Review) && ToReview > 0)
                 {
                     <hr />
@@ -60,7 +53,6 @@
     private LibraryStatus? _status;
     private IReadOnlyList<TaskInfo> _active = [];
     private bool _menu;
-    private bool _liveCatalogue;
     private string? _error;
 
     // Only the tasks this button starts; downloads and conversions show on their own pages.
@@ -72,14 +64,6 @@
     {
         Events.Received += OnEvent;
         await RefreshStatusAsync();
-        try
-        {
-            _liveCatalogue = (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
-        }
-        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
-        {
-            // The menu keeps its update.
-        }
     }
 
     private void OnEvent(string type)
@@ -107,7 +91,6 @@
 
     private Task ScanAsync() => StartAsync(() => Api.ScanLibraryAsync());
 
-    private Task RefreshAsync() => StartAsync(() => Api.RefreshCatalogueAsync());
 
     private async Task StartAsync(Func<Task<TaskInfo>> start)
     {

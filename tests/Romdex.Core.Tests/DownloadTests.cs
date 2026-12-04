@@ -4,9 +4,15 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Romdex.Client;
 using System.Text.Json;
+using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Contracts.Plugins.Retrieval;
+using Romdex.Core.Catalogue;
+using Romdex.Core.Data;
+using DownloadState = Romdex.Client.DownloadState;
+using HoldReason = Romdex.Client.HoldReason;
 using Romdex.Core.Downloads;
 using Romdex.Core.Events;
 using Romdex.Core.Plugins;
@@ -16,18 +22,20 @@ namespace Romdex.Core.Tests;
 
 /// <summary>
 /// Downloads through the API: a retriever hands something over, the core identifies it by hash, decides whether it's
-/// wanted, and has the worker file it. The plugin and the worker are stand-ins; every dump is made up.
+/// wanted, and has the worker file it. Games are got as the catalogue has them on a platform. The catalogue, the
+/// plugin and the worker are stand-ins; every dump is made up.
 /// </summary>
 public sealed class DownloadTests : IDisposable
 {
-    private const string Handheld = "Test - Handheld";
-    private const string Console = "Test - Console";
-    private const string Disc = "Test - Disc";
+    private const string Handheld = "Nintendo - Game Boy";
+    private const string Console = "Nintendo - Nintendo Entertainment System";
+    private const string Disc = "Sony - PlayStation";
 
     private readonly MadeUpDats _dats = new();
     private readonly string _staging;
     private readonly FakeWorker _worker;
     private readonly FakeRetriever _plugin;
+    private readonly StandInCatalogue _catalogue = new();
     private readonly WebhookReceiver _receiver = new();
     private readonly WebApplicationFactory<Program> _factory;
     private readonly RomdexClient _api;
@@ -52,6 +60,8 @@ public sealed class DownloadTests : IDisposable
                 services.AddSingleton<IFilingWorker>(_worker);
                 services.AddHttpClient(RetrievalPlugins.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _plugin);
                 services.AddHttpClient(WebhookSender.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _receiver);
+                services.AddScoped(sp => new CatalogueGames(sp.GetRequiredService<RomdexDbContext>(),
+                    _ => Task.FromResult<ICataloguePlugin?>(_catalogue), NullLogger<CatalogueGames>.Instance));
             }));
         _api = new RomdexClient(_factory.CreateSignedInClient());
     }
@@ -70,6 +80,7 @@ public sealed class DownloadTests : IDisposable
         var rabbit = _dats.Dump(Console, "Rocket Rabbit (Europe)", [".nes"], size: 16384);
         _dats.WriteDats();
         await SetUpAsync();
+        var edition = await KeepAsync("Pixel Pond");
 
         // A loose cartridge under any name, and a headered one in a zip, which has to be written out of it.
         _plugin.Drop("pond", ("whatever.gb", pond[0].Data));
@@ -83,15 +94,16 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal("Pixel Pond (USA)", Assert.Single(filedPond.Dumps).Dump.Name);
         Assert.Equal(["romm/Pixel Pond (USA).gb"], filedPond.Dumps[0].Filed);
         // With its game's cover on Activity, as Melodex's downloads have their album's.
-        Assert.Equal($"api/v1/titles/{filedPond.Dumps[0].Dump.TitleId}/cover", filedPond.Cover);
+        Assert.Equal(edition, filedPond.Dumps[0].Dump.EditionId);
+        Assert.Equal($"api/v1/editions/{edition}/cover", filedPond.Cover);
         Assert.Equal("1 files", filedPond.Notes);
         Assert.Contains("(without its header)", Assert.Single(items.Single(i => i.Name == "rabbit").Files).Matches[0]);
         Assert.Equal(FilingMode.Zip, _worker.Filed.Single(f => f.Dat.Contains("Rocket Rabbit")).Mode);
         Assert.Equal(FilingMode.Move, _worker.Filed.Single(f => f.Dat.Contains("Pixel Pond")).Mode);
 
         // In the library, verified, and gone from staging.
-        foreach (var system in await _api.ListSystemsAsync())
-            Assert.Equal(1, system.Owned);
+        foreach (var system in await _factory.SystemsAsync())
+            Assert.Equal(1, system.Owned());
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(_staging, "downloads")));
 
         // The same again isn't filed twice.
@@ -152,7 +164,7 @@ public sealed class DownloadTests : IDisposable
         // Each is held for a reason Review sorts it by.
         using (var scope = _factory.Services.CreateScope())
         {
-            var held = scope.ServiceProvider.GetRequiredService<Data.RomdexDbContext>().Downloads.ToDictionary(d => d.Name, d => d.HeldFor);
+            var held = scope.ServiceProvider.GetRequiredService<RomdexDbContext>().Downloads.ToDictionary(d => d.Name, d => d.HeldFor);
             Assert.Equal(HoldReason.Unmatched, held["junk"]);
             Assert.Equal(HoldReason.Incomplete, held["harbor"]);
         }
@@ -165,7 +177,7 @@ public sealed class DownloadTests : IDisposable
     }
 
     [Fact]
-    public async Task Alternatives_are_filed_beside_what_you_have_or_thrown_away_as_the_system_says()
+    public async Task Alternatives_are_filed_beside_what_you_have_or_thrown_away_as_the_platform_says()
     {
         var usa = _dats.Dump(Handheld, "Tide Bell (USA)", [".gb"]);
         var europe = _dats.Dump(Handheld, "Tide Bell (Europe)", [".gb"], cloneOf: "Tide Bell (USA)");
@@ -173,17 +185,16 @@ public sealed class DownloadTests : IDisposable
         _dats.WriteDats();
         _dats.Put("Handheld/Tide Bell (USA).gb", usa[0].Data);
         await SetUpAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync());
-        Assert.Equal([StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip], await _api.ListStorageFormatsAsync(system.Id));
-        await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetFilingAsync(system.Id, new FilingSettings(Storage: StorageFormat.Chd)));
+        Assert.Equal([StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip], await _api.ListPlatformStorageFormatsAsync("GB"));
+        await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetPlatformFilingAsync("GB", new FilingSettings(Storage: StorageFormat.Chd)));
 
-        await _api.SetFilingAsync(system.Id, new FilingSettings(LibraryLayout.DatName, StorageFormat.Zip, AlternativePolicy.Discard));
+        await _api.SetPlatformFilingAsync("GB", new FilingSettings(LibraryLayout.DatName, StorageFormat.Zip, AlternativePolicy.Discard));
         _plugin.Drop("japan", ("tide.gb", japan[0].Data));
         var item = Assert.Single(await ArriveAsync(1));
         Assert.Equal(DownloadState.Discarded, item.State);
         Assert.True(Assert.Single(item.Dumps).Alternative);
 
-        await _api.SetFilingAsync(system.Id, new FilingSettings(LibraryLayout.DatName, StorageFormat.Zip, AlternativePolicy.File));
+        await _api.SetPlatformFilingAsync("GB", new FilingSettings(LibraryLayout.DatName, StorageFormat.Zip, AlternativePolicy.File));
         _plugin.Drop("europe", ("tide.gb", europe[0].Data));
         item = Assert.Single(await ArriveAsync(1));
         Assert.Equal(DownloadState.Filed, item.State);
@@ -203,15 +214,15 @@ public sealed class DownloadTests : IDisposable
         _dats.Put($"Harbor/{disc[1].Name}", disc[1].Data);
         await SetUpAsync();
 
-        var stray = Assert.Single((await _api.ListUnmatchedAsync()).Items);
+        var stray = Assert.Single((await _api.GetGameReviewAsync()).Items, f => f.Path == "odd/stray.gb");
         var deleted = await _api.DeleteLibraryFileAsync(stray.FileId);
         Assert.Equal(DownloadState.Rejected, deleted.State);
         Assert.False(File.Exists(Path.Combine(_dats.Roms, "odd", "stray.gb")));
-        Assert.Empty((await _api.ListUnmatchedAsync()).Items);
+        Assert.DoesNotContain((await _api.GetGameReviewAsync()).Items, f => f.Path == "odd/stray.gb");
 
-        // What matches the catalogue isn't Review's to delete.
-        var owned = (await _api.GetTitleAsync((await _api.SearchCatalogueAsync("pixel pond", null, null)).Items[0].Id))!.Dumps[0].Files[0].Library[0];
-        Assert.Contains("matches the catalogue", (await Assert.ThrowsAsync<RomdexApiException>(() => _api.DeleteLibraryFileAsync(owned.FileId))).Message);
+        // What matches a DAT isn't Review's to delete.
+        var owned = Assert.Single((await _api.GetGameReviewAsync()).Items, f => f.Path == "gb/Pixel Pond (USA).gb");
+        Assert.Contains("matches a DAT", (await Assert.ThrowsAsync<RomdexApiException>(() => _api.DeleteLibraryFileAsync(owned.FileId))).Message);
 
         var harbor = Assert.Single((await _api.ListIncompleteAsync()).Items);
         Assert.Equal([disc[2].Name], harbor.Missing);
@@ -227,9 +238,8 @@ public sealed class DownloadTests : IDisposable
         var other = _dats.Dump(Disc, "Harbor Lights (Japan)", [".cue", ".bin"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync());
-        Assert.Equal([StorageFormat.Keep, StorageFormat.Chd], await _api.ListStorageFormatsAsync(system.Id));
-        await _api.SetFilingAsync(system.Id, new FilingSettings(Storage: StorageFormat.Chd));
+        Assert.Equal([StorageFormat.Keep, StorageFormat.Chd], await _api.ListPlatformStorageFormatsAsync("PS1"));
+        await _api.SetPlatformFilingAsync("PS1", new FilingSettings(Storage: StorageFormat.Chd));
 
         // Named otherwise than the DAT has them: the tracks take the DAT's names before the cue sheet is read.
         _plugin.Drop("signal", ("a.cue", disc[0].Data), ("b.bin", disc[1].Data), ("c.bin", disc[2].Data));
@@ -239,7 +249,7 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal("chd", convert.Format);
         Assert.EndsWith("/Signal Lost (USA).cue", convert.Source);
         Assert.Equal(["romm/Signal Lost (USA).chd"], item.Dumps[0].Filed);
-        Assert.Equal(1, (await _api.GetSystemAsync(system.Id))!.Owned);
+        Assert.Equal(1, (await _factory.SystemAsync(Disc)).Owned());
 
         // A CHD the tool can't read back goes, and the disc is filed as it came.
         _worker.Unreadable = true;
@@ -257,30 +267,31 @@ public sealed class DownloadTests : IDisposable
         var quarry = _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var titles = (await _api.ListAllTitlesAsync()).Items;
-        var wanted = titles.Single(t => t.Name == "Lantern Run");
+        var wanted = await KeepAsync("Lantern Run");
 
         _plugin.Drop("not it", ("q.gb", quarry[0].Data));
-        var found = await _api.SearchDownloadsAsync(wanted.Id);
+        var found = await _api.SearchEditionOffersAsync(wanted);
         Assert.Empty(found.Problems);
         var offer = Assert.Single(found.Offers);
         var target = Assert.Single(_plugin.Searches).Target;
         Assert.Equal(Handheld, target.System);
+        Assert.Equal("Lantern Run", target.Game!.Name);
         Assert.Equal("Lantern Run (World)", Assert.Single(target.Dumps).Name);
         Assert.Equal(lantern[0].Data.Length, target.Dumps[0].Files[0].Size);
 
-        var item = await _api.StartDownloadAsync(new StartDownload(wanted.Id, offer.PluginId, offer.Candidate));
+        var item = await _api.StartDownloadAsync(new StartDownload(wanted, offer.PluginId, offer.Candidate));
         item = await WaitAsync(item.Id);
         Assert.Equal(DownloadState.NeedsReview, item.State);
         Assert.Equal("It isn't what was asked for, Lantern Run: it's Quiet Quarry (USA).", item.Message);
-        Assert.Equal("Lantern Run", item.Title!.Name);
+        Assert.Equal("Lantern Run", item.Game!.Name);
+        Assert.Equal(wanted, item.Edition!.Id);
         Assert.Equal(HoldReason.NotAskedFor, item.HeldFor);
         Assert.Equal(item.Id, Assert.Single((await _api.ListCouldntFetchAsync()).Arrivals).Id);
         Assert.Equal(1, (await _api.GetReviewSummaryAsync()).CouldntFetch);
 
         // Searching again says which offer was turned away before, and why.
         _plugin.Drop("not it", ("q.gb", quarry[0].Data));
-        Assert.Equal(item.Message, Assert.Single((await _api.SearchDownloadsAsync(wanted.Id)).Offers).TurnedAway);
+        Assert.Equal(item.Message, Assert.Single((await _api.SearchEditionOffersAsync(wanted)).Offers).TurnedAway);
 
         // Kept anyway, it's filed as what it is.
         await _api.AcceptDownloadAsync(item.Id);
@@ -288,12 +299,15 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(DownloadState.Filed, item.State);
         Assert.Equal("Quiet Quarry (USA)", Assert.Single(item.Dumps).Dump.Name);
         Assert.Empty((await _api.ListCouldntFetchAsync()).Arrivals);
+        // It's another game: nothing links it to the one asked for.
+        Assert.Empty((await _api.GetEditionPageAsync(wanted))!.Copies);
 
         _plugin.Drop("it", ("l.gb", lantern[0].Data));
-        offer = (await _api.SearchDownloadsAsync(wanted.Id)).Offers.Single(o => o.Candidate.CandidateId == "it");
+        offer = (await _api.SearchEditionOffersAsync(wanted)).Offers.Single(o => o.Candidate.CandidateId == "it");
         Assert.Null(offer.TurnedAway);
-        item = await WaitAsync((await _api.StartDownloadAsync(new StartDownload(wanted.Id, offer.PluginId, offer.Candidate))).Id);
+        item = await WaitAsync((await _api.StartDownloadAsync(new StartDownload(wanted, offer.PluginId, offer.Candidate))).Id);
         Assert.Equal(DownloadState.Filed, item.State);
+        Assert.Equal(TitleStatus.Owned, (await _factory.TitleAsync("Lantern Run")).Status);
     }
 
     [Fact]
@@ -303,24 +317,25 @@ public sealed class DownloadTests : IDisposable
         var quarry = _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var wanted = (await _api.ListAllTitlesAsync()).Items.Single(t => t.Name == "Lantern Run");
+        var wanted = await KeepAsync("Lantern Run");
 
         // The plugin says the wrong one is surer, so it's tried first; it's another game, so the next is tried.
         _plugin.Drop("not it", ("q.gb", quarry[0].Data));
         _plugin.Drop("it", ("l.gb", lantern[0].Data));
         _plugin.Scores["not it"] = 0.99;
-        var fetch = await _api.FetchTitleAsync(wanted.Id);
+        var fetch = await _api.GetEditionAsync(wanted);
         var request = await SettleAsync(Assert.Single(fetch.Requests!).Id);
         Assert.Equal(RequestState.Done, request.State);
         Assert.Equal(["not it", "it"], request.Attempts.Select(a => a.Name));
-        Assert.Equal($"api/v1/titles/{wanted.Id}/cover", request.Cover);
+        Assert.Equal($"api/v1/editions/{wanted}/cover", request.Cover);
+        Assert.Equal(("Lantern Run", wanted), (request.Game.Name, request.Edition!.Id));
         // The other game it kept to accept is thrown away once the right one is in.
         Assert.Equal(DownloadState.Rejected, request.Attempts[0].State);
         Assert.Equal(DownloadState.Filed, request.Attempts[1].State);
-        Assert.Equal(TitleStatus.Owned, (await _api.GetTitleAsync(wanted.Id))!.Status);
+        Assert.Equal(TitleStatus.Owned, (await _factory.TitleAsync("Lantern Run")).Status);
 
         // Had, in every region wanted: nothing more to get.
-        fetch = await _api.FetchTitleAsync(wanted.Id);
+        fetch = await _api.GetEditionAsync(wanted);
         Assert.Empty(fetch.Requests!);
         Assert.Equal("You have it in every region you want.", Assert.Single(fetch.Problems));
     }
@@ -332,10 +347,10 @@ public sealed class DownloadTests : IDisposable
         var quarry = _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var wanted = (await _api.ListAllTitlesAsync()).Items.Single(t => t.Name == "Lantern Run");
+        var wanted = await KeepAsync("Lantern Run");
 
         _plugin.Drop("not it", ("q.gb", quarry[0].Data));
-        var request = await SettleAsync(Assert.Single((await _api.FetchTitleAsync(wanted.Id)).Requests!).Id);
+        var request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(wanted)).Requests!).Id);
         Assert.Equal(RequestState.Failed, request.State);
         Assert.Contains("It isn't what was asked for", request.Message);
         Assert.Equal("not it", request.Acceptable!.Name);
@@ -358,14 +373,13 @@ public sealed class DownloadTests : IDisposable
     public async Task Requests_wait_their_turn_and_can_be_moved_paused_resumed_and_cancelled()
     {
         var lantern = _dats.Dump(Handheld, "Lantern Run (World)", [".gb"]);
-        var quarry = _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
+        var quarry = _dats.Dump(Handheld, "Quiet Quarry (World)", [".gb"]);
         var pond = _dats.Dump(Handheld, "Pond Hopper (World)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
         await _api.SaveFetchSettingsAsync(new FetchSettings { ParallelFetches = 1 });
         Assert.Equal(1, (await _api.GetFetchSettingsAsync()).ParallelFetches);
-        var titles = (await _api.ListAllTitlesAsync()).Items;
-        async Task<RequestInfo> GetAsync(string name) => Assert.Single((await _api.FetchTitleAsync(titles.Single(t => t.Name == name).Id)).Requests!);
+        async Task<RequestInfo> GetAsync(string name) => Assert.Single((await _api.GetEditionAsync(await _api.EditionAsync(name, "GB"))).Requests!);
 
         // One fetches at a time: the first holds its place, the rest wait.
         _plugin.Drop("l", ("l.gb", lantern[0].Data));
@@ -374,7 +388,7 @@ public sealed class DownloadTests : IDisposable
         var first = await GetAsync("Lantern Run");
         Assert.Equal(RequestState.Active, first.State);
         _plugin.Drop("q", ("q.gb", quarry[0].Data));
-        _plugin.DumpNames["q"] = "Quiet Quarry (USA)";
+        _plugin.DumpNames["q"] = "Quiet Quarry (World)";
         var second = await GetAsync("Quiet Quarry");
         _plugin.Drop("p", ("p.gb", pond[0].Data));
         _plugin.DumpNames["p"] = "Pond Hopper (World)";
@@ -413,19 +427,18 @@ public sealed class DownloadTests : IDisposable
         _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var titles = (await _api.ListAllTitlesAsync()).Items;
-        var wanted = titles.Single(t => t.Name == "Lantern Run");
 
-        // Every game the system is missing, once; adding one again changes nothing.
-        Assert.Equal(2, (await _api.WishForMissingAsync(wanted.SystemId)).Added);
-        Assert.Equal(0, (await _api.WishForMissingAsync(wanted.SystemId)).Added);
-        await _api.AddToWishlistAsync(new AddToWishlist(wanted.Id));
+        // Each game once; adding one again changes nothing.
+        await _api.AddToWishlistAsync(new AddToWishlist("Lantern Run", "GB"));
+        await _api.AddToWishlistAsync(new AddToWishlist("Quiet Quarry", "GB"));
+        await _api.AddToWishlistAsync(new AddToWishlist("Lantern Run", "GB"));
         var wishlist = await _api.GetWishlistAsync();
         Assert.True(wishlist.CanFetch);
         Assert.Equal(["Lantern Run", "Quiet Quarry"], wishlist.Items.Select(i => i.Name).Order());
+        Assert.All(wishlist.Items, i => Assert.Equal("GB", i.Platform));
 
         // Taken off by hand, it's gone; taking it off again finds nothing.
-        var quarry = titles.Single(t => t.Name == "Quiet Quarry").Id;
+        var quarry = wishlist.Items.Single(i => i.Name == "Quiet Quarry").EditionId;
         await _api.RemoveFromWishlistAsync(quarry);
         var missing = await Assert.ThrowsAsync<RomdexApiException>(() => _api.RemoveFromWishlistAsync(quarry));
         Assert.Equal(HttpStatusCode.NotFound, missing.Status);
@@ -436,7 +449,6 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(1, (await _api.GetWishlistItemsAsync()).Asked);
         Assert.Equal(RequestState.Done, (await SettleAsync(Assert.Single(await _api.ListRequestsAsync()).Id)).State);
         Assert.Empty((await _api.GetWishlistAsync()).Items);
-        Assert.Equal(HttpStatusCode.NotFound, missing.Status);
     }
 
     [Fact]
@@ -446,12 +458,11 @@ public sealed class DownloadTests : IDisposable
         var quarry = _dats.Dump(Handheld, "Quiet Quarry (USA)", [".gb"]);
         _dats.WriteDats();
         await SetUpAsync();
-        var titles = (await _api.ListAllTitlesAsync()).Items;
 
         _plugin.Drop("l", ("l.gb", lantern[0].Data));
-        var first = await SettleAsync(Assert.Single((await _api.FetchTitleAsync(titles.Single(t => t.Name == "Lantern Run").Id)).Requests!).Id);
+        var first = await SettleAsync(Assert.Single((await _api.GetEditionAsync(await KeepAsync("Lantern Run"))).Requests!).Id);
         _plugin.Drop("q", ("q.gb", quarry[0].Data));
-        var second = await SettleAsync(Assert.Single((await _api.FetchTitleAsync(titles.Single(t => t.Name == "Quiet Quarry").Id)).Requests!).Id);
+        var second = await SettleAsync(Assert.Single((await _api.GetEditionAsync(await KeepAsync("Quiet Quarry"))).Requests!).Id);
 
         Assert.Equal([second.Id, first.Id], (await _api.ListRequestsAsync()).Select(r => r.Id));
         Assert.Empty(await _api.ListRequestsAsync(active: true));
@@ -474,20 +485,20 @@ public sealed class DownloadTests : IDisposable
         await SetUpAsync();
         _plugin.Lists = false;
         await _api.SetDefaultPreferencesAsync(SystemPreferences.Default with { Wanted = ["Europe", "USA"], Fallback = ["Japan"] });
-        var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
+        var edition = await KeepAsync("Tide Bell");
 
-        _plugin.Drop("eu", ("e.gb", europe[0].Data));
-        _plugin.DumpNames["eu"] = "Tide Bell (Europe)";
-        _plugin.Drop("us", ("u.gb", usa[0].Data));
-        _plugin.DumpNames["us"] = "Tide Bell (USA)";
-        var fetch = await _api.FetchTitleAsync(title.Id);
+        _plugin.Drop("Tide Bell (Europe)", ("e.gb", europe[0].Data));
+        _plugin.DumpNames["Tide Bell (Europe)"] = "Tide Bell (Europe)";
+        _plugin.Drop("Tide Bell (USA)", ("u.gb", usa[0].Data));
+        _plugin.DumpNames["Tide Bell (USA)"] = "Tide Bell (USA)";
+        var fetch = await _api.GetEditionAsync(edition);
         Assert.Equal([["Europe"], ["USA"]], fetch.Requests!.Select(r => r.Regions));
         foreach (var request in fetch.Requests!)
         {
             var settled = await SettleAsync(request.Id);
             Assert.True(settled.State == RequestState.Done, $"{string.Join(",", settled.Regions)}: {settled.State}: {settled.Message}");
         }
-        var got = (await _api.GetTitleAsync(title.Id))!;
+        var got = await _factory.TitleAsync("Tide Bell");
         Assert.Equal(RegionFit.Best, got.Fit);
         Assert.Equal(DumpStatus.Good, got.Dumps.Single(d => d.Name == "Tide Bell (Europe)").Status);
         Assert.Equal(DumpStatus.Good, got.Dumps.Single(d => d.Name == "Tide Bell (USA)").Status);
@@ -500,10 +511,12 @@ public sealed class DownloadTests : IDisposable
         _dats.WriteDats();
         _dats.Put("gb/Pixel Pond (USA).gb", [.. pond[0].Data[..^1], 0]);
         await SetUpAsync();
+        var edition = await KeepAsync("Pixel Pond");
 
         var bad = Assert.Single((await _api.ListBadDumpsAsync()).Items);
+        Assert.Equal(edition, bad.LooksLike!.EditionId);
         _plugin.Drop("good pond", ("p.gb", pond[0].Data));
-        var fetch = await _api.FetchTitleAsync(bad.LooksLike!.TitleId!.Value, bad.LooksLike.Id, [bad.FileId]);
+        var fetch = await _api.GetEditionAsync(bad.LooksLike.EditionId!.Value, dumpId: bad.LooksLike.Id, replaces: [bad.FileId]);
         var item = await WaitAsync(fetch.Download!.Id);
         Assert.Equal(DownloadState.Filed, item.State);
         Assert.Contains("replacing gb/Pixel Pond (USA).gb, now deleted", item.Message);
@@ -511,7 +524,7 @@ public sealed class DownloadTests : IDisposable
         Assert.NotEqual("gb/Pixel Pond (USA).gb", Assert.Single(item.Dumps[0].Filed));
         Assert.False(File.Exists(Path.Combine(_dats.Roms, "gb", "Pixel Pond (USA).gb")));
         Assert.Empty((await _api.ListBadDumpsAsync()).Items);
-        Assert.Equal(TitleStatus.Owned, (await _api.GetTitleAsync(bad.LooksLike.TitleId.Value))!.Status);
+        Assert.Equal(TitleStatus.Owned, (await _factory.TitleAsync("Pixel Pond")).Status);
         // The bad copy is noted on Downloads as replaced.
         Assert.Contains((await _api.ListDownloadsAsync()).Items, d => d.State == DownloadState.Rejected && d.Message == "Replaced by good pond, and deleted.");
     }
@@ -526,28 +539,30 @@ public sealed class DownloadTests : IDisposable
         _dats.WriteDats();
         await SetUpAsync();
         _plugin.Lists = false;
-        var system = Assert.Single(await _api.ListSystemsAsync());
-        await _api.SetSystemPreferencesAsync(system.Id, SystemPreferences.Default with { Wanted = ["Japan"], Fallback = ["USA", "Europe"], Never = ["Korea"] });
-        var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
+        await _api.SetPlatformPreferencesAsync("GB", SystemPreferences.Default with { Wanted = ["Japan"], Fallback = ["USA", "Europe"], Never = ["Korea"] });
+        var edition = await KeepAsync("Tide Bell");
 
-        await _api.SearchDownloadsAsync(title.Id);
+        await _api.SearchEditionOffersAsync(edition);
         Assert.Equal(["Tide Bell (Japan)", "Tide Bell (USA)", "Tide Bell (Europe)"], _plugin.Searches[^1].Target.Dumps.Select(d => d.Name));
 
-        // An offer the plugin says is the Korean dump isn't fetched.
-        _plugin.Drop("korea", ("k.gb", korea[0].Data));
-        _plugin.DumpNames["korea"] = "Tide Bell (Korea)";
-        var fetch = await _api.FetchTitleAsync(title.Id);
+        // An offer of the Korean dump isn't fetched.
+        _plugin.Drop("Tide Bell (Korea)", ("k.gb", korea[0].Data));
+        _plugin.DumpNames["Tide Bell (Korea)"] = "Tide Bell (Korea)";
+        var fetch = await _api.GetEditionAsync(edition);
         Assert.Null(fetch.Download);
+        Assert.Equal(RequestState.Failed, Assert.Single(fetch.Requests!).State);
         // Nor once the fallback regions are tried in its place; it's said, though, as the never region's offer.
         var why = Assert.Single(fetch.Problems);
         Assert.Contains("Nothing offered is of Japan.", why);
         Assert.Contains("Nothing offered is of USA or Europe.", why);
         Assert.Contains("Offered only in regions never to be fetched, so not fetched: Tide Bell (Korea)", why);
 
-        // Asked for by name, it's fetched all the same.
-        var korean = (await _api.GetTitleAsync(title.Id))!.Dumps.Single(d => d.Name == "Tide Bell (Korea)");
-        await _api.SearchDownloadsAsync(title.Id, korean.Id);
+        // Asked for as that dump, it's fetched all the same.
+        var korean = (await _factory.TitleAsync("Tide Bell")).Dumps.Single(d => d.Name == "Tide Bell (Korea)");
+        var request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(edition, dumpId: korean.Id)).Requests!).Id);
+        Assert.Equal("Tide Bell (Korea)", _plugin.Searches[^1].Target.DumpName);
         Assert.Contains("Tide Bell (Korea)", _plugin.Searches[^1].Target.Dumps.Select(d => d.Name));
+        Assert.Equal(RequestState.Done, request.State);
     }
 
     [Fact]
@@ -560,31 +575,30 @@ public sealed class DownloadTests : IDisposable
         _dats.WriteDats();
         await SetUpAsync();
         _plugin.Lists = false;
-        var system = Assert.Single(await _api.ListSystemsAsync());
-        await _api.SetSystemPreferencesAsync(system.Id, SystemPreferences.Default with { Wanted = ["Europe"], Fallback = ["USA", "Japan"], Never = ["Korea"] });
-        var title = Assert.Single((await _api.ListAllTitlesAsync()).Items);
+        await _api.SetPlatformPreferencesAsync("GB", SystemPreferences.Default with { Wanted = ["Europe"], Fallback = ["USA", "Japan"], Never = ["Korea"] });
+        var edition = await KeepAsync("Tide Bell");
 
         // No one has the European release: the American comes next, before the Japanese.
-        _plugin.Drop("jp", ("j.gb", japan[0].Data));
-        _plugin.DumpNames["jp"] = "Tide Bell (Japan)";
-        _plugin.Drop("us", ("u.gb", usa[0].Data));
-        _plugin.DumpNames["us"] = "Tide Bell (USA)";
-        _plugin.Drop("kr", ("k.gb", korea[0].Data));
-        _plugin.DumpNames["kr"] = "Tide Bell (Korea)";
-        var request = Assert.Single((await _api.FetchTitleAsync(title.Id)).Requests!);
+        _plugin.Drop("Tide Bell (Japan)", ("j.gb", japan[0].Data));
+        _plugin.DumpNames["Tide Bell (Japan)"] = "Tide Bell (Japan)";
+        _plugin.Drop("Tide Bell (USA)", ("u.gb", usa[0].Data));
+        _plugin.DumpNames["Tide Bell (USA)"] = "Tide Bell (USA)";
+        _plugin.Drop("Tide Bell (Korea)", ("k.gb", korea[0].Data));
+        _plugin.DumpNames["Tide Bell (Korea)"] = "Tide Bell (Korea)";
+        var request = Assert.Single((await _api.GetEditionAsync(edition)).Requests!);
         Assert.Equal(["Europe"], request.Regions);
         request = await SettleAsync(request.Id);
         Assert.Equal(RequestState.Done, request.State);
-        var got = (await _api.GetTitleAsync(title.Id))!;
+        var got = await _factory.TitleAsync("Tide Bell");
         Assert.Equal(DumpStatus.Good, got.Dumps.Single(d => d.Name == "Tide Bell (USA)").Status);
         Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Japan)").Status);
 
         // With the American one had, nothing's better but the European: the request fails, saying what the never
         // region has, which isn't fetched.
-        request = await SettleAsync(Assert.Single((await _api.FetchTitleAsync(title.Id)).Requests!).Id);
+        request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(edition)).Requests!).Id);
         Assert.Equal(RequestState.Failed, request.State);
         Assert.Contains("Offered only in regions never to be fetched, so not fetched: Tide Bell (Korea)", request.Message);
-        got = (await _api.GetTitleAsync(title.Id))!;
+        got = await _factory.TitleAsync("Tide Bell");
         Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Japan)").Status);
         Assert.Equal(DumpStatus.Missing, got.Dumps.Single(d => d.Name == "Tide Bell (Korea)").Status);
     }
@@ -615,21 +629,21 @@ public sealed class DownloadTests : IDisposable
         _dats.Put("odd/stray.gb", [9, 9, 9]);
         await SetUpAsync();
 
-        var unknown = (await _api.ListUnknownAsync()).Items;
-        var stray = Assert.Single(unknown);
+        Assert.Equal(1, (await _api.GetLibraryStatusAsync()).Unknown);
+        var stray = Assert.Single((await _api.GetGameReviewAsync()).Items, f => f.Path == "odd/stray.gb");
         var item = await WaitAsync((await _api.ReclaimLibraryFileAsync(stray.FileId)).Id);
         Assert.Equal(DownloadState.NeedsReview, item.State);
         Assert.Equal("Library", item.Source);
         Assert.Equal("It matches nothing in the catalogue.", item.Message);
         Assert.False(File.Exists(Path.Combine(_dats.Roms, "odd", "stray.gb")));
-        Assert.Equal(0, (await _api.ListUnknownAsync()).Total);
+        Assert.Equal(0, (await _api.GetLibraryStatusAsync()).Unknown);
         Assert.Equal(item.Id, Assert.Single((await _api.ListDownloadsAsync(DownloadState.NeedsReview)).Items).Id);
 
-        // What matches the catalogue stays where it is.
+        // What matches a DAT stays where it is.
         var status = await _api.GetLibraryStatusAsync();
-        var owned = (await _api.GetTitleAsync((await _api.SearchCatalogueAsync("pixel pond", null, null)).Items[0].Id))!.Dumps[0].Files[0].Library[0];
+        var owned = Assert.Single((await _api.GetGameReviewAsync()).Items, f => f.Path == "gb/Pixel Pond (USA).gb");
         var refused = await Assert.ThrowsAsync<RomdexApiException>(() => _api.ReclaimLibraryFileAsync(owned.FileId));
-        Assert.Contains("matches the catalogue", refused.Message);
+        Assert.Contains("matches a DAT", refused.Message);
         Assert.Equal(1, status.Files);
     }
 
@@ -649,23 +663,23 @@ public sealed class DownloadTests : IDisposable
         _dats.Put("Harbor/" + harbor[0].Name, harbor[0].Data);  // half a game isn't one to move
         _worker.PutChd("romm/Signal Lost (USA).chd", signal[1].Data);  // whole without its cue sheet, which a CHD makes up
         await SetUpAsync();
-        var systems = await _api.ListSystemsAsync();
 
-        var report = await _api.GetAdoptionAsync(systems.Single(s => s.Name == Handheld).Id);
-        Assert.Equal(3, report.Checked);
-        Assert.Equal(2, report.InPlace);
+        // Three Game Boy games, two in place, and the disc in place.
+        var report = await _api.PreviewLibraryFormatAsync();
+        Assert.Equal(4, report.Checked);
+        Assert.Equal(3, report.InPlace);
         var move = Assert.Single(report.Moves);
         Assert.Equal("Moss Maze (Japan)", move.Dump.Name);
         Assert.Equal(["old/Moss Maze.zip"], move.From);
         Assert.Equal(["romm/Moss Maze (Japan).zip"], move.To);
-        var discs = await _api.GetAdoptionAsync(systems.Single(s => s.Name == Disc).Id);
-        Assert.Equal((1, 1), (discs.Checked, discs.InPlace));
 
-        // With the DAT's name for a folder, nothing's in place; and nothing was moved to find that out.
-        await _api.SetFilingAsync(systems.Single(s => s.Name == Handheld).Id, new FilingSettings(Layout: LibraryLayout.DatName));
-        report = await _api.GetAdoptionAsync(systems.Single(s => s.Name == Handheld).Id);
-        Assert.Equal(0, report.InPlace);
+        // With the DAT's name for the Game Boy's folder, none of its games is in place; and nothing was moved to find
+        // that out.
+        await _api.SetPlatformFilingAsync("GB", new FilingSettings(Layout: LibraryLayout.DatName));
+        report = await _api.PreviewLibraryFormatAsync();
+        Assert.Equal(1, report.InPlace);
         Assert.Contains([$"{Handheld}/Quiet Quarry (USA)/{quarry[0].Name}", $"{Handheld}/Quiet Quarry (USA)/{quarry[1].Name}"], report.Moves.Select(m => m.To));
+        Assert.DoesNotContain(report.Moves, m => m.Dump.Name == "Signal Lost (USA)");
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "old", "Moss Maze.zip")));
     }
 
@@ -683,7 +697,7 @@ public sealed class DownloadTests : IDisposable
         _dats.Put("romm/" + boot[0].Name, boot[0].Data);
         _dats.Put("romm/stray.gb", [1, 2, 3]);
         await SetUpAsync();
-        var handheld = (await _api.ListSystemsAsync()).Single(s => s.Name == Handheld);
+        var pondEdition = await KeepAsync("Pixel Pond");
 
         // It's in RomM's layout already, as the library is by default.
         var detected = await _api.DetectLibraryFormatAsync();
@@ -707,14 +721,13 @@ public sealed class DownloadTests : IDisposable
         var formatted = await RunAsync(await _api.FormatLibraryAsync());
         // Its list on Activity has each file's game, with its cover.
         var moved = (await _api.GetTaskRowsAsync(formatted.Id))!.Rows.Single(r => r.Key == "romm/Pixel Pond (USA).gb");
-        Assert.Equal((TaskRowState.Done, $"api/v1/{moved.Href}/cover"), (moved.State, moved.CoverUrl));
-        Assert.StartsWith("titles/", moved.Href);
+        Assert.Equal((TaskRowState.Done, $"editions/{pondEdition}", $"api/v1/editions/{pondEdition}/cover"), (moved.State, moved.Href, moved.CoverUrl));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "roms", "es", "Pixel Pond (USA).gb")));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "roms", "es", "Quiet Quarry (USA)", quarry[1].Name)));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "bios", boot[0].Name)));
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "romm", "stray.gb")));
         Assert.False(Directory.Exists(Path.Combine(_dats.Roms, "romm", "Quiet Quarry (USA)")));
-        preview = await _api.PreviewLibraryFormatAsync(handheld.Id);
+        preview = await _api.PreviewLibraryFormatAsync();
         Assert.Equal((3, 3), (preview.Checked, preview.InPlace));
         Assert.Equal(new LibraryFormat(LibraryLayout.EsDe, "roms", "bios", false), (await _api.DetectLibraryFormatAsync()).Format);
 
@@ -724,19 +737,29 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal("roms/es", _worker.Filed.Last().Folder);
         Assert.True(File.Exists(Path.Combine(_dats.Roms, "roms", "es", "Moss Maze (Japan).gb")));
 
-        // A system can keep a folder of its own naming.
-        await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetFilingAsync(handheld.Id, new FilingSettings(LibraryLayout.Custom)));
-        await _api.SetFilingAsync(handheld.Id, new FilingSettings(LibraryLayout.Custom, Folder: "Game Boy"));
-        preview = await _api.PreviewLibraryFormatAsync(handheld.Id);
+        // A platform can keep a folder of its own naming.
+        await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetPlatformFilingAsync("GB", new FilingSettings(LibraryLayout.Custom)));
+        await _api.SetPlatformFilingAsync("GB", new FilingSettings(LibraryLayout.Custom, Folder: "Game Boy"));
+        preview = await _api.PreviewLibraryFormatAsync();
         Assert.Contains(["roms/Game Boy/Moss Maze (Japan).gb"], preview.Moves.Select(m => m.To));
         Assert.DoesNotContain(preview.Moves, m => m.Dump.Name.StartsWith("[BIOS]"));
     }
 
     private async Task SetUpAsync()
     {
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         await RunAsync(await _api.ScanLibraryAsync());
         await _api.AddPluginAsync(new AddPlugin(Endpoint: FakeRetriever.Endpoint));
+    }
+
+    // Keeps a game on the Game Boy, as starring it does, and gives Romdex's ID for it there, with the DAT's titles of
+    // its name linked to it, as getting it or identifying the library would.
+    private async Task<Guid> KeepAsync(string name)
+    {
+        var edition = await _api.EditionAsync(name, "GB");
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<EditionDumps>().LinkAsync(CancellationToken.None, [edition]);
+        return edition;
     }
 
     /// <summary>Asks the plugin for what's arrived, and waits for that many new items to settle.</summary>

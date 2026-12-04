@@ -52,17 +52,21 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
         {
             var paths = await db.LibraryFiles.AsNoTracking().Where(f => chunk.Contains(f.Path) && f.Error == null).Select(f => f.Path).ToListAsync(ct);
             var matched = (await db.LibraryMatches.AsNoTracking().Where(m => chunk.Contains(m.Content!.File!.Path))
-                    .Select(m => new { m.Content!.File!.Path, m.DumpFile!.Dump!.Name, m.DumpFile.Dump.TitleId }).ToListAsync(ct))
+                    .Select(m => new
+                    {
+                        m.Content!.File!.Path, m.DumpFile!.Dump!.Name,
+                        EditionId = db.DatLinks.Where(l => l.TitleId == m.DumpFile.Dump.TitleId).Select(l => (Guid?)l.EditionId).FirstOrDefault(),
+                    }).ToListAsync(ct))
                 .ToLookup(m => m.Path, StringComparer.Ordinal);
-            var files = paths.Select(p => new { Path = p, Dumps = matched[p].Select(m => new { m.Name, m.TitleId }).Distinct().ToList() });
+            var files = paths.Select(p => new { Path = p, Dumps = matched[p].Select(m => new { m.Name, m.EditionId }).Distinct().ToList() });
             foreach (var file in files)
             {
                 var name = Path.GetFileName(file.Path);
                 var folder = Path.GetDirectoryName(file.Path)?.Replace('\\', '/') is { Length: > 0 } f ? f : null;
                 rows.Put(file.Path, file.Dumps.Count == 0 ? TaskRowState.Review : TaskRowState.Done, file.Dumps.Count == 0 ? name : string.Join(", ", file.Dumps.Select(d => d.Name)), folder is null ? name : $"{folder}/{name}",
                     file.Dumps.Count == 0 ? "Matches nothing" : null,
-                    file.Dumps.Count == 0 ? "review" : $"titles/{file.Dumps[0].TitleId}",
-                    file.Dumps.Count == 0 ? null : Api.CatalogueEndpoints.CoverPath(file.Dumps[0].TitleId));
+                    file.Dumps.Count == 0 ? "review" : file.Dumps[0].EditionId is { } edition ? $"editions/{edition}" : null,
+                    file.Dumps.FirstOrDefault()?.EditionId is { } shown ? Api.LibraryEndpoints.EditionCoverPath(shown) : null);
             }
         }
     }

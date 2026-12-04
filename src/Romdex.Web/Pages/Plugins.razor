@@ -412,7 +412,7 @@ else
 
     private Task TestAsync(PluginInfo plugin) => RunAsync(() => Api.TestPluginAsync(plugin.Id));
 
-    private Task UpdateVerifiersAsync() => RunAsync(() => Api.RefreshCatalogueAsync());
+    private Task UpdateVerifiersAsync() => RunAsync(() => Api.UpdateVerifiersAsync());
 
     private Task SetEnabledAsync(PluginInfo plugin, bool enabled) => RunAsync(() => Api.UpdatePluginAsync(plugin.Id, new UpdatePlugin(Enabled: enabled)));
 

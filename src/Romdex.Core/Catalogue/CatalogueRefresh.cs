@@ -28,7 +28,7 @@ public sealed class CatalogueRefreshTask(
 
     public string Kind => TaskKind;
 
-    public string Title(string? payload) => "Catalogue update";
+    public string Title(string? payload) => "Verifier update";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {
@@ -91,7 +91,7 @@ public sealed class CatalogueRefreshTask(
         {
             if (!claimed.Add(system.Name))
             {
-                rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "Another catalogue lists it");
+                rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "Another verifier lists it");
                 continue;
             }
             var known = await db.Systems.AsNoTracking().FirstOrDefaultAsync(s => s.Name == system.Name, ct);
@@ -99,7 +99,7 @@ public sealed class CatalogueRefreshTask(
                 && known.CloneList == system.CloneList && known.ImportedAt >= CatalogueImporter.RulesChangedAt)
             {
                 unchanged++;
-                rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "Unchanged", $"systems/{known.Id}");
+                rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "Unchanged", PlatformPage(system.Name));
                 continue;
             }
             progress.Report($"Importing {system.Name} ({system.Version})");
@@ -108,14 +108,13 @@ public sealed class CatalogueRefreshTask(
             {
                 if (await plugin.GetSystemAsync(system.Id, ct) is not { } detail)
                 {
-                    rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "The catalogue no longer has it");
+                    rows.Put(system.Name, TaskRowState.Skipped, system.Name, $"{instance.Name}, {system.Version}", "The verifier no longer has it");
                     continue;
                 }
                 var result = await importer.ImportAsync(instance.Id, detail, ct);
                 imported++;
-                var id = await db.Systems.AsNoTracking().Where(s => s.Name == system.Name).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
                 rows.Put(system.Name, TaskRowState.Done, system.Name, $"{instance.Name}, {system.Version}",
-                    $"{result.Dumps:N0} dumps in {result.Titles:N0} titles: {result.Added:N0} new, {result.Removed:N0} gone", id is null ? null : $"systems/{id}");
+                    $"{result.Dumps:N0} dumps: {result.Added:N0} new, {result.Removed:N0} gone", PlatformPage(system.Name));
                 logger.LogInformation("Imported {System} {Version} from {Plugin}: {Dumps} dumps in {Titles} titles ({Added} new, {Removed} gone)",
                     system.Name, system.Version, instance.Name, result.Dumps, result.Titles, result.Added, result.Removed);
             }
@@ -129,7 +128,7 @@ public sealed class CatalogueRefreshTask(
 
         var gone = await db.Systems.Where(s => !claimed.Contains(s.Name)).ToListAsync(ct);
         foreach (var system in gone)
-            logger.LogInformation("Removed {System}: no catalogue lists it any more, or a newer DAT of it took its place", system.Name);
+            logger.LogInformation("Removed {System}: no verifier lists it any more, or a newer DAT of it took its place", system.Name);
         db.Systems.RemoveRange(gone);
         await db.SaveChangesAsync(ct);
         await importer.LinkBiosSystemsAsync(ct);
@@ -144,4 +143,7 @@ public sealed class CatalogueRefreshTask(
         var summary = $"{claimed.Count} systems: {imported} imported, {unchanged} unchanged" + (gone.Count > 0 ? $", {gone.Count} removed" : "");
         progress.Report(summary + string.Concat(notes.Select(n => "; " + n)));
     }
+
+    // The page of the platform a DAT is for, where Romdex knows it.
+    private static string? PlatformPage(string datName) => KnownSystems.Find(datName) is { } known ? $"platforms/{Uri.EscapeDataString(known.Short)}" : null;
 }

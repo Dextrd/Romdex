@@ -63,41 +63,6 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
     public Task<bool> LookUpAsync(Guid dumpId, CancellationToken ct) => _dumps.GetOrAdd(dumpId, id => LookUpOnceAsync(id, null)).WaitAsync(ct);
 
     /// <summary>
-    /// Looks up the title's dumps again, as <see cref="LookUpTitleAsync"/> does, however long what's kept of them is good
-    /// for, but for those looked up within <paramref name="lately"/>: what a source knows of a game can grow, and a dump's
-    /// checksums can change with its DAT. What's kept stays where a lookup finds nothing or fails.
-    /// </summary>
-    public async Task CheckTitleAsync(Guid titleId, TimeSpan lately, CancellationToken ct)
-    {
-        IReadOnlyList<Guid> due;
-        using (var scope = scopes.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
-            var candidates = await CandidatesAsync(db, scope.ServiceProvider.GetRequiredService<LibraryViewBuilder>(), titleId, ct);
-            var since = DateTime.UtcNow - lately;
-            var checkedLately = await db.DumpArt.AsNoTracking().Where(a => candidates.Contains(a.DumpId) && a.LookedUpAt > since)
-                .Select(a => a.DumpId).ToListAsync(ct);
-            due = candidates.Except(checkedLately).ToList();
-        }
-        PluginHttp.Interactive.Value = true;
-        try
-        {
-            foreach (var dumpId in due)
-                await _dumps.GetOrAdd(dumpId, id => LookUpOnceAsync(id, lately)).WaitAsync(ct);
-            if (due.Count > 0)
-            {
-                using var scope = scopes.CreateScope();
-                if (await CachedAsync(scope.ServiceProvider.GetRequiredService<RomdexDbContext>(), titleId, ct) is null)
-                    await BoxAsync(titleId, ct);
-            }
-        }
-        catch (MetadataUnavailableException e)
-        {
-            logger.LogInformation("Couldn't look up a game again for now: {Message}", e.Message);
-        }
-    }
-
-    /// <summary>
     /// Has every dump's lookup counted as old, as when a metadata plugin is added or changed: what each found stays,
     /// but the next look at a game asks every plugin again, the new one too, rather than taking what's kept as all
     /// there is. A dump with a cover isn't looked up again in the background for it, only when its game is shown.
@@ -220,13 +185,6 @@ public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory c
             return null;
         // When the picture last changed, not when it was last looked up, so browsers fetch it again only when it has.
         return new CachedCover(path, ContentType(file), File.GetLastWriteTimeUtc(path));
-    }
-
-    /// <summary>When the title's cover last changed, or null when it has none.</summary>
-    public async Task<DateTime?> CoverChangedAsync(Guid titleId, CancellationToken ct)
-    {
-        using var scope = scopes.CreateScope();
-        return (await CachedAsync(scope.ServiceProvider.GetRequiredService<RomdexDbContext>(), titleId, ct))?.UpdatedAt;
     }
 
     // The title's dumps worth looking up that haven't been lately, best first.
@@ -439,16 +397,18 @@ public sealed class ArtLookupTask(RomdexDbContext db, CoverCache covers, Library
 
         // Each game on Activity, by its dump's name.
         var rows = feed.Start(task);
-        var names = new Dictionary<Guid, (string Name, Guid TitleId)>();
+        var names = new Dictionary<Guid, (string Name, Guid? EditionId)>();
         foreach (var chunk in todo.Chunk(500))
-            foreach (var dump in await db.Dumps.AsNoTracking().Where(d => chunk.Contains(d.Id)).Select(d => new { d.Id, d.Name, d.TitleId }).ToListAsync(ct))
-                names[dump.Id] = (dump.Name, dump.TitleId);
+            foreach (var dump in await db.Dumps.AsNoTracking().Where(d => chunk.Contains(d.Id))
+                         .Select(d => new { d.Id, d.Name, EditionId = db.DatLinks.Where(l => l.TitleId == d.TitleId).Select(l => (Guid?)l.EditionId).FirstOrDefault() })
+                         .ToListAsync(ct))
+                names[dump.Id] = (dump.Name, dump.EditionId);
         // One that's found shows its cover; asking for the others' would look them up out of turn.
         void Row(Guid id, TaskRowState state, string? detail = null)
         {
             if (names.TryGetValue(id, out var dump))
-                rows.Put(id.ToString(), state, dump.Name, null, detail, $"titles/{dump.TitleId}",
-                    state == TaskRowState.Done ? Api.CatalogueEndpoints.CoverPath(dump.TitleId) : null);
+                rows.Put(id.ToString(), state, dump.Name, null, detail, dump.EditionId is { } edition ? $"editions/{edition}" : null,
+                    state == TaskRowState.Done && dump.EditionId is { } shown ? Api.LibraryEndpoints.EditionCoverPath(shown) : null);
         }
         foreach (var id in todo)
             Row(id, TaskRowState.Waiting);

@@ -84,12 +84,6 @@ public sealed class DownloadPipeline(
         foreach (var dump in whole)
             item.Dumps.Add(new DownloadDump { DumpId = dump.Id, Alternative = false });
 
-        if (!accepted && await AskedForAsync(item, ct) is { } asked && !whole.Any(d => asked.Matches(d)))
-        {
-            await SetAsync(item, DownloadState.NeedsReview, $"It isn't what was asked for, {asked.Name}: it's {Names(whole.Select(d => d.Name))}.", ct, HoldReason.NotAskedFor);
-            return;
-        }
-
         // Decide: a dump already in the library isn't filed again; another dump of a title you have is an
         // alternative, which each system files, holds or discards.
         var toFile = new List<(Dump Dump, CatalogueSystem System, FilingSettings Settings)>();
@@ -162,9 +156,14 @@ public sealed class DownloadPipeline(
             if ((await StandingAsync(system.BiosForId ?? system.Id, dump, ct)).Status != DumpStatus.Good)
                 throw new FilingWorkerException($"{dump.Name} was filed but doesn't verify in the library. Look at {string.Join(", ", filed)}.");
 
-        // Asked for by the catalogue, it's that game: linked now, so the request knows it's in.
-        if (item.EditionId is { } askedEdition)
-            await LinkAsync(askedEdition, filed, toFile.SelectMany(f => f.Dump.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)).Distinct().ToList(), LinkCheck.Confirmed, ct);
+        // What's of the game asked for is linked to it now, so the request knows it's in. Another game someone accepted
+        // in its place isn't that game: identifying the library links it to its own.
+        if (item.EditionId is { } askedEdition && await OfGameAsync(askedEdition, toFile.Select(f => f.Dump), ct) is { Count: > 0 } asked)
+        {
+            var ids = asked.Select(d => d.Id).ToHashSet();
+            var paths = item.Dumps.Where(d => ids.Contains(d.DumpId) && d.FiledPaths is not null).SelectMany(d => d.FiledPaths!.Split('|')).ToList();
+            await LinkAsync(askedEdition, paths, asked.SelectMany(d => d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)).Distinct().ToList(), LinkCheck.Confirmed, ct);
+        }
 
         DeleteStaging(directory);
         notes.Insert(0, $"Filed {Names(toFile.Select(f => f.Dump.Name))}");
@@ -277,6 +276,16 @@ public sealed class DownloadPipeline(
     /// doesn't take verified dumps only; it's then filed under the catalogue's name, with the tags from its own name,
     /// such as its regions, and linked to the game. True once it's dealt with; false to go on the DATs' way.
     /// </summary>
+    /// <summary>The dumps that are the game on its platform: their DAT titles are linked to it, or their names are its.</summary>
+    private async Task<List<Dump>> OfGameAsync(Guid editionId, IEnumerable<Dump> dumps, CancellationToken ct)
+    {
+        if (await db.Editions.AsNoTracking().Where(e => e.Id == editionId).Select(e => new { e.Game!.Name, e.Game.OtherNamesJson }).FirstOrDefaultAsync(ct) is not { } game)
+            return [];
+        var names = GameNames.Of(game.Name, game.OtherNamesJson);
+        var linked = (await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct)).ToHashSet();
+        return dumps.Where(d => linked.Contains(d.TitleId) || names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title))).ToList();
+    }
+
     private async Task<bool> ByNameAsync(Download item, Guid editionId, bool accepted, List<Staged> staged, List<Dump> whole,
         List<(Dump Dump, List<string> Missing)> partial, string directory, IProgress<string> progress, CancellationToken ct)
     {
@@ -288,8 +297,7 @@ public sealed class DownloadPipeline(
         var names = GameNames.Of(game.Name, game.OtherNamesJson);
         if (whole.Count > 0)
         {
-            var linked = (await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct)).ToHashSet();
-            if (accepted || whole.Any(d => linked.Contains(d.TitleId) || names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title))))
+            if (accepted || (await OfGameAsync(editionId, whole, ct)).Count > 0)
                 return false;
             await SetAsync(item, DownloadState.NeedsReview, $"It isn't what was asked for, {game.Name}: it's {Names(whole.Select(d => d.Name))}.", ct, HoldReason.NotAskedFor);
             return true;
@@ -578,21 +586,6 @@ public sealed class DownloadPipeline(
             return (status, other);
         }
         return (view.Bios.FirstOrDefault(b => b.Id == dump.Id)?.Status ?? DumpStatus.Missing, false);
-    }
-
-    private sealed record Asked(string Name, Guid TitleId, Guid? DumpId)
-    {
-        public bool Matches(Dump dump) => DumpId is { } id ? dump.Id == id : dump.TitleId == TitleId;
-    }
-
-    private async Task<Asked?> AskedForAsync(Download item, CancellationToken ct)
-    {
-        if (item.TitleId is not { } titleId)
-            return null;
-        if (item.WantedDumpId is { } dumpId && await db.Dumps.FindAsync([dumpId], ct) is { } wanted)
-            return new Asked(wanted.Name, titleId, dumpId);
-        var title = await db.Titles.FindAsync([titleId], ct);
-        return new Asked(title?.Name ?? "the game", titleId, null);
     }
 
     private static StagedFileInfo Info(Staged s) => new(

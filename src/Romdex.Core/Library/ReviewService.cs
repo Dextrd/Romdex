@@ -18,14 +18,14 @@ public sealed class ReviewException(string message, bool notFound = false) : Exc
 /// a dump file has its name, and otherwise waits under Matching. Files someone hid or deferred are under none of them.
 /// </summary>
 public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, LibraryViews cache, LibraryViewBuilder views, DownloadService downloads,
-    RequestService requests, NameSuggestions suggestions)
+    RequestService requests, LibraryIdentifier identifier)
 {
     private sealed record Content(Guid Id, Guid FileId, string Path, string? Entry, long Size, string Crc32, string Sha1, string? HeaderlessSha1, DateTime ModifiedAt)
     {
         public string Name => System.IO.Path.GetFileName(Entry ?? Path);
     }
 
-    private sealed record Sorted(List<ReviewFile> BadDumps, List<ReviewFile> Outdated, List<ReviewFile> Matching);
+    private sealed record Sorted(List<ReviewFile> BadDumps, List<ReviewFile> Outdated);
 
     // ---- What's under each tab ----
 
@@ -39,9 +39,11 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var incomplete = (await IncompleteAsync(ct)).Count;
         var deferred = await db.LibraryFiles.CountAsync(f => f.DeferredAt != null && f.HiddenAt == null, ct);
         var hidden = await db.LibraryFiles.CountAsync(f => f.HiddenAt != null, ct);
+        // Matching, as its tab lists it: files with no game, or whose hashes disagree with it, and arrivals nothing knows.
+        var games = await identifier.SummarizeAsync(ct);
         return new ReviewSummary(
             sorted.BadDumps.Count,
-            sorted.Matching.Count + held.Count(h => h == HoldReason.Unmatched),
+            games.Unknown + games.Contradicted + held.Count(h => h == HoldReason.Unmatched),
             sorted.Outdated.Count,
             corrupted.Count + held.Count(h => h == HoldReason.Unreadable),
             incomplete + held.Count(h => h == HoldReason.Incomplete),
@@ -60,17 +62,8 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     public async Task<ReviewFilePage> OutdatedAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
         Page(Sort((await SortAsync(ct)).Outdated, sort, descending), skip, take, []);
 
-    // Each with the dump its name most likely is, as Melodex suggests a song for a file it can't match.
-    public async Task<ReviewFilePage> MatchingAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false)
-    {
-        var page = Page(Sort((await SortAsync(ct)).Matching, sort, descending), skip, take, await HeldAsync(d => d.HeldFor == HoldReason.Unmatched, ct));
-        static string Name(ReviewFile f) => System.IO.Path.GetFileName(f.Entry ?? f.Path);
-        var suggested = await suggestions.SuggestAsync(db, page.Items.Select(Name), ct);
-        return page with
-        {
-            Items = page.Items.Select(f => suggested.TryGetValue(Name(f), out var s) ? f with { Suggestion = s.Dump, Confidence = s.Score } : f).ToList(),
-        };
-    }
+    /// <summary>Arrivals no request is for whose files match nothing, held for a look: newest first.</summary>
+    public Task<List<DownloadInfo>> UnmatchedArrivalsAsync(CancellationToken ct) => HeldAsync(d => d.HeldFor == HoldReason.Unmatched, ct);
 
     public async Task<ReviewFilePage> CorruptedAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
         Page(Sort((await UnreadableAsync(ct)).Corrupted, sort, descending), skip, take, await HeldAsync(d => d.HeldFor == HoldReason.Unreadable, ct));
@@ -102,7 +95,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     {
         IEnumerable<ReviewDump> ordered = sort switch
         {
-            "system" => (await IncompleteAsync(ct)).OrderBy(d => d.System, StringComparer.Ordinal).ThenBy(d => d.Dump.Name, StringComparer.Ordinal),
+            "system" => (await IncompleteAsync(ct)).OrderBy(d => d.Platform, StringComparer.Ordinal).ThenBy(d => d.Dump.Name, StringComparer.Ordinal),
             "missing" => (await IncompleteAsync(ct)).OrderBy(d => d.Missing.Count).ThenBy(d => d.Dump.Name, StringComparer.Ordinal),
             _ => (await IncompleteAsync(ct)).OrderBy(d => d.Dump.Name, StringComparer.Ordinal),
         };
@@ -126,7 +119,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var page = await (descending ? failed.OrderByDescending(r => r.UpdatedAt) : failed.OrderBy(r => r.UpdatedAt)).Skip(from).Take(size).ToListAsync(ct);
         var infos = await requests.InfoAsync(page, ct);
         if (sort == "name")
-            infos = (descending ? infos.OrderByDescending(r => r.Title.Name) : infos.OrderBy(r => r.Title.Name)).ToList();
+            infos = (descending ? infos.OrderByDescending(r => r.Game.Name) : infos.OrderBy(r => r.Game.Name)).ToList();
         var rest = size - infos.Count;
         var ordered = sort == "name"
             ? descending ? loose.OrderByDescending(d => d.Name) : loose.OrderBy(d => d.Name)
@@ -168,7 +161,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var still = await StillListedAsync(past.Values, ct);
         var lookalikes = await LookalikesAsync(contents.Select(c => c.Name), ct);
 
-        var sorted = new Sorted([], [], []);
+        var sorted = new Sorted([], []);
         foreach (var c in contents)
         {
             var was = past.GetValueOrDefault(c.Sha1) ?? (c.HeaderlessSha1 is { } headerless ? past.GetValueOrDefault(headerless) : null);
@@ -176,7 +169,10 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             var file = new ReviewFile(c.FileId, c.Path, c.Entry, c.Size, c.Crc32, c.Sha1, c.ModifiedAt, looks,
                 was is null ? null : new PastMatchInfo(was.SystemName, was.DumpName, was.FileName, was.DatVersion, was.LastMatchedAt, still.GetValueOrDefault((was.SystemName, was.DumpName))),
                 null, null, null, null);
-            (was is not null ? sorted.Outdated : looks is not null ? sorted.BadDumps : sorted.Matching).Add(file);
+            if (was is not null)
+                sorted.Outdated.Add(file);
+            else if (looks is not null)
+                sorted.BadDumps.Add(file);
         }
         return sorted;
     }
@@ -189,7 +185,8 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             return [];
         var dumps = await db.Dumps.AsNoTracking().Where(d => names.Contains(d.Name))
             .Select(d => new { d.Id, d.Name, d.Regions, d.TitleId, System = db.Systems.First(s => s.Id == d.SystemId).Name }).ToListAsync(ct);
-        return dumps.GroupBy(d => (d.System, d.Name)).ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().Name, g.First().Regions, g.First().TitleId));
+        var editions = await Catalogue.DatLinked.EditionsAsync(db, dumps.Select(d => d.TitleId), ct);
+        return dumps.GroupBy(d => (d.System, d.Name)).ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().Name, g.First().Regions, editions.GetValueOrDefault(g.First().TitleId)));
     }
 
     // Dumps with a file of each name, which a file of that name but other hashes likely is a bad copy of.
@@ -198,10 +195,11 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var names = fileNames.Distinct().ToList();
         if (names.Count == 0)
             return new(StringComparer.OrdinalIgnoreCase);
-        return (await db.DumpFiles.AsNoTracking().Where(f => names.Contains(f.Name))
-                .Select(f => new { f.Name, f.Dump!.Id, DumpName = f.Dump.Name, f.Dump.Regions, f.Dump.TitleId }).ToListAsync(ct))
-            .GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().DumpName, g.First().Regions, g.First().TitleId), StringComparer.OrdinalIgnoreCase);
+        var found = await db.DumpFiles.AsNoTracking().Where(f => names.Contains(f.Name))
+            .Select(f => new { f.Name, f.Dump!.Id, DumpName = f.Dump.Name, f.Dump.Regions, f.Dump.TitleId }).ToListAsync(ct);
+        var editions = await Catalogue.DatLinked.EditionsAsync(db, found.Select(f => f.TitleId), ct);
+        return found.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().DumpName, g.First().Regions, editions.GetValueOrDefault(g.First().TitleId)), StringComparer.OrdinalIgnoreCase);
     }
 
     // Files that couldn't be read: those that are broken or can't be got at, and those waiting for a tool.
@@ -211,8 +209,10 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             .OrderBy(f => f.Path).ToListAsync(ct);
         // What a damaged file's name suggests it was, as a dump's name or one of its files' names.
         var stems = files.Select(f => Path.GetFileNameWithoutExtension(f.Path)).Distinct().ToList();
-        var byDumpName = (await db.Dumps.AsNoTracking().Where(d => stems.Contains(d.Name)).Select(d => new { d.Id, d.Name, d.Regions, d.TitleId }).ToListAsync(ct))
-            .GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().Name, g.First().Regions, g.First().TitleId), StringComparer.OrdinalIgnoreCase);
+        var named = await db.Dumps.AsNoTracking().Where(d => stems.Contains(d.Name)).Select(d => new { d.Id, d.Name, d.Regions, d.TitleId }).ToListAsync(ct);
+        var editions = await Catalogue.DatLinked.EditionsAsync(db, named.Select(d => d.TitleId), ct);
+        var byDumpName = named.GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().Name, g.First().Regions, editions.GetValueOrDefault(g.First().TitleId)), StringComparer.OrdinalIgnoreCase);
         var byFileName = await LookalikesAsync(files.Select(f => Path.GetFileName(f.Path)), ct);
 
         var corrupted = new List<ReviewFile>();
@@ -239,7 +239,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var places = await db.LibraryMatches.AsNoTracking().Where(m => fileIds.Contains(m.DumpFileId))
             .Select(m => new { m.DumpFileId, m.Content!.LibraryFileId, m.Content.File!.Path, m.Content.Entry, m.Content.File.Container }).ToListAsync(ct);
         var titleIds = incomplete.Select(d => d.Dump.TitleId).Distinct().ToList();
-        var titles = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var editions = await Catalogue.DatLinked.EditionsAsync(db, titleIds, ct);
 
         var placesByFile = places.ToLookup(p => p.DumpFileId);
         return incomplete.Select(x =>
@@ -248,8 +248,10 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             var fromChd = own.Any(f => placesByFile[f.Id].Any(p => p.Container == Container.Chd));
             var missing = own.Where(f => !placesByFile[f.Id].Any() && !(fromChd && LibraryViewBuilder.IsSheet(f.Name))).Select(f => f.Name).ToList();
             var have = own.SelectMany(f => placesByFile[f.Id]).Select(p => new LibraryPlace(p.LibraryFileId, p.Path, p.Entry)).Distinct().ToList();
-            return new ReviewDump(x.Dump.Ref with { TitleId = x.Dump.TitleId }, x.Dump.TitleId, titles.GetValueOrDefault(x.Dump.TitleId, x.Dump.Name), x.System.Summary.Id, x.System.Summary.Name, missing, have);
-        }).OrderBy(d => d.System, StringComparer.Ordinal).ThenBy(d => d.Dump.Name, StringComparer.Ordinal).ToList();
+            var edition = editions.GetValueOrDefault(x.Dump.TitleId);
+            return new ReviewDump(x.Dump.Ref with { EditionId = edition?.EditionId }, edition?.EditionId, edition?.Name ?? x.Dump.Name,
+                Catalogue.SystemNames.Short(x.System.Summary.Name), missing, have);
+        }).OrderBy(d => d.Platform, StringComparer.Ordinal).ThenBy(d => d.Dump.Name, StringComparer.Ordinal).ToList();
     }
 
     // ---- Decisions ----
@@ -290,74 +292,6 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         var item = await downloads.DeleteFromLibraryAsync(file, ct);
         await matcher.MatchAsync(ct);
         return item;
-    }
-
-    /// <summary>Links some bytes to a dump, or to a game as a version no DAT lists.</summary>
-    public async Task<ManualMatchInfo> LinkAsync(LinkFile body, CancellationToken ct)
-    {
-        var contents = await db.LibraryContents.Include(c => c.Matches).Where(c => c.LibraryFileId == body.FileId).ToListAsync(ct);
-        if (contents.Count == 0)
-            throw new ReviewException("There's no such library file, or nothing in it could be read.", notFound: true);
-        var content = contents.FirstOrDefault(c => c.Entry == body.Entry) ?? (body.Entry is null && contents.Count == 1 ? contents[0] : null)
-            ?? throw new ReviewException($"The file has no entry {body.Entry}.", notFound: true);
-        if (content.Matches.Any(m => m.ManualMatchId is null))
-            throw new ReviewException("It already matches the catalogue by its hashes.");
-        var name = Path.GetFileName(content.Entry ?? (await db.LibraryFiles.FindAsync([body.FileId], ct))!.Path);
-
-        DumpFile? dumpFile = null;
-        Title? title = null;
-        if (body.DumpFileId is { } dumpFileId)
-            dumpFile = await db.DumpFiles.Include(f => f.Dump).FirstOrDefaultAsync(f => f.Id == dumpFileId, ct) ?? throw new ReviewException("There's no such dump file.");
-        else if (body.DumpId is { } dumpId)
-        {
-            var files = await db.DumpFiles.Include(f => f.Dump).Where(f => f.DumpId == dumpId).ToListAsync(ct);
-            if (files.Count == 0)
-                throw new ReviewException("There's no such dump.");
-            dumpFile = files.Count == 1 ? files[0] : files.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))
-                ?? throw new ReviewException($"{files[0].Dump!.Name} has {files.Count} files and none is named {name}: say which it is.");
-        }
-        else if (body.TitleId is { } titleId)
-        {
-            title = await db.Titles.FindAsync([titleId], ct) ?? throw new ReviewException("There's no such title.");
-            if (string.IsNullOrWhiteSpace(body.Name))
-                throw new ReviewException("A version no DAT lists needs a name.");
-        }
-        else
-            throw new ReviewException("Say what it is: a dump, a dump file, or a title and a name.");
-
-        var reason = await db.PastMatches.AnyAsync(p => p.Sha1 == content.Sha1 || p.Sha1 == content.HeaderlessSha1, ct) ? ManualMatchReason.KeptOutdated
-            : await db.DumpFiles.AnyAsync(f => f.Name == name, ct) ? ManualMatchReason.Approved
-            : ManualMatchReason.Searched;
-        // One link a set of bytes: a new one replaces the old.
-        await db.ManualMatches.Where(m => m.Sha1 == content.Sha1).ExecuteDeleteAsync(ct);
-        var link = new ManualMatch
-        {
-            Sha1 = content.Sha1,
-            DumpFileId = dumpFile?.Id,
-            TitleId = title?.Id,
-            Name = dumpFile?.Dump!.Name ?? body.Name!.Trim(),
-            Reason = reason,
-        };
-        db.ManualMatches.Add(link);
-        await db.SaveChangesAsync(ct);
-        await matcher.MatchAsync(ct);
-        return Info(link, dumpFile?.Dump);
-    }
-
-    public async Task UnlinkAsync(Guid linkId, CancellationToken ct)
-    {
-        if (await db.ManualMatches.Where(m => m.Id == linkId).ExecuteDeleteAsync(ct) == 0)
-            throw new ReviewException("There's no such link.", notFound: true);
-        await matcher.MatchAsync(ct);
-    }
-
-    /// <summary>Links people made: to a title's dumps or as versions of it, with <paramref name="titleId"/>; else all of them.</summary>
-    public async Task<IReadOnlyList<ManualMatchInfo>> LinksAsync(Guid? titleId, CancellationToken ct)
-    {
-        var links = db.ManualMatches.AsNoTracking().Include(m => m.DumpFile).ThenInclude(f => f!.Dump).AsQueryable();
-        if (titleId is { } id)
-            links = links.Where(m => m.TitleId == id || m.DumpFile!.Dump!.TitleId == id);
-        return (await links.OrderBy(m => m.CreatedAt).ToListAsync(ct)).Select(m => Info(m, m.DumpFile?.Dump)).ToList();
     }
 
     /// <summary>Keeps an incomplete dump as it is: it counts as whole while only the files it's missing now are.</summary>
@@ -406,12 +340,10 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     {
         var file = await db.LibraryFiles.FindAsync([fileId], ct) ?? throw new ReviewException("There's no such library file.", notFound: true);
         if (file.Error is null && await db.LibraryContents.AnyAsync(c => c.LibraryFileId == fileId && c.Matches.Any(m => m.ManualMatchId == null), ct))
-            throw new ReviewException("It matches the catalogue, so there's nothing to review. Only files that match nothing, or can't be read, can be.");
+            throw new ReviewException("It matches a DAT, so there's nothing to review. Only files that match nothing, or can't be read, can be.");
         return file;
     }
 
-    private static ManualMatchInfo Info(ManualMatch link, Dump? dump) =>
-        new(link.Id, link.Sha1, link.Name, link.Reason, dump is null ? null : Ref(dump.Id, dump.Name, dump.Regions, dump.TitleId), link.TitleId, link.CreatedAt);
-
-    private static DumpRef Ref(Guid id, string name, string regions, Guid titleId) => new(id, name, regions.Length == 0 ? [] : regions.Split(','), titleId);
+    private static DumpRef Ref(Guid id, string name, string regions, Catalogue.LinkedEdition? edition) =>
+        new(id, name, regions.Length == 0 ? [] : regions.Split(','), edition?.EditionId);
 }

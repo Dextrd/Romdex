@@ -36,13 +36,13 @@ else
         {
             @Arrival(arrival)
         }
-        @foreach (var dump in _missing.Items.Where(d => Matches(d.Dump.Name, d.System)))
+        @foreach (var dump in _missing.Items.Where(d => Matches(d.Dump.Name, d.Game)))
         {
             <div class="card review-item" @key="dump.Dump.Id">
                 <div>
                     <div class="label">Copy</div>
-                    <a class="dump-name" href="titles/@dump.TitleId">@dump.Dump.Name</a>
-                    <div class="muted small">@dump.System</div>
+                    @DumpLink(dump.Dump with { EditionId = dump.EditionId })
+                    <div class="muted small">@dump.Game · @dump.Platform</div>
                     @foreach (var place in dump.Have)
                     {
                         <div class="muted small path">@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</div>
@@ -56,8 +56,11 @@ else
                     }
                 </div>
                 <div class="review-actions">
-                    <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Get: fetch the whole copy" Disabled="@(_busy || _fetching.Contains(dump.Dump.Id))"
-                                OnClick="@(() => FetchAsync(dump.Dump.Id, dump.TitleId, dump.Have.Select(h => h.FileId).Distinct().ToList(), dump.Dump.Name, "what you had of it"))" />
+                    @if (dump.EditionId is { } editionId)
+                    {
+                        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Get: fetch the whole copy" Disabled="@(_busy || _fetching.Contains(dump.Dump.Id))"
+                                    OnClick="@(() => FetchAsync(dump.Dump.Id, editionId, dump.Have.Select(h => h.FileId).Distinct().ToList(), dump.Dump.Name, "what you had of it"))" />
+                    }
                     <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Keep as it is: count it as whole while only these files are missing" Disabled="_busy"
                                 OnClick="@(() => DoAsync(() => Api.KeepIncompleteAsync(dump.Dump.Id), $"{dump.Dump.Name} is deferred: put it back from Matching's Deferred list."))" />
                     <IconButton Icon="discard" Requires="@UserPermissions.Review" Title="Delete: take what the library has of it out, if those files hold nothing else" Disabled="_busy"
@@ -176,28 +179,27 @@ else
                     {
                         case Kind.Bad:
                             <div class="label">Named as</div>
-                            <a class="dump-name" href="titles/@file.LooksLike!.TitleId">@file.LooksLike.Name</a>
+                            @DumpLink(file.LooksLike!)
                             <div class="muted small">Its contents differ from the verified copy's.</div>
                             break;
                         case Kind.Outdated:
                             var was = file.Was!;
                             <div class="label">Was</div>
-                            @if (was.Now is { } now) { <a class="dump-name" href="titles/@now.TitleId">@was.Dump</a> }
-                            else { <div class="dump-name">@was.Dump</div> }
+                            @DumpLink(was.Now ?? new DumpRef(Guid.Empty, was.Dump, []), was.Dump)
                             <div class="muted small">@(was.Now is null ? "No verifier lists it now." : "The verified copy has changed.")</div>
                             break;
                         default:
                             <div class="label">What's wrong</div>
                             <div class="small error full">@file.Error</div>
-                            @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was <a href="titles/@looks.TitleId">@looks.Name</a>.</div> }
+                            @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was @(looks.EditionId is { } of ? (MarkupString)$"<a href=\"editions/{of}\">{System.Net.WebUtility.HtmlEncode(looks.Name)}</a>" : (MarkupString)System.Net.WebUtility.HtmlEncode(looks.Name)).</div> }
                             break;
                     }
                 </div>
                 <div class="review-actions">
-                    @if ((kind == Kind.Bad ? file.LooksLike : kind == Kind.Outdated ? file.Was?.Now : file.LooksLike) is { TitleId: { } titleId } good)
+                    @if ((kind == Kind.Bad ? file.LooksLike : kind == Kind.Outdated ? file.Was?.Now : file.LooksLike) is { EditionId: { } editionId } good)
                     {
                         <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Replace: fetch a verified copy, and delete this one once it's in"
-                                    Disabled="@(_busy || _fetching.Contains(good.Id))" OnClick="() => FetchAsync(good.Id, titleId, [file.FileId], good.Name, System.IO.Path.GetFileName(file.Path))" />
+                                    Disabled="@(_busy || _fetching.Contains(good.Id))" OnClick="() => FetchAsync(good.Id, editionId, [file.FileId], good.Name, System.IO.Path.GetFileName(file.Path))" />
                     }
                     @if (kind != Kind.Unreadable)
                     {
@@ -277,12 +279,12 @@ else
     }
 
     // What's fetched here replaces the files it's for: they're deleted once it's filed and verifies.
-    private async Task FetchAsync(Guid dumpId, Guid titleId, IReadOnlyList<Guid> replaces, string name, string replaced)
+    private async Task FetchAsync(Guid dumpId, Guid editionId, IReadOnlyList<Guid> replaces, string name, string replaced)
     {
         _fetching.Add(dumpId);
         try
         {
-            var fetch = await Api.FetchTitleAsync(titleId, dumpId, replaces);
+            var fetch = await Api.GetEditionAsync(editionId, dumpId: dumpId, replaces: replaces);
             Tracker.Asked(name, fetch, replaced);
             if (fetch.Download is { } started)
                 Say($"{started.Source} is fetching {started.Name}. It's checked and filed once it arrives, and what it replaces is deleted then.");
@@ -295,6 +297,19 @@ else
             _fetching.Remove(dumpId);
         }
     }
+
+    // A copy named as its verifier names it, linked to its game's page where a game is linked to it.
+    private static RenderFragment DumpLink(DumpRef dump, string? name = null) => __builder =>
+    {
+        if (dump.EditionId is { } editionId)
+        {
+            <a class="dump-name" href="editions/@editionId">@(name ?? dump.Name)</a>
+        }
+        else
+        {
+            <div class="dump-name">@(name ?? dump.Name)</div>
+        }
+    };
 
     private void Say(string message, bool error = false) =>
         Notices.Show(new Notice($"problems:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);

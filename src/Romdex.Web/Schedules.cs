@@ -31,7 +31,7 @@ public sealed class Schedules(RomdexClient api)
     public static string Name(ScheduledTask task) => task switch
     {
         ScheduledTask.Scan => "Scan the library",
-        ScheduledTask.CatalogueUpdate => "Update the catalogue",
+        ScheduledTask.CatalogueUpdate => "Update the verifiers",
         ScheduledTask.Wishlist => "Get what's on wishlists",
         _ => "Retry failed fetches",
     };

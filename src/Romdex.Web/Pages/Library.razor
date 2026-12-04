@@ -3,279 +3,46 @@
 @page "/wishlist"
 @implements IDisposable
 @inject RomdexClient Api
-@inject ServerEvents Events
 @inject NavigationManager Nav
-@inject GameLayout Layout
-@inject Preferences Prefs
 
 <PageTitle>Library · Romdex</PageTitle>
 
 <h1>Library</h1>
-<LibraryTabs Current="@_view" Platforms="_catalogue" />
+<LibraryTabs Current="@_view" />
 @if (_loaded && !_catalogue)
 {
     <CatalogueNeeded />
 }
 <p class="muted">@(_view switch
     {
-        "games" when _catalogue => "Every game you have, on each platform, and whether a verifier vouches for a copy.",
-        "games" => "Every game in your library, checked against the DATs.",
+        "games" => "Every game you have, on each platform, and whether a verifier vouches for a copy.",
         "wishlist" => "Games you'd like, to get when you're ready.",
-        _ when _catalogue => "Every platform you have games on.",
-        _ => "Every system you have games for, checked against its DAT.",
+        _ => "Every platform you have games on.",
     })</p>
 
 @if (_view == "wishlist")
 {
     <WishlistView />
 }
-else if (_catalogue)
-{
-    <CatalogueLibrary View="@(_view == "games" ? "games" : "platforms")" />
-}
 else if (!_loaded)
 {
     <Loading />
 }
-else if (_systems.Count == 0)
+else if (_catalogue)
 {
-    <div class="empty card">
-        No DATs yet. Put No-Intro or other Logiqx DATs in the DATs folder, or turn on Redump under <a href="settings/plugins">Plugins</a>,
-        then update the catalogue from the menu beside Scan.
-    </div>
-}
-else if (_view == "games")
-{
-    @* One line where there's room, as Melodex's Library bar: the search box gives way first, to a button that opens it below. *@
-    <div class="library-bar">
-        <div class="toolbar one-line">
-            <input class="filter" type="search" placeholder="Search games" aria-label="Search games" value="@_query" @oninput="SearchAsync" />
-            <button class="icon-button filter-toggle @(_searchOpen || _query.Length > 0 ? "on" : "")" type="button" title="Search games" aria-label="Search games"
-                    aria-expanded="@(_searchOpen ? "true" : "false")" @onclick="ToggleSearch">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
-            </button>
-            @* Only what you've starred, as Melodex's Library star shows. *@
-            <IconButton Icon="@(_starred ? "starred" : "star")" On="_starred" Title="@(_starred ? "Show everything, starred or not" : "Only what you've starred")"
-                        OnClick="StarredAsync" />
-            <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
-                      OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
-            <RegionMenu Value="_fit" OnChange="FitAsync" />
-            <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
-            @if (_games is { Total: > 0 } shown)
-            {
-                <span class="muted small count">@Format.Count(shown.Total, "game", "games")</span>
-            }
-        </div>
-        @if (_searchOpen)
-        {
-            <div class="filter-drop">
-                <input type="search" placeholder="Search games" aria-label="Search games" value="@_query" @ref="_searchDrop" @oninput="SearchAsync" />
-            </div>
-        }
-    </div>
-    @if (_games is null)
-    {
-        <Loading />
-    }
-    else if (_games.Total == 0)
-    {
-        <div class="empty card">@(_query.Length > 0 || _fit is not null ? "Nothing matches." : NothingHere)</div>
-    }
-    else
-    {
-        <TitleTable Titles="_titles" Systems="_names" Grid="_layout == GameLayout.Grid" />
-        @if (_titles.Count < _games.Total)
-        {
-            <div class="toolbar">
-                <button @onclick="MoreAsync">Show more</button>
-                <span class="muted small">@_titles.Count.ToString("N0") of @_games.Total.ToString("N0")</span>
-            </div>
-        }
-    }
-}
-else if (Held.Count == 0)
-{
-    <div class="empty card">@NothingYet</div>
-}
-else
-{
-    <div class="toolbar">
-        <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
-                  OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
-        <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
-        @if (_status is not null)
-        {
-            <span class="muted small">
-                @Format.Count(_status.Files, "file", "files"), @Format.Size(_status.Bytes)@(_status.ScannedAt is { } at ? $", scanned {Format.Ago(at)}" : ", not scanned yet")
-                @if (_status.ToReview > 0)
-                {
-                    <span> · <a href="review">@_status.ToReview.ToString("N0") to review</a></span>
-                }
-            </span>
-        }
-    </div>
-    @if (_layout == GameLayout.Grid)
-    {
-        @* Each system with libretro's drawing of its console, as Melodex shows each artist with a picture. *@
-        <div class="tiles system-tiles">
-            @foreach (var system in SortedSystems)
-            {
-                var have = system.Owned + system.Partial + system.Bad;
-                <a @key="system.Id" class="tile system-tile" href="systems/@system.Id" title="@system.Name">
-                    <div class="system-art">
-                        @if (system.Art is { } art)
-                        {
-                            <img src="@art" alt="" loading="lazy" onerror="this.hidden = true" />
-                        }
-                    </div>
-                    <div class="tile-name"><span class="tile-name-text">@WithoutMaker(system.Name)</span></div>
-                    <div class="small tile-sub" title="@($"{system.Owned:N0} of {system.Titles:N0} verified")">@Format.Count(have, "game", "games") · @system.Completeness.ToString("P0")</div>
-                </a>
-            }
-        </div>
-    }
-    else
-    {
-    <div class="card">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>System</th>
-                    <th class="num">Games</th>
-                    <th class="num hide-narrow">Partial or bad</th>
-                    <th class="num hide-narrow">Complete</th>
-                    <th class="hide-narrow">DAT</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var system in SortedSystems)
-                {
-                    <tr @key="system.Id">
-                        <td><a href="systems/@system.Id">@system.Name</a></td>
-                        <td class="num">@((system.Owned + system.Partial + system.Bad).ToString("N0"))</td>
-                        <td class="num hide-narrow">@(system.Partial + system.Bad is > 0 and var problems ? problems.ToString("N0") : "")</td>
-                        <td class="num hide-narrow muted" title="@system.Owned.ToString("N0") of @system.Titles.ToString("N0") verified">@system.Completeness.ToString("P0")</td>
-                        <td class="hide-narrow muted small" title="@system.Source">@system.DatVersion</td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
-    }
-    @if (_systems.Count > Held.Count)
-    {
-        <p class="muted small">The catalogue has DATs for @Format.Count(_systems.Count - Held.Count, "other system", "other systems"), with nothing of yours yet.</p>
-    }
+    <CatalogueLibrary View="@(_view == "games" ? "games" : "platforms")" />
 }
 
 @code {
-    private const int PageSize = 100;
-
-    // A system's name without its maker, as a tile has room for: Game Boy Advance for Nintendo - Game Boy Advance.
-    private static string WithoutMaker(string name) => name.IndexOf(" - ", StringComparison.Ordinal) is var at and > 0 ? name[(at + 3)..] : name;
-
-    /// <summary>A way to sort a tab, as Melodex's Library has. Text sorts read A to Z; number sorts start with the most when descending.</summary>
-    /// <param name="Most">What comes first descending, for the direction button, where "most" doesn't say it.</param>
-    /// <param name="Least">What comes first ascending.</param>
-    private sealed record SortOption(string Key, string Label, bool Numeric, string? Most = null, string? Least = null);
-
-    // The systems are all here, so they're sorted here; the games come a page at a time, so the server sorts them.
-    private static readonly Dictionary<string, SortOption[]> Sorts = new()
-    {
-        ["systems"] =
-        [
-            new("name", "Name", false), new("owned", "Games owned", true), new("missing", "Games missing", true),
-            new("complete", "How complete", true), new("problems", "Partial or bad", true), new("games", "Games in its DAT", true),
-        ],
-        ["games"] =
-        [
-            new("name", "Name", false), new("system", "System", false),
-            new("regions", "Region dot", true, "gold first", "red first"), new("status", "Status", true, "verified first", "bad first"),
-        ],
-    };
-
     [SupplyParameterFromQuery(Name = "view")] public string? ViewParameter { get; set; }
 
-    private string _view = "systems";
+    private string _view = "platforms";
     private bool _loaded;
 
-    // Whether a catalogue plugin is on: the Library is then the catalogue's games you have, by platform.
+    // Whether a catalogue plugin is on: the Library is the catalogue's games you have, by platform.
     private bool _catalogue;
-    private IReadOnlyList<SystemSummary> _systems = [];
-    private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
-    private LibraryStatus? _status;
 
-    private TitlePage? _games;
-    private List<TitleSummary> _titles = [];
-    private string _query = "";
-    private int _search;
-    private string _layout = GameLayout.Grid;
-    private bool _starred;
-    private RegionFit? _fit;
-    private bool _searchOpen;
-    private bool _focusSearch;
-    private ElementReference _searchDrop;
-
-    private string _sort = "name";
-    private bool _descending;
-
-    private SortOption[] SortOptions => Sorts.GetValueOrDefault(_view) ?? Sorts["systems"];
-    private SortOption CurrentSort => SortOptions.FirstOrDefault(o => o.Key == _sort) ?? SortOptions[0];
-    private IReadOnlyList<(string Key, string Label)> SortMenuOptions => SortOptions.Select(o => (o.Key, o.Label)).ToList();
-
-    private string DirectionHint => CurrentSort switch
-    {
-        { Most: { } most, Least: { } least } => $"Sorted {(_descending ? most : least)}; click to reverse",
-        { Numeric: true } => $"Sorted {(_descending ? "most first" : "least first")}; click to reverse",
-        _ => $"Sorted {(_descending ? "Z to A" : "A to Z")}; click to reverse",
-    };
-
-    // Each tab's sort is kept in this browser, as Melodex's are.
-    private static string SortKey(string view) => $"librarySort.{view}";
-    private static string DescendingKey(string view) => $"librarySort.{view}.descending";
-
-    private async Task StarredAsync()
-    {
-        _starred = !_starred;
-        await LoadGamesAsync(PageSize);
-    }
-
-    // Systems the library has any game of.
-    private List<SystemSummary> Held => _systems.Where(s => s.Owned + s.Partial + s.Bad > 0).ToList();
-
-    private IEnumerable<SystemSummary> SortedSystems
-    {
-        get
-        {
-            var text = StringComparer.CurrentCultureIgnoreCase;
-            Func<SystemSummary, IComparable> key = CurrentSort.Key switch
-            {
-                "owned" => s => s.Owned + s.Partial + s.Bad,
-                "missing" => s => s.Missing,
-                "complete" => s => s.Completeness,
-                "problems" => s => s.Partial + s.Bad,
-                "games" => s => s.Titles,
-                _ => s => s.Name,
-            };
-            var ordered = CurrentSort.Numeric
-                ? (_descending ? Held.OrderByDescending(key) : Held.OrderBy(key))
-                : (_descending ? Held.OrderByDescending(s => s.Name, text) : Held.OrderBy(s => s.Name, text));
-            return ordered.ThenBy(s => s.Name, text);
-        }
-    }
-
-    private string NothingYet => _status?.ScannedAt is null
-        ? "Nothing yet. Scan, at the top, reads your games."
-        : "None of your files match the catalogue yet. Review lists what they are.";
-
-    // What an empty list says: nothing starred, or nothing at all yet.
-    private string NothingHere => _starred ? "Nothing starred yet. Star a game you have on its page." : NothingYet;
-
-    protected override void OnInitialized()
-    {
-        Events.Received += OnEvent;
-        Nav.LocationChanged += OnLocationChanged;
-    }
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -285,139 +52,32 @@ else
             Nav.NavigateTo(ViewParameter, replace: true);
             return;
         }
-        await ShowAsync(ViewAt(Nav.Uri));
-        _layout = await Layout.GetAsync();
+        _view = ViewAt(Nav.Uri);
         try
         {
             _catalogue = (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
-            // As before the catalogue, until it answers.
+            // Shown as needing one until it answers.
         }
-        if (!_catalogue)
-            await LoadAsync();
         _loaded = true;
     }
 
     private string ViewAt(string uri) => Nav.ToBaseRelativePath(uri) is var path && path.StartsWith("wishlist") ? "wishlist"
-        : path.StartsWith("games") ? "games" : "systems";
+        : path.StartsWith("games") ? "games" : "platforms";
 
     // The tabs are one page at three addresses, and going from one to another changes none of its parameters, so the
     // page isn't given them again: the address says which tab.
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
-        if (ViewAt(e.Location) is var view && view != _view && _loaded)
-            InvokeAsync(async () =>
+        if (ViewAt(e.Location) is var view && view != _view)
+            InvokeAsync(() =>
             {
-                await ShowAsync(view);
-                StateHasChanged();
-                if (!_catalogue)
-                    await LoadAsync();
+                _view = view;
                 StateHasChanged();
             });
     }
 
-    private async Task ShowAsync(string view)
-    {
-        if (view == _view && _loaded)
-            return;
-        _view = view;
-        if (Sorts.ContainsKey(view))
-        {
-            _sort = await Prefs.GetAsync(SortKey(view), "name");
-            _descending = await Prefs.GetAsync(DescendingKey(view), false);
-        }
-        _titles = [];
-        _games = null;
-    }
-
-    // A scan or an update that finishes changes every number here.
-    private void OnEvent(string type)
-    {
-        if (type is "tasks" or "connected")
-            InvokeAsync(ChangedAsync);
-    }
-
-    private async Task ChangedAsync()
-    {
-        if (_catalogue)
-            return;
-        await LoadAsync();
-        StateHasChanged();
-    }
-
-    private async Task LoadAsync()
-    {
-        try
-        {
-            _systems = await Api.ListSystemsAsync();
-            _names = _systems.ToDictionary(s => s.Id, Format.Short);
-            _status = await Api.GetLibraryStatusAsync();
-            if (_view == "games")
-                await LoadGamesAsync(Math.Max(_titles.Count, PageSize));
-        }
-        catch (HttpRequestException)
-        {
-            // Keep what's shown; the next event tries again.
-        }
-    }
-
-    private async Task LoadGamesAsync(int take, int skip = 0)
-    {
-        var page = await Api.ListAllTitlesAsync(q: _query, skip: skip, take: take, have: true, fit: _fit, starred: _starred,
-            sort: CurrentSort.Key, descending: _descending);
-        _games = page;
-        _titles = skip == 0 ? [.. page.Items] : [.. _titles, .. page.Items];
-    }
-
-    private async Task SortAsync(string key, bool? descending)
-    {
-        var option = SortOptions.FirstOrDefault(o => o.Key == key) ?? SortOptions[0];
-        // A new number sort starts with the most, which is usually what's wanted.
-        (_sort, _descending) = (option.Key, descending ?? option.Numeric);
-        await Prefs.SetAsync(SortKey(_view), _sort);
-        await Prefs.SetAsync(DescendingKey(_view), _descending);
-        if (_view == "games")
-            await LoadGamesAsync(PageSize);
-    }
-
-    private async Task FitAsync(RegionFit? fit)
-    {
-        _fit = fit;
-        await LoadGamesAsync(PageSize);
-    }
-
-    private void ToggleSearch()
-    {
-        _searchOpen = !_searchOpen;
-        _focusSearch = _searchOpen;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (_focusSearch)
-        {
-            _focusSearch = false;
-            await _searchDrop.FocusAsync();
-        }
-    }
-
-    // Typing searches once it pauses.
-    private async Task SearchAsync(ChangeEventArgs e)
-    {
-        _query = e.Value as string ?? "";
-        var search = ++_search;
-        await Task.Delay(250);
-        if (search == _search)
-            await LoadGamesAsync(PageSize);
-    }
-
-    private Task MoreAsync() => LoadGamesAsync(PageSize, _titles.Count);
-
-    public void Dispose()
-    {
-        Events.Received -= OnEvent;
-        Nav.LocationChanged -= OnLocationChanged;
-    }
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
 }

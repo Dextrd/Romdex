@@ -59,7 +59,7 @@ public enum HoldReason
 
 /// <summary>How much waits under each of Review's tabs. Answer to <c>GET /review</c>.</summary>
 /// <param name="BadDumps">Files named as a dump is, whose hashes differ.</param>
-/// <param name="Matching">Files, and arrivals, that match nothing.</param>
+/// <param name="Matching">Files with no game, or whose hashes say they are another, and arrivals nothing knows.</param>
 /// <param name="Outdated">Files that matched a dump until a new DAT changed it.</param>
 /// <param name="Corrupted">Files, and arrivals, that couldn't be read, other than for want of a tool.</param>
 /// <param name="Incomplete">Dumps, and arrivals, missing some of their files.</param>
@@ -90,8 +90,6 @@ public sealed record ToolNotice(int Files, string Message);
 /// </param>
 /// <param name="Was">For an outdated file, the DAT match it had.</param>
 /// <param name="Error">Why it couldn't be read, when it couldn't.</param>
-/// <param name="Suggestion">For one under Matching, the dump it's most likely by its name, to accept as what it is.</param>
-/// <param name="Confidence">How alike its name and the suggestion's are, from 0 to 1.</param>
 public sealed record ReviewFile(
     Guid FileId,
     string Path,
@@ -105,9 +103,7 @@ public sealed record ReviewFile(
     string? Error,
     ReadFailure? Failure,
     DateTime? DeferredAt,
-    DateTime? HiddenAt,
-    DumpRef? Suggestion = null,
-    double? Confidence = null);
+    DateTime? HiddenAt);
 
 /// <summary>A DAT match a file had before a new DAT changed it.</summary>
 /// <param name="DatVersion">The version of the DAT it last matched in.</param>
@@ -119,26 +115,12 @@ public sealed record PastMatchInfo(string System, string Dump, string File, stri
 public sealed record ReviewFilePage(IReadOnlyList<ReviewFile> Items, int Total, IReadOnlyList<DownloadInfo> Arrivals);
 
 /// <summary>A dump the library has part of.</summary>
+/// <param name="EditionId">The game on a platform it's a dump of, to get it whole by; null when no game is linked to it.</param>
+/// <param name="Game">That game's name, or the dump's own name when no game is linked to it.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>, or the DAT's name for one Romdex doesn't know.</param>
 /// <param name="Missing">Its files the library doesn't have, by the DAT's names.</param>
 /// <param name="Have">Where the library has the rest.</param>
-public sealed record ReviewDump(DumpRef Dump, Guid TitleId, string Title, Guid SystemId, string System, IReadOnlyList<string> Missing, IReadOnlyList<LibraryPlace> Have);
+public sealed record ReviewDump(DumpRef Dump, Guid? EditionId, string Game, string Platform, IReadOnlyList<string> Missing, IReadOnlyList<LibraryPlace> Have);
 
 /// <summary>A page of incomplete dumps, with the incomplete arrivals.</summary>
 public sealed record ReviewDumpPage(IReadOnlyList<ReviewDump> Items, int Total, IReadOnlyList<DownloadInfo> Arrivals);
-
-/// <summary>
-/// Body of <c>POST /review/links</c>: what a file, or a file inside one, is, as someone says. Give a dump, or one of
-/// its files, for bytes that are that dump; or a title and a name, for a version of a game no DAT lists, such as a
-/// translation.
-/// </summary>
-/// <param name="Entry">The file inside an archive or CHD; null for a file that is itself the content.</param>
-/// <param name="DumpId">The dump it is. Its file is the one named as the content is, or its only file.</param>
-/// <param name="DumpFileId">The dump file it is, where the dump has several and none is named as the content.</param>
-/// <param name="TitleId">The game it's a version of, when it isn't one of the game's dumps.</param>
-/// <param name="Name">What to call that version, such as <c>Tide Bell (Spanish translation)</c>.</param>
-public sealed record LinkFile(Guid FileId, string? Entry = null, Guid? DumpId = null, Guid? DumpFileId = null, Guid? TitleId = null, string? Name = null);
-
-/// <summary>A link someone made between some bytes and the catalogue.</summary>
-/// <param name="Dump">The dump it makes the bytes, while the dump is in the DATs.</param>
-/// <param name="TitleId">The game it makes them a version of, for an unlisted version.</param>
-public sealed record ManualMatchInfo(Guid Id, string Sha1, string Name, ManualMatchReason Reason, DumpRef? Dump, Guid? TitleId, DateTime CreatedAt);

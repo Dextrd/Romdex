@@ -23,7 +23,7 @@ async function check() {
     let states = {};
     if (covers.length > 0) {
         try {
-            const response = await fetch('api/v1/titles/covers/status', {
+            const response = await fetch('api/v1/covers/status', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify([...new Set(covers.map(path))]),

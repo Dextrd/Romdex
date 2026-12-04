@@ -68,7 +68,7 @@
                     <label class="check-line">
                         <input type="checkbox" checked="@_keepOthers" @onchange="e => _keepOthers = (bool)e.Value!" />
                         Keep @Format.Count(detected.Others.Count, "folder", "folders") the layout names otherwise:
-                        @string.Join(", ", detected.Others.Take(6).Select(o => $"{o.System} in {o.Folder}"))@(detected.Others.Count > 6 ? ", …" : "")
+                        @string.Join(", ", detected.Others.Take(6).Select(o => $"{o.Name} in {o.Folder}"))@(detected.Others.Count > 6 ? ", …" : "")
                     </label>
                 }
                 @if (CanFile)
@@ -172,8 +172,8 @@
         {
             foreach (var other in _detected.Others)
             {
-                var filing = await Api.GetFilingAsync(other.SystemId);
-                await Api.SetFilingAsync(other.SystemId, filing with { Layout = LibraryLayout.Custom, Folder = other.Folder });
+                var filing = await Api.GetPlatformFilingAsync(other.Platform);
+                await Api.SetPlatformFilingAsync(other.Platform, filing with { Layout = LibraryLayout.Custom, Folder = other.Folder });
             }
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)

@@ -10,6 +10,7 @@ using Romdex.Contracts.Plugins;
 using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Core.Catalogue;
 using Romdex.Core.Data;
+using Romdex.Core.Downloads;
 using Romdex.Core.Library;
 using Romdex.Core.Tests.Support;
 
@@ -429,8 +430,10 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal("Kite Story (USA)", dump.Name);
         Assert.NotEmpty(dump.Files[0].Library);
         Assert.True(story.DumpTitles.ContainsKey(dump.Id));
-        // A DAT title linked to the game leads to its page.
-        Assert.Equal(new TitleGame("1", "GB", story.EditionId!.Value), await _api.GetTitleGameAsync(story.DumpTitles[dump.Id]));
+        // The dump's DAT title is linked to the game on the platform.
+        await using (var scope = Scope(out var db))
+            Assert.Equal(new LinkedEdition(story.EditionId!.Value, "Kite Story"),
+                (await DatLinked.EditionsAsync(db, [story.DumpTitles[dump.Id]], default)).GetValueOrDefault(story.DumpTitles[dump.Id]));
         Assert.Equal(story, (await _api.GetEditionPageAsync(story.EditionId!.Value))!, new PageComparer());
 
         // One you don't: looked up live, its dumps found by name, and nothing kept.
@@ -446,9 +449,11 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal("Cloud Garden (Japan)", gardenDump.Name);
         Assert.Empty(gardenDump.Files[0].Library);
         Assert.True(garden.DumpTitles.ContainsKey(gardenDump.Id));
-        Assert.Null(await _api.GetTitleGameAsync(garden.DumpTitles[gardenDump.Id]));
         await using (var scope = Scope(out var db))
+        {
+            Assert.False(await db.DatLinks.AnyAsync(l => l.TitleId == garden.DumpTitles[gardenDump.Id]));
             Assert.False(await db.Games.AnyAsync(g => g.SourceId == "4"));
+        }
 
         // Not on the platform, or no such game.
         Assert.Null(await _api.GetCatalogueGamePageAsync("4", "GBA"));
@@ -491,7 +496,6 @@ public sealed class LibraryIdentifierTests : IDisposable
         await _api.AddToWishlistAsync(new AddToWishlist(CatalogueId: "1", Platform: "GB", Region: CatalogueRegions.Europe));
         var item = Assert.Single((await _api.GetWishlistAsync()).Items);
         Assert.Equal(("Kite Story", "GB", CatalogueRegions.Europe, gb.EditionId), (item.Name, item.Platform, item.Region, item.EditionId));
-        Assert.Null(item.TitleId);
         gb = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
         Assert.Equal((true, CatalogueRegions.Europe), (gb.Wished, gb.WishedRegion));
         await _api.RemoveFromWishlistAsync(gb.EditionId!.Value);
@@ -528,20 +532,24 @@ public sealed class LibraryIdentifierTests : IDisposable
         _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
         _dats.WriteDats();
         await ScanAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync(), s => s.Name == GameBoy);
+        Assert.Contains(await _factory.SystemsAsync(), s => s.Summary.Name == GameBoy);
 
+        // Set on the platform, it's the DAT's system's.
         await _api.SetPlatformFilingAsync("gb", new FilingSettings(LibraryLayout.Custom, StorageFormat.Zip, Folder: "Game Boy"));
-        Assert.Equal(new FilingSettings(LibraryLayout.Custom, StorageFormat.Zip, Folder: "Game Boy"), await _api.GetFilingAsync(system.Id));
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            Assert.Equal(new FilingSettings(LibraryLayout.Custom, StorageFormat.Zip, Folder: "Game Boy"),
+                await scope.ServiceProvider.GetRequiredService<Filing>().GetAsync(GameBoy, default));
         Assert.Equal((LibraryLayout.Custom, "Game Boy"), ((await _api.GetPlatformFilingAsync("GB")).Layout, (await _api.GetPlatformFilingAsync("GB")).Folder));
         Assert.DoesNotContain(StorageFormat.Chd, await _api.ListPlatformStorageFormatsAsync("GB"));
         Assert.Equal(HttpStatusCode.BadRequest,
             (await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetPlatformFilingAsync("GB", new FilingSettings(Storage: StorageFormat.Chd)))).Status);
 
-        // Set on the DAT's system, it's the platform's.
-        await _api.SetFilingAsync(system.Id, new FilingSettings(LibraryLayout.DatName));
+        // Set on the DAT's system, as Romdex still does inside, it's the platform's.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<Filing>().SaveAsync(GameBoy, new FilingSettings(LibraryLayout.DatName), default);
         Assert.Equal(LibraryLayout.DatName, (await _api.GetPlatformFilingAsync("GB")).Layout);
-        await using var scope = Scope(out var db);
-        Assert.False(await db.Settings.AnyAsync(s => s.Key == $"filing:{GameBoy}"));
+        await using (var scope = Scope(out var db))
+            Assert.False(await db.Settings.AnyAsync(s => s.Key == $"filing:{GameBoy}"));
     }
 
     [Fact]
@@ -559,7 +567,7 @@ public sealed class LibraryIdentifierTests : IDisposable
             Game("4", "Cloud Garden", R("33", CatalogueRegions.Japan)),
         ];
         // As on upgrading: the DATs' titles, with what was kept by them, and then the library identified.
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
 
         Guid user, kiteTitle, gardenTitle, lagoonTitle, europe;
         await using (var scope = Scope(out var db))
@@ -596,11 +604,12 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Contains(summary.Notes, n => n.Contains("Lost Lagoon (GB)"));
 
         // The wishes are the games on the Game Boy, in the region of the dump wished for; the one the catalogue doesn't
-        // have stays as it was.
+        // have stays as it was, by its DAT title, which the wishlist doesn't show.
         var wishes = (await _api.GetWishlistAsync()).Items;
-        Assert.Equal(["Cloud Garden", "Kite Story", "Lost Lagoon"], wishes.Select(w => w.Name).Order());
+        Assert.Equal(["Cloud Garden", "Kite Story"], wishes.Select(w => w.Name).Order());
         Assert.Equal(("1", "GB", CatalogueRegions.Europe), wishes.Where(w => w.Name == "Kite Story").Select(w => (w.CatalogueId, w.Platform, w.Region)).Single());
-        Assert.Null(wishes.Single(w => w.Name == "Lost Lagoon").CatalogueId);
+        await using (var scope = Scope(out var db))
+            Assert.True(await db.WishlistEntries.AnyAsync(w => w.TitleId == lagoonTitle && w.EditionId == null));
 
         var kitePage = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
         Assert.Equal((true, 4), (kitePage.Starred, kitePage.Rating));
@@ -662,7 +671,7 @@ public sealed class LibraryIdentifierTests : IDisposable
     private async Task ScanAsync()
     {
         if (Directory.EnumerateFiles(_dats.Dats).Any())
-            await RunAsync(await _api.RefreshCatalogueAsync());
+            await RunAsync(await _api.UpdateVerifiersAsync());
         await RunAsync(await _api.ScanLibraryAsync());
     }
 

@@ -1,6 +1,6 @@
 # Plan: a live catalogue of games, with DATs as verifiers
 
-Status: **agreed in outline, being built.** Stage 2a is built: see [Stages](#stages).
+Status: **built**, but for stage 2b (the proxy): see [Stages](#stages).
 
 ## Why
 
@@ -338,16 +338,16 @@ catalogue plugin on; what it couldn't do, and where two things became one, is li
 | `CatalogueSystem` (one per DAT) | verifier systems, grouped under `Platform` by `KnownSystems` |
 | `Title` the library has | an `Edition`, by identifying its files |
 | `Title` with a wishlist entry, ignore or mark | its `Edition`: the one a `DatLink` points to, else the catalogue's game of its name on its platform, kept; one it can't find is left as it was and listed |
-| Any other `Title` | left for the old path; gone in stage 6 |
+| Any other `Title` | kept as the verifiers' own grouping of dumps, unseen: what DAT links and checking go by (stage 6) |
 | `Title.IgnoredAt` | `Edition.IgnoredAt` |
 | `ManualMatch` with `DumpFileId` | a person's `CopyLink` to the dump's edition, in the dump's regions, confirmed |
 | `ManualMatch` with `TitleId` | a person's `CopyLink` to the title's edition, in no region |
 | `WishlistEntry.TitleId` | `EditionId`; a wished-for dump becomes the catalogue region of its first region |
-| `Request.TitleId`, `Download.TitleId` | unchanged: those under way finish the old way; new ones are by `EditionId` (stage 5), and the old path goes in stage 6 |
+| `Request.TitleId`, `Download.TitleId` | dropped in stage 6: each takes the edition its title is linked to; a request whose title is linked to none is dropped, its attempts kept as arrivals no request is for |
 | `Mark` (kind Game, by title ID) | the game's (`CatalogueGame`) and its edition's (`Edition`, for the per-platform setting); where two titles of one game were marked, a star from either stays and the higher rating is kept, and the owner is told |
 | Preferences and filing by DAT system name | by platform; where two DATs of one platform had different ones, the one with the most titles wins and the owner is told |
 | `GameAbout` by title | dropped: looked up again by edition, or for a game not kept, by a key made from the catalogue's IDs |
-| `Title.PreferredDumpId`, `DumpArt` | unchanged; removed with the old path where unused |
+| `Title.PreferredDumpId`, `DumpArt` | kept: pictures and metadata lookups still go by the verifiers' dumps |
 
 Two titles that become the same edition (No-Intro's and Redump's PSP entries of one game, say) merge: an ignore on
 either ignores the edition, and their wishlist entries become one.
@@ -403,9 +403,9 @@ Each ends with the app working and its tests passing.
    | ✓ Library page and its tabs | Platforms and Games, from file links (4b: `CatalogueLibrary`, `EditionList`) |
    | ✓ `SystemPage` | `PlatformPage` (4b) |
    | ✓ Library's starred filter and region dot | by edition (4d) |
-   | `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | unused with a catalogue on; removed in stage 6 |
-   | `SystemPage`'s BIOS list (Ready, Needed, Optional) | onto `PlatformPage` before `SystemPage` goes (stage 6) |
-   | ✓ `TitleDetails`, `LinkDialog` | `GameOnPlatform`, for any game, owned or not; a DAT title linked to a game opens its page. `LinkDialog` is only on the old Review tabs, unreachable with a catalogue on; both removed in stage 6 (4c) |
+   | ✓ `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | removed (stage 6) |
+   | ✓ `SystemPage`'s BIOS list (Ready, Needed, Optional) | on `PlatformPage`, from the platform's DATs; `SystemPage` removed (stage 6) |
+   | ✓ `TitleDetails`, `LinkDialog` | `GameOnPlatform`, for any game, owned or not; a DAT title linked to a game opens its page. `LinkDialog` is only on the old Review tabs, unreachable with a catalogue on; both removed (4c, stage 6) |
    | ✓ Search | live catalogue search, `CatalogueSearch` (4c) |
    | ✓ Game page: what it's about, marks, wishlist, ignore | keyed by game and platform (4d) |
    | ✓ `WishlistView` | by edition and region (4d) |
@@ -413,7 +413,7 @@ Each ends with the app working and its tests passing.
    | ✓ `RegionPreferences`, `RegionTiers`, `RegionSettings` | by platform; tiers stay in the DATs' finer regions, which catalogue regions map onto (4d) |
    | ✓ `FetchingSettings` | asked by name, ranked by tiers then formats, filed when verified or by name (stage 5) |
    | ✓ `LibraryFormatPanel`, `FoldersStep`, filing | by platform; filing on the platform page (4d) |
-   | `FormatPreview` | renames what a DAT knows as the DATs do; what was filed by its name keeps it. Goes by edition with the old path (stage 6) |
+   | ✓ `FormatPreview` | renames what a DAT knows as the DATs do; what was filed by its name keeps it. The whole library only, each move linked to its game (stage 6) |
    | ✓ Tools, About | wording (4d) |
    | ✓ Guide pages | as each part lands (4d) |
 5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
@@ -426,7 +426,25 @@ Each ends with the app working and its tests passing.
    | 5b | `RetrievalTargets.ForEditionAsync`; search and Get by edition (`POST /editions/{id}/get` and `/offers`, `POST /catalogue/games/{id}/platforms/{platform}/get`); offers ranked by the asked dump, then the region each is of by your tiers (the plugin's, else its name's), then the target's dumps, verified, format and score; requests by edition, each wanted region missing |
    | 5c | The pipeline's by-name path: a verifier's dump that's this game files as before, under the DAT's name; else the arrival must be named as the game (held **Not asked for**), in a format the platform takes (**Wrong format**) and, with Verified dumps only, verified (**Unverified**, kept to accept). It's filed by igir from a one-entry DAT of its own checksums, as `{catalogue name} {its name's tags}`, or placed whole for a folder format, and linked to the game (`LinkMethod.Retriever`) |
    | 5d | Get on the game page, by region; the wishlist and Get them all by edition; Activity and Review link to the game; Play takes a library file's ID, for copies no DAT knows, from the game page |
-6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints.
+6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints. **Built**, in one go.
+   A DAT's titles stay, as the verifiers' own grouping of dumps: grouped on import by the DAT's parent/clone data,
+   then Retool's clone lists (fetched by the Redump and libretro verifiers, or dropped beside DATs in the DAT folder),
+   then Romdex's stripping of tags. Each is linked to one game on its platform, by name; a game takes one title, and
+   any stray titles of its name. Nothing outside sees them:
+
+   | What | Becomes |
+   | --- | --- |
+   | `/systems`, `/titles`, `/catalogue/search`, `/titles/{id}/game`, `/library/missing`, `/library/unknown` | removed; a platform's BIOS is `GET /platforms/{key}/bios` |
+   | `/review/matching`, `/review/links`, `/review/set-aside` | removed; held arrivals that match nothing are `GET /review/arrivals/unmatched` |
+   | Requests, downloads, the wishlist and marks by title; `/titles/{id}/fetch` and `/search`; `/systems/{id}/wishlist` | by edition only; `Request.TitleId` and `Download.TitleId` dropped (migration `TitlesInternal`) |
+   | Filing and format preview by DAT system (`/systems/{id}/filing…`) | by platform, and the whole library |
+   | `POST /catalogue/refresh` | `POST /verifiers/update`; the task is **Verifier update**, scheduled as **Update the verifiers** |
+   | Covers' status (`POST /titles/covers/status`) | `POST /covers/status`, for games' covers on a platform (it only knew titles' before, so a game's cover still being looked up showed none) |
+   | Title pages, `LinkDialog`, `SystemPage`, the old Library and Review components, the no-catalogue views | removed |
+   | `Games` (titles joined across systems, for search and series), name suggestions | removed |
+
+   Known gap: where the catalogue splits one game by region (IGDB has a Japanese Kingdom Hearts of its own), a DAT
+   title links only to the first game it was matched to.
 
 ## Catalogue sources
 

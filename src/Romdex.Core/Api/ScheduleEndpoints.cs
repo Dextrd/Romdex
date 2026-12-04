@@ -49,7 +49,7 @@ public static class ScheduleEndpoints
             .WithSummary("Set when scheduled tasks run: each of the daily, weekly and monthly windows' times (one ending earlier than it starts runs "
                          + "past midnight), the weekly one's day, the monthly one's day of the month (in a shorter month, its last day), the tasks "
                          + "each runs (a task on one at most), the time zone, how many fetches retries keep going, and how often the retrievers "
-                         + "that hand over what arrives are asked. A window runs its tasks once, in order: scan, catalogue update, then failed "
+                         + "that hand over what arrives are asked. A window runs its tasks once, in order: scan, verifier update, then failed "
                          + "fetches, keeping a few going until done or the window closes.")
             .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
 

@@ -55,12 +55,12 @@ public sealed class ReviewModelTests : IDisposable
         // The DAT redumps it: the file matches nothing now, but what it matched is still known.
         _dats.Redump(Handheld, "Drift Racer (USA)");
         _dats.WriteDats("20261108-000000");
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
 
         Assert.Empty(await QueryAsync(db => db.LibraryMatches.ToListAsync()));
         past = Assert.Single(await QueryAsync(db => db.PastMatches.ToListAsync()));
         Assert.Equal("20261101-000000", past.DatVersion);
-        Assert.Contains((await _api.ListUnknownAsync()).Items, u => u.Path == "Handheld/drift.gb");
+        Assert.Contains(await UnmatchedAsync(), u => u == "Handheld/drift.gb");
 
         // Once the library no longer has the bytes, they're forgotten.
         File.Delete(Path.Combine(_dats.Roms, "Handheld", "drift.gb"));
@@ -78,7 +78,7 @@ public sealed class ReviewModelTests : IDisposable
         byte[] modified = [.. real[0].Data[..^1], 0];
         _dats.Put("Handheld/Name Only (USA).gb", modified);
         await RefreshAndScanAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync());
+        var system = Assert.Single(await _factory.SystemsAsync()).Summary;
         Assert.Equal(TitleStatus.Bad, (await TitleAsync(system.Id, "Name Only")).Status);
 
         // Someone approves it as the dump it's named as.
@@ -91,14 +91,14 @@ public sealed class ReviewModelTests : IDisposable
         await MatchAsync();
         Assert.Equal(TitleStatus.Owned, (await TitleAsync(system.Id, "Name Only")).Status);
         Assert.NotNull(Assert.Single(await QueryAsync(db => db.LibraryMatches.ToListAsync())).ManualMatchId);
-        Assert.DoesNotContain((await _api.ListUnknownAsync()).Items, u => u.Path == "Handheld/Name Only (USA).gb");
+        Assert.DoesNotContain(await UnmatchedAsync(), u => u == "Handheld/Name Only (USA).gb");
         // A link is no DAT match: nothing is remembered from it.
         Assert.Empty(await QueryAsync(db => db.PastMatches.ToListAsync()));
 
         // A DAT that lists the bytes wins over the link.
         _dats.Redump(Handheld, "Later Listed (USA)", data: modified);
         _dats.WriteDats("20261108-000000");
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         var match = Assert.Single(await QueryAsync(db => db.LibraryMatches.Include(m => m.DumpFile).ToListAsync()));
         Assert.Null(match.ManualMatchId);
         Assert.Equal("Later Listed (USA).gb", match.DumpFile!.Name);
@@ -115,7 +115,7 @@ public sealed class ReviewModelTests : IDisposable
         _dats.Put("Handheld/Name Only (USA).gb", [.. named[0].Data[..^1], 0]);
         _dats.Put("Handheld/homebrew.gb", [1, 2, 3]);
         await RefreshAndScanAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync());
+        var system = Assert.Single(await _factory.SystemsAsync()).Summary;
 
         await QueryAsync(async db =>
         {
@@ -133,7 +133,7 @@ public sealed class ReviewModelTests : IDisposable
         // Hidden: as if it weren't there, so the game is missing, not owned or bad.
         Assert.Equal(TitleStatus.Missing, (await TitleAsync(system.Id, "Hopper Quest")).Status);
         Assert.Equal(TitleStatus.Missing, (await TitleAsync(system.Id, "Name Only")).Status);
-        Assert.Empty((await _api.ListUnknownAsync()).Items);
+        Assert.Empty(await UnmatchedAsync());
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class ReviewModelTests : IDisposable
         _dats.Put($"Disc/Half Track (Europe)/{disc[0].Name}", disc[0].Data);
         _dats.Put($"Disc/Half Track (Europe)/{disc[1].Name}", disc[1].Data);
         await RefreshAndScanAsync();
-        var system = Assert.Single(await _api.ListSystemsAsync());
+        var system = Assert.Single(await _factory.SystemsAsync()).Summary;
         Assert.Equal(TitleStatus.Bad, (await TitleAsync(system.Id, "Half Track")).Status);
 
         await QueryAsync(async db =>
@@ -173,8 +173,12 @@ public sealed class ReviewModelTests : IDisposable
         Assert.Equal(ReadFailure.Damaged, file.Failure);
     }
 
-    private async Task<TitleSummary> TitleAsync(Guid systemId, string name) =>
-        Assert.Single((await _api.ListTitlesAsync(systemId)).Items, t => t.Name == name);
+    private async Task<TitleView> TitleAsync(Guid systemId, string name) =>
+        Assert.Single((await _factory.SystemsAsync()).Single(s => s.Summary.Id == systemId).Titles, t => t.Name == name);
+
+    // Files the DATs match nothing in, but for those hidden or deferred.
+    private Task<List<string>> UnmatchedAsync() => QueryAsync(db => db.LibraryContents
+        .Where(c => !c.Matches.Any() && c.File!.HiddenAt == null && c.File.DeferredAt == null).Select(c => c.File!.Path).ToListAsync());
 
     private async Task<T> QueryAsync<T>(Func<RomdexDbContext, Task<T>> query)
     {
@@ -190,7 +194,7 @@ public sealed class ReviewModelTests : IDisposable
 
     private async Task RefreshAndScanAsync()
     {
-        await RunAsync(await _api.RefreshCatalogueAsync());
+        await RunAsync(await _api.UpdateVerifiersAsync());
         await RunAsync(await _api.ScanLibraryAsync());
     }
 

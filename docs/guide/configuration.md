@@ -52,7 +52,7 @@ ticking it on one takes it off another; one on none only runs when you start it.
 
 - **Scan the library**: hash new and changed files, then identify the games, linking each file to its game in the
   catalogue and having the verifiers check it.
-- **Update the catalogue**: update the verifiers, reading their DATs again, and fetching new ones where a verifier
+- **Update the verifiers**: read the verifiers' DATs again, fetching new ones where a verifier
   fetches its own. The catalogue of games itself is asked live, so it needs no updating.
 - **Retry failed fetches**: look again for what you asked for that ran out of offers, passing over what was turned
   away.

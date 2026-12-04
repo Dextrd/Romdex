@@ -35,7 +35,7 @@ public enum DownloadState
 /// <param name="Source">The plugin that brought it.</param>
 /// <param name="Name">What the plugin called it.</param>
 /// <param name="Message">What happened, or why it's held or failed.</param>
-/// <param name="Title">The title it was fetched for, when someone asked for one.</param>
+/// <param name="Game">The game it was fetched for, when someone asked for one: by the ID of the game on its platform.</param>
 /// <param name="Dumps">The dumps it holds whole, once identified, and where each went.</param>
 /// <param name="Files">The staged files and what each matched, once identified.</param>
 /// <param name="Notes">The plugin's notes on it, such as a dumper's log.</param>
@@ -43,7 +43,7 @@ public enum DownloadState
 /// The cover of the game it holds, the first if it holds several, relative to the app's base; null until it's matched
 /// a dump, or when it matches none, unless it was fetched for a game by its name.
 /// </param>
-/// <param name="Edition">The game on a platform it was fetched for, when asked for by the catalogue; <c>Title</c> is then that game.</param>
+/// <param name="Edition">The game on a platform it was fetched for, what its page is found by.</param>
 /// <param name="Filed">Where it went in the library, when filed by its name rather than as a verifier's dump.</param>
 public sealed record DownloadInfo(
     Guid Id,
@@ -51,7 +51,7 @@ public sealed record DownloadInfo(
     string Name,
     DownloadState State,
     string? Message,
-    DumpRef? Title,
+    DumpRef? Game,
     IReadOnlyList<DownloadDumpInfo> Dumps,
     IReadOnlyList<StagedFileInfo> Files,
     string? Notes,
@@ -77,7 +77,7 @@ public sealed record DownloadInfo(
 }
 
 /// <summary>A dump a download holds whole.</summary>
-/// <param name="Alternative">Another dump of a title already in the library.</param>
+/// <param name="Alternative">Another dump of a game already in the library.</param>
 /// <param name="Filed">Where it went in the library, once filed.</param>
 public sealed record DownloadDumpInfo(DumpRef Dump, Guid SystemId, string System, bool Alternative, IReadOnlyList<string> Filed);
 
@@ -91,35 +91,30 @@ public sealed record StagedFileInfo(string Path, string? Entry, long Size, strin
 /// <param name="Waiting">Items held for review, whatever the page shows.</param>
 public sealed record DownloadsPage(IReadOnlyList<DownloadInfo> Items, int Total, int Waiting);
 
-/// <summary>Body of <c>POST /titles/{id}/search</c>.</summary>
-/// <param name="DumpId">The one dump wanted; null for any dump of the title.</param>
-/// <param name="Replaces">For <c>POST /titles/{id}/fetch</c>: library files what's fetched replaces, such as a bad dump, deleted once it's filed and verifies.</param>
-public sealed record SearchDownloads(Guid? DumpId = null, IReadOnlyList<Guid>? Replaces = null);
-
 /// <summary>Body of <c>POST /editions/{id}/get</c> and <c>POST /editions/{id}/offers</c>.</summary>
 /// <param name="DumpId">One of the verifiers' dumps of it, to get that one.</param>
 /// <param name="Region">Only of this region, as DATs name regions, such as <c>USA</c>.</param>
 /// <param name="Replaces">Library files what's fetched replaces, deleted once it's filed.</param>
 public sealed record GetEdition(Guid? DumpId = null, string? Region = null, IReadOnlyList<Guid>? Replaces = null);
 
-/// <summary>What a plugin offered for a title.</summary>
+/// <summary>What a plugin offered for a game.</summary>
 /// <param name="PluginId">The plugin instance that offered it, for <c>POST /downloads/fetch</c>.</param>
 /// <param name="TurnedAway">
-/// Why it was turned away when it was fetched for this title before, such as being another game; null for one not
+/// Why it was turned away when it was fetched for this game before, such as being another game; null for one not
 /// fetched for it, or that was fine.
 /// </param>
 public sealed record DownloadOffer(Guid PluginId, string Plugin, Candidate Candidate, string? TurnedAway = null);
 
-/// <summary>Answer to <c>POST /titles/{id}/search</c>.</summary>
+/// <summary>Answer to <c>POST /editions/{id}/offers</c>.</summary>
 /// <param name="Offers">Every plugin's candidates, each plugin's best first, plugins in your order.</param>
 /// <param name="Problems">Plugins that couldn't search, with why.</param>
 public sealed record DownloadSearchResult(IReadOnlyList<DownloadOffer> Offers, IReadOnlyList<string> Problems);
 
-/// <summary>Answer to <c>POST /titles/{id}/fetch</c> and <c>POST /downloads/{id}/try-again</c>.</summary>
+/// <summary>Answer to <c>POST /editions/{id}/get</c> and <c>POST /downloads/{id}/try-again</c>.</summary>
 /// <param name="Download">The first attempt started; null when nothing could be.</param>
 /// <param name="Problems">Why nothing was started, and plugins that couldn't search.</param>
-/// <param name="Requests">What getting a title asked for: one for each wanted region it's missing, or one for the best there is.</param>
-public sealed record TitleFetch(DownloadInfo? Download, IReadOnlyList<string> Problems, IReadOnlyList<RequestInfo>? Requests = null);
+/// <param name="Requests">What getting a game asked for: one for each wanted region it's missing, or one for the best there is.</param>
+public sealed record GetResult(DownloadInfo? Download, IReadOnlyList<string> Problems, IReadOnlyList<RequestInfo>? Requests = null);
 
 /// <summary>Where a request is.</summary>
 public enum RequestState
@@ -150,11 +145,12 @@ public sealed record EditionRef(Guid Id, string CatalogueId, string Platform);
 /// <param name="Dump">The one dump asked for, when someone picked one.</param>
 /// <param name="Regions">The wanted regions it's for; empty for the best dump there is.</param>
 /// <param name="Attempts">Each download it tried, oldest first.</param>
-/// <param name="Cover">Its game's cover, relative to the app's base; null for a title no DAT lists any more.</param>
-/// <param name="Edition">The game on a platform it's for, when asked for by the catalogue: what its page is found by. Its <c>Title</c> is then the game, by the edition's ID.</param>
+/// <param name="Game">The game it's for, by the ID of the game on its platform.</param>
+/// <param name="Cover">Its game's cover, relative to the app's base.</param>
+/// <param name="Edition">The game on a platform it's for: what its page is found by.</param>
 public sealed record RequestInfo(
     Guid Id,
-    DumpRef Title,
+    DumpRef Game,
     DumpRef? Dump,
     IReadOnlyList<string> Regions,
     RequestState State,
@@ -177,9 +173,10 @@ public sealed record RequestInfo(
 /// <summary>Answer to <c>GET /review/couldnt-fetch</c>: requests out of offers, and arrivals that failed or aren't what was asked for.</summary>
 public sealed record CouldntFetchPage(IReadOnlyList<RequestInfo> Requests, IReadOnlyList<DownloadInfo> Arrivals, int Total);
 
-/// <summary>Body of <c>POST /downloads/fetch</c>: a candidate from <c>POST /titles/{id}/search</c>, to stage and file.</summary>
-/// <param name="EditionId">The game on a platform it's for, from <c>POST /editions/{id}/offers</c>; <paramref name="TitleId"/> is then ignored.</param>
-public sealed record StartDownload(Guid TitleId, Guid PluginId, Candidate Candidate, Guid? DumpId = null, Guid? EditionId = null);
+/// <summary>Body of <c>POST /downloads/fetch</c>: a candidate from <c>POST /editions/{id}/offers</c>, to stage and file.</summary>
+/// <param name="EditionId">The game on a platform it's for.</param>
+/// <param name="DumpId">One of the verifiers' dumps of it, when the candidate is for that one.</param>
+public sealed record StartDownload(Guid EditionId, Guid PluginId, Candidate Candidate, Guid? DumpId = null);
 
 /// <summary>
 /// How games are laid out in the library folder: each system's folder named as an app or frontend names it. A system
@@ -225,17 +222,19 @@ public sealed record LibraryFormat(LibraryLayout Layout = LibraryLayout.Romm, st
     public static LibraryFormat Default { get; } = new();
 }
 
-/// <summary>A system whose games are in a folder the library's layout wouldn't name.</summary>
+/// <summary>A platform whose games are in a folder the library's layout wouldn't name.</summary>
+/// <param name="Platform">Its short name, such as <c>PS2</c>.</param>
+/// <param name="Name">Its name, such as <c>PlayStation 2</c>.</param>
 /// <param name="Folder">The folder its games are in, inside the games folder.</param>
-public sealed record SystemFolder(Guid SystemId, string System, string Folder);
+public sealed record PlatformFolder(string Platform, string Name, string Folder);
 
 /// <summary>Answer to <c>GET /library/format/detect</c>: the layout the library's games are in now, as near as it can be told.</summary>
 /// <param name="Format">The layout and folders that fit the most games, or null when there are none to go by.</param>
-/// <param name="Systems">Systems the library has, by how many fit it.</param>
+/// <param name="Systems">Platforms the library has, by how many fit it.</param>
 /// <param name="Fitting">Of those, how many have their games where the layout would put them.</param>
-/// <param name="Others">Systems whose folder the layout names otherwise, which could keep theirs as a folder of their own.</param>
+/// <param name="Others">Platforms whose folder the layout names otherwise, which could keep theirs as a folder of their own.</param>
 /// <param name="Problem">Why it couldn't be told, such as no igir worker to name folders.</param>
-public sealed record LayoutDetection(LibraryFormat? Format, int Systems, int Fitting, IReadOnlyList<SystemFolder> Others, string? Problem = null);
+public sealed record LayoutDetection(LibraryFormat? Format, int Systems, int Fitting, IReadOnlyList<PlatformFolder> Others, string? Problem = null);
 
 /// <summary>How a system's games are stored. Anything but <see cref="Keep"/> is checked against the DAT again after converting.</summary>
 public enum StorageFormat
@@ -291,9 +290,6 @@ public sealed record AdoptionMove(DumpRef Dump, IReadOnlyList<string> From, IRea
 /// <param name="Problem">Why it couldn't be worked out, such as no igir worker to name folders.</param>
 public sealed record AdoptionReport(int Checked, int InPlace, IReadOnlyList<AdoptionMove> Moves, string? Problem = null);
 
-/// <summary>Body of <c>POST /library/format/apply</c>: moves the library's games to where the layout puts them, as a task.</summary>
-/// <param name="SystemId">Just this system's; null for every system.</param>
-public sealed record FormatLibrary(Guid? SystemId = null);
 
 /// <summary>How games are fetched (Settings → Fetching).</summary>
 /// <param name="ParallelFetches">How many requests fetch at once; the rest wait their turn.</param>

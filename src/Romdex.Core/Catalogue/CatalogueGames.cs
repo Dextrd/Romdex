@@ -400,7 +400,7 @@ public sealed class CatalogueGames
 
 /// <summary>
 /// Looks the kept games up again in the catalogue, those not looked up in 30 days, and reads its platforms again when
-/// they're due. Follows each catalogue update. A catalogue that can't answer stops it; the rest wait for next time.
+/// they're due. Follows each verifier update. A catalogue that can't answer stops it; the rest wait for next time.
 /// </summary>
 public sealed class CatalogueGamesRefreshTask(CatalogueGames games) : ITaskHandler
 {

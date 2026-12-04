@@ -67,7 +67,8 @@ Verifiers update on their own schedule, under [Scheduled tasks](configuration.md
 - **libretro DATs** (built in, off until you add it) downloads No-Intro's DATs for the cartridge systems you tick, from
   the copies libretro keeps for RetroArch on GitHub, and checks for new ones every week. No-Intro doesn't let its own
   DATs be fetched automatically. libretro updates its copies every month or two, so they can trail DAT-o-MATIC's. A
-  newer DAT from DAT-o-MATIC dropped into the DAT folder wins over it.
+  newer DAT from DAT-o-MATIC dropped into the DAT folder wins over it. libretro's copies leave out No-Intro's parent and
+  clone links, so it also fetches Retool's clone lists for them, unless you turn **Retool's clone lists** off.
 
 NES, Atari 7800 and Lynx ROMs come with a copier header in front of the game, and each tool writes its own. Romdex
 checks them by what's past the header, whatever header they have, which takes a **headerless** DAT. A headered DAT
@@ -76,8 +77,15 @@ only matches ROMs with the very header it gives them, so the verifiers leave hea
 the headerless DAT in its place. libretro's DATs list each such game both ways, with its header and without; the
 headerless entry is taken.
 
-For now, fetching and filing still go by the verifiers' DATs: what's asked for, and how a file is named when it's
-filed, are as a DAT has it. See [Downloads and filing](downloads-and-filing.md).
+A clone list says which of a DAT's entries are one game under different names, such as a Japanese release with a name
+of its own. Romdex groups each DAT's entries into games when the DAT is read: by the DAT's own parent and clone links
+(No-Intro's parent/clone DATs have them), by a clone list where there is one, and otherwise by their names without
+their tags. A group is then linked to its game in the catalogue, which is how a copy of a regional release is checked
+against the right entries. Any **DAT folder** takes Retool's lists too: drop a list beside the DAT it's named for, such
+as `Sony - PlayStation 2 (Redump).json`.
+
+Retrievers are asked for a game by its name, and what arrives is filed under the DAT's name when a verifier knows it,
+else under the catalogue's. See [Downloads and filing](downloads-and-filing.md).
 
 ## Metadata
 

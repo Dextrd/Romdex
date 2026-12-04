@@ -270,9 +270,6 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("TitleId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -284,8 +281,6 @@ namespace Romdex.Core.Data.Migrations
                     b.HasIndex("EditionId");
 
                     b.HasIndex("RequestId");
-
-                    b.HasIndex("TitleId");
 
                     b.HasIndex("WantedDumpId");
 
@@ -991,7 +986,7 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<Guid?>("DumpId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("EditionId")
+                    b.Property<Guid>("EditionId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Message")
@@ -1014,9 +1009,6 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("TitleId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("TEXT");
 
@@ -1025,8 +1017,6 @@ namespace Romdex.Core.Data.Migrations
                     b.HasIndex("DumpId");
 
                     b.HasIndex("EditionId");
-
-                    b.HasIndex("TitleId");
 
                     b.HasIndex("State", "UpdatedAt");
 
@@ -1319,11 +1309,6 @@ namespace Romdex.Core.Data.Migrations
                         .HasForeignKey("RequestId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("Romdex.Core.Data.Title", null)
-                        .WithMany()
-                        .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("Romdex.Core.Data.Dump", null)
                         .WithMany()
                         .HasForeignKey("WantedDumpId")
@@ -1531,12 +1516,8 @@ namespace Romdex.Core.Data.Migrations
                     b.HasOne("Romdex.Core.Data.Edition", null)
                         .WithMany()
                         .HasForeignKey("EditionId")
-                        .OnDelete(DeleteBehavior.Cascade);
-
-                    b.HasOne("Romdex.Core.Data.Title", null)
-                        .WithMany()
-                        .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.Cascade);
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Title", b =>
