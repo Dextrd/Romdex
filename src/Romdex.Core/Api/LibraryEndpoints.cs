@@ -134,11 +134,42 @@ public static class LibraryEndpoints
             .WithSummary("Each platform the library has a game on, as the catalogue sees it: how many games, how many of those a verifier vouches "
                          + "for a copy of, and how many files.");
 
-        library.MapGet("/editions", (LibraryEditions editions, string? platform, string? q, string? sort, bool? descending, int? skip, int? take,
-                CancellationToken ct) => editions.EditionsAsync(platform, q, sort, descending ?? false, skip ?? 0, take ?? 100, ct))
+        library.MapGet("/editions", (LibraryEditions editions, HttpContext http, string? platform, string? q, string? sort, bool? descending, bool? starred,
+                int? skip, int? take, CancellationToken ct) =>
+                editions.EditionsAsync(platform, q, sort, descending ?? false, skip ?? 0, take ?? 100, ct, Caller.Of(http).UserId, starred == true))
             .WithName("ListLibraryEditions")
             .WithSummary("The games the library has, one for each platform, as the catalogue sees them; on one platform, by its short name, such "
-                         + "as PS2; named as q is, in any of their names. Sorted by name (the default), platform or added (when the latest copy was).");
+                         + "as PS2; named as q is, in any of their names; only those you starred. Sorted by name (the default), platform or added (when the latest copy "
+                         + "was). Each with how well your copies fit the platform's region tiers.");
+
+        var platformPreferences = api.MapGroup("/platforms/{key}/preferences").WithTags("Library");
+        platformPreferences.MapGet("", async (string key, Preferences preferences, CancellationToken ct) =>
+                KnownSystems.All.Any(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase))
+                    ? Results.Ok(await PlatformPreferencesAsync(preferences, Short(key), ct))
+                    : Results.NotFound())
+            .WithName("GetPlatformPreferences")
+            .WithSummary("A platform's region tiers and languages, shared by all its DATs: its own, or everyone's default when it has none.")
+            .Produces<SystemPreferencesInfo>().Produces(StatusCodes.Status404NotFound);
+        platformPreferences.MapPut("", async (string key, SystemPreferences body, Preferences preferences, CancellationToken ct) =>
+            {
+                if (!KnownSystems.All.Any(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                    return Results.NotFound();
+                if (Preferences.Validate(body) is { Count: > 0 } errors)
+                    return Results.ValidationProblem(errors);
+                await preferences.SavePlatformAsync(Short(key), body, ct);
+                return Results.Ok(new SystemPreferencesInfo(body, true));
+            })
+            .RequireScope(Scopes.Download).WithName("SetPlatformPreferences").WithSummary("Gives a platform region tiers and languages of its own.")
+            .Produces<SystemPreferencesInfo>().ProducesValidationProblem().Produces(StatusCodes.Status404NotFound);
+        platformPreferences.MapDelete("", async (string key, Preferences preferences, CancellationToken ct) =>
+            {
+                if (!KnownSystems.All.Any(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                    return Results.NotFound();
+                await preferences.SavePlatformAsync(Short(key), null, ct);
+                return Results.Ok(new SystemPreferencesInfo(await preferences.GetDefaultAsync(ct), false));
+            })
+            .RequireScope(Scopes.Download).WithName("ResetPlatformPreferences").WithSummary("Puts a platform back on everyone's default preferences.")
+            .Produces<SystemPreferencesInfo>().Produces(StatusCodes.Status404NotFound);
 
         api.MapGet("/platforms/{key}/art", async (string key, HttpContext http, SystemArt art, CancellationToken ct) =>
             {
@@ -193,6 +224,15 @@ public static class LibraryEndpoints
 
     // How long a metadata plugin's cover is waited for before answering 503.
     private static readonly TimeSpan CoverPatience = TimeSpan.FromMilliseconds(100);
+
+    // A platform's short name as Romdex writes it, such as PS2 for ps2.
+    private static string Short(string key) => KnownSystems.All.First(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)).Short;
+
+    private static async Task<SystemPreferencesInfo> PlatformPreferencesAsync(Preferences preferences, string key, CancellationToken ct)
+    {
+        var (found, own) = await preferences.GetPlatformAsync(key, ct);
+        return new SystemPreferencesInfo(found, own);
+    }
 
     public static string PlatformArtPath(string key) => $"api/v1/platforms/{Uri.EscapeDataString(key)}/art";
 

@@ -211,12 +211,19 @@ public sealed class LibraryViewBuilder(RomdexDbContext db, LibraryViews cache, P
     /// </summary>
     /// <param name="released">The game's dumps, other than kinds the preferences leave out, such as demos.</param>
     /// <param name="owned">The dumps of releases the library has whole.</param>
-    public static (RegionFit? Fit, IReadOnlyList<string> WantedMissing) FitOf(IReadOnlyList<DumpView> released, IReadOnlyList<DumpView> owned, SystemPreferences prefs)
+    public static (RegionFit? Fit, IReadOnlyList<string> WantedMissing) FitOf(IReadOnlyList<DumpView> released, IReadOnlyList<DumpView> owned, SystemPreferences prefs) =>
+        FitOf(released.Select(d => d.Regions).ToList(), owned.Select(d => d.Regions).ToList(), prefs);
+
+    /// <summary>As <see cref="FitOf(IReadOnlyList{DumpView}, IReadOnlyList{DumpView}, SystemPreferences)"/>, by each copy's regions.</summary>
+    /// <param name="released">The regions of each copy there is of the game, such as each dump or release.</param>
+    /// <param name="owned">The regions of each copy the library has.</param>
+    public static (RegionFit? Fit, IReadOnlyList<string> WantedMissing) FitOf(IReadOnlyList<IReadOnlyList<string>> released, IReadOnlyList<IReadOnlyList<string>> owned,
+        SystemPreferences prefs)
     {
-        IEnumerable<string> Wanted(DumpView d) =>
-            d.Regions.Any(r => r.Equals(SystemPreferences.World, StringComparison.OrdinalIgnoreCase)) && prefs.TierOf(SystemPreferences.World) != RegionTier.Never
+        IEnumerable<string> Wanted(IReadOnlyList<string> regions) =>
+            regions.Any(r => r.Equals(SystemPreferences.World, StringComparison.OrdinalIgnoreCase)) && prefs.TierOf(SystemPreferences.World) != RegionTier.Never
                 ? prefs.Wanted
-                : prefs.Wanted.Where(w => d.Regions.Contains(w, StringComparer.OrdinalIgnoreCase));
+                : prefs.Wanted.Where(w => regions.Contains(w, StringComparer.OrdinalIgnoreCase));
         // In the order they're wanted, the main one first.
         var covered = released.Concat(owned).SelectMany(Wanted).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var available = prefs.Wanted.Where(covered.Contains).ToList();
@@ -224,14 +231,14 @@ public sealed class LibraryViewBuilder(RomdexDbContext db, LibraryViews cache, P
         var missing = available.Where(r => !have.Contains(r, StringComparer.OrdinalIgnoreCase)).ToList();
         if (owned.Count == 0)
             return (null, missing);
-        var usable = owned.Where(d => d.Tier != RegionTier.Never).ToList();
+        var usable = owned.Where(d => prefs.TierOf(d) != RegionTier.Never).ToList();
         if (available.Count > 0)
             return (missing.Count == 0 ? RegionFit.Best : have.Count > 0 ? RegionFit.Some : usable.Count > 0 ? RegionFit.Fallback : RegionFit.Never, missing);
         // Out in no wanted region: the best fallback there is will do.
         if (usable.Count == 0)
             return (RegionFit.Never, missing);
-        var best = released.Concat(owned).Where(d => d.Tier != RegionTier.Never).Min(d => prefs.RankOf(d.Regions));
-        return (usable.Min(d => prefs.RankOf(d.Regions)) <= best ? RegionFit.Best : RegionFit.Fallback, missing);
+        var best = released.Concat(owned).Where(d => prefs.TierOf(d) != RegionTier.Never).Min(prefs.RankOf);
+        return (usable.Min(prefs.RankOf) <= best ? RegionFit.Best : RegionFit.Fallback, missing);
     }
 
     private static int RankIn(IReadOnlyList<string> values, IReadOnlyList<string> order)

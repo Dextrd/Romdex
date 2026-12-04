@@ -12,6 +12,10 @@
 
 <h1>Library</h1>
 <LibraryTabs Current="@_view" Platforms="_catalogue" />
+@if (_loaded && !_catalogue)
+{
+    <CatalogueNeeded />
+}
 <p class="muted">@(_view switch
     {
         "games" when _catalogue => "Every game you have, on each platform, and whether a verifier vouches for a copy.",
@@ -36,7 +40,7 @@ else if (!_loaded)
 else if (_systems.Count == 0)
 {
     <div class="empty card">
-        No catalogue yet. Put No-Intro or other Logiqx DATs in the DATs folder, or turn on Redump under <a href="settings/plugins">Plugins</a>,
+        No DATs yet. Put No-Intro or other Logiqx DATs in the DATs folder, or turn on Redump under <a href="settings/plugins">Plugins</a>,
         then update the catalogue from the menu beside Scan.
     </div>
 }

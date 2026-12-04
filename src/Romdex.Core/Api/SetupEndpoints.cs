@@ -23,7 +23,8 @@ public static class SetupEndpoints
                 return new SetupStatus(await IsDoneAsync(db, ct), Path.GetFullPath(options.Value.LibraryPath), readable, files,
                     Path.GetFullPath(options.Value.DatPath), dats,
                     await db.PluginInstances.AnyAsync(p => p.Type == PluginType.Index, ct),
-                    await db.PluginInstances.AnyAsync(p => p.Type == PluginType.Connector, ct));
+                    await db.PluginInstances.AnyAsync(p => p.Type == PluginType.Connector, ct),
+                    await db.PluginInstances.AnyAsync(p => p.Type == PluginType.Catalogue && p.Enabled, ct));
             })
             .WithName("GetSetup")
             .WithSummary("How far setup has got: whether the ROM library can be read, how many DATs there are, and what's been added.");

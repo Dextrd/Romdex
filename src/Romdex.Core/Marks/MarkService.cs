@@ -58,5 +58,55 @@ public sealed class MarkService(RomdexDbContext db)
         return gone ? null : Info(mark);
     }
 
+    /// <summary>Whether this person rates each platform's edition of a game separately, rather than the game for all of them.</summary>
+    public async Task<bool> PerPlatformAsync(Guid user, CancellationToken ct) =>
+        await db.Users.AsNoTracking().Where(u => u.Id == user).Select(u => u.RatePerPlatform).FirstOrDefaultAsync(ct);
+
+    /// <summary>
+    /// Rates each platform separately, or the game for all of them. Turned on, each edition without marks of its own
+    /// starts with its game's; turned off, the game's are shown, and the editions' are kept for next time.
+    /// </summary>
+    public async Task SetPerPlatformAsync(Guid user, bool perPlatform, CancellationToken ct)
+    {
+        if (perPlatform && !await PerPlatformAsync(user, ct))
+        {
+            var games = await db.Marks.AsNoTracking().Where(m => m.UserId == user && m.Kind == MarkKind.CatalogueGame).ToListAsync(ct);
+            var gameIds = games.Select(g => g.ItemId).ToList();
+            var own = (await db.Marks.AsNoTracking().Where(m => m.UserId == user && m.Kind == MarkKind.Edition).Select(m => m.ItemId).ToListAsync(ct)).ToHashSet();
+            foreach (var edition in await db.Editions.AsNoTracking().Where(e => gameIds.Contains(e.GameId)).Select(e => new { e.Id, e.GameId }).ToListAsync(ct))
+                if (!own.Contains(edition.Id) && games.First(g => g.ItemId == edition.GameId) is var game)
+                    db.Marks.Add(new Mark { UserId = user, Kind = MarkKind.Edition, ItemId = edition.Id, StarredAt = game.StarredAt, Rating = game.Rating });
+        }
+        await db.Users.Where(u => u.Id == user).ExecuteUpdateAsync(s => s.SetProperty(u => u.RatePerPlatform, perPlatform), ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A game's star and rating on a platform, as this person sees them: the game's, or with each platform rated separately, the edition's.</summary>
+    public async Task<(bool Starred, int? Rating)> OfEditionAsync(Guid user, Guid editionId, Guid gameId, CancellationToken ct)
+    {
+        var (kind, id) = await PerPlatformAsync(user, ct) ? (MarkKind.Edition, editionId) : (MarkKind.CatalogueGame, gameId);
+        var mark = await db.Marks.AsNoTracking().FirstOrDefaultAsync(m => m.UserId == user && m.Kind == kind && m.ItemId == id, ct);
+        return (mark?.StarredAt is not null, mark?.Rating);
+    }
+
+    /// <summary>Stars or rates a game on a platform: the game, or with each platform rated separately, the edition.</summary>
+    public async Task<(bool Starred, int? Rating)> SetEditionAsync(Guid user, Guid editionId, Guid gameId, SetMark change, CancellationToken ct)
+    {
+        var mark = await PerPlatformAsync(user, ct)
+            ? await SetAsync(user, MarkKind.Edition, editionId, change, ct)
+            : await SetAsync(user, MarkKind.CatalogueGame, gameId, change, ct);
+        return (mark?.StarredAt is not null, mark?.Rating);
+    }
+
+    /// <summary>The editions this person has starred, as they see stars: by game, or with each platform rated separately, by edition.</summary>
+    public async Task<HashSet<Guid>> StarredEditionsAsync(Guid user, CancellationToken ct)
+    {
+        if (await PerPlatformAsync(user, ct))
+            return (await db.Marks.AsNoTracking().Where(m => m.UserId == user && m.Kind == MarkKind.Edition && m.StarredAt != null).Select(m => m.ItemId).ToListAsync(ct))
+                .ToHashSet();
+        var games = db.Marks.Where(m => m.UserId == user && m.Kind == MarkKind.CatalogueGame && m.StarredAt != null).Select(m => m.ItemId);
+        return (await db.Editions.AsNoTracking().Where(e => games.Contains(e.GameId)).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+    }
+
     private static ItemMark Info(Mark mark) => new(mark.Kind, mark.ItemId, mark.StarredAt, mark.Rating);
 }

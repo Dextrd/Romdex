@@ -1,0 +1,19 @@
+@inject AuthState Auth
+
+@*
+    Said where the catalogue's games would be while no catalogue plugin is on: Romdex needs one to know what your games
+    are. Until there is, what's below is the DATs' view, as it was before the catalogue.
+*@
+<div class="notice catalogue-needed">
+    <strong>Romdex needs a catalogue of games.</strong>
+    It knows what each of your games is from a catalogue such as IGDB, asked live, and matches each file to a game by its name.
+    @if (Auth.May(UserPermissions.Settings))
+    {
+        <span>Add one under <a href="settings/plugins">Plugins</a>: IGDB needs a Twitch app's client ID and secret, free from dev.twitch.tv.</span>
+    }
+    else
+    {
+        <span>Ask whoever runs Romdex to add one.</span>
+    }
+    <span class="muted">Until then, games are shown as the DATs list them.</span>
+</div>

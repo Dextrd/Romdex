@@ -13,7 +13,7 @@
     now isn't on it.
 *@
 <div class="toolbar">
-    <input class="filter" type="search" placeholder="Filter by game or system" aria-label="Filter" @bind="_filter" @bind:event="oninput" />
+    <input class="filter" type="search" placeholder="Filter by game or platform" aria-label="Filter" @bind="_filter" @bind:event="oninput" />
     <SortMenu Options="SortOptions" Value="@_sort" Descending="_descending" DirectionHint="@DirectionHint"
               OnChange="@(key => SortAsync(key, key == "newest"))" OnReverse="() => SortAsync(_sort, !_descending)" />
     @if (_error is not null) { <span class="error small" title="@_error">@_error</span> }
@@ -25,7 +25,7 @@
     }
 </div>
 <p class="muted small">
-    Games you'd like, kept until your library has them in every region you want.
+    Games you'd like, kept until your library has them in the region you wished for, or any when you didn't say.
     @if (!Wishlist.CanFetch) { <span>Nothing can fetch them now: turn on a retriever that searches in <a href="settings/plugins">Plugins</a> to get them.</span> }
     <ScheduleNote Task="ScheduledTask.Wishlist" />
 </p>
@@ -38,7 +38,7 @@ else if (Shown.Count == 0)
 {
     <div class="empty card">
         @if (_filter.Length > 0) { <span>Nothing matches.</span> }
-        else { <span>Nothing on it. Add games you don't have with the star on their page, or everything a system is missing from its page.</span> }
+        else { <span>Nothing on it. Add games you don't have from their page: search for them at the top.</span> }
     </div>
 }
 else
@@ -50,15 +50,18 @@ else
                 {
                     <tr @key="item.Id">
                         <td>
-                            <a class="game-name" href="titles/@item.TitleId"><Cover Url="@item.Cover" /><span>@item.Name<RegionDot Fit="item.Fit" WantedMissing="item.WantedMissing" /></span></a>
+                            <a class="game-name" href="@Href(item)"><Cover Url="@item.Cover" /><span>@item.Name<RegionDot Fit="item.Fit" WantedMissing="item.WantedMissing" /></span></a>
                         </td>
-                        <td class="muted small"><a href="systems/@item.SystemId">@item.System</a></td>
+                        <td class="muted small">
+                            <a href="@(item.Platform is { } platform ? $"platforms/{Uri.EscapeDataString(platform)}" : $"systems/{item.SystemId}")">@item.System</a>
+                            @if (item.Region is { } region) { <span> · @Regions.Name(region)</span> }
+                        </td>
                         <td class="muted small hide-narrow" title="@item.AddedAt.ToLocalTime().ToString("f")">Added @Format.Ago(item.AddedAt)</td>
                         <td class="num actions">
-                            @if (Wishlist.CanFetch)
+                            @if (Wishlist.CanFetch && item.TitleId is { } titleId)
                             {
                                 <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
-                                            OnClick="() => Tracker.GetAsync(item.TitleId, item.DumpId, item.Name)" />
+                                            OnClick="() => Tracker.GetAsync(titleId, item.DumpId, item.Name)" />
                             }
                             <IconButton Icon="wished" On="true" Title="Take it off your wishlist" OnClick="() => RemoveAsync(item)" />
                         </td>
@@ -71,6 +74,11 @@ else
 
 @code {
     private bool _getting;
+
+    // Its page: the game on its platform, or before the catalogue, the DAT title.
+    private static string Href(WishlistItem item) => item.CatalogueId is { } id && item.Platform is { } platform
+        ? $"games/{Uri.EscapeDataString(id)}/{Uri.EscapeDataString(platform)}"
+        : $"titles/{item.TitleId}";
 
     private async Task GetAllAsync()
     {
@@ -91,7 +99,7 @@ else
 
     private const string SortKey = "wishlist.sort", DescendingKey = "wishlist.descending";
 
-    private static readonly IReadOnlyList<(string Key, string Label)> SortOptions = [("newest", "Newest"), ("name", "Title"), ("system", "System")];
+    private static readonly IReadOnlyList<(string Key, string Label)> SortOptions = [("newest", "Newest"), ("name", "Title"), ("system", "Platform")];
 
     private string _filter = "";
     private string _sort = "newest";
@@ -140,7 +148,7 @@ else
         _error = null;
         try
         {
-            await Wishlist.RemoveAsync(item.TitleId);
+            await Wishlist.RemoveAsync(WishlistStore.Target(item));
         }
         catch (Exception e) when (e is HttpRequestException or RomdexApiException)
         {

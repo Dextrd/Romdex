@@ -1,0 +1,58 @@
+@inject RomdexClient Api
+
+@*
+    How you star and rate games: a game for all its platforms, or each platform's separately, for games that differ by
+    platform. Yours alone.
+*@
+@if (_settings is { } settings)
+{
+    <section class="panel" aria-label="Stars and ratings">
+        <header class="panel-head">
+            <div class="panel-title">
+                <h2>Stars and ratings</h2>
+                <p class="muted small">Yours alone. A game's star and rating are for all its platforms, unless you rate each separately.</p>
+            </div>
+            @if (_saving) { <span class="spinner"></span> }
+        </header>
+        <label class="dialog-choice">
+            <input type="checkbox" checked="@settings.PerPlatform" disabled="@_saving" @onchange="e => SaveAsync((bool)e.Value!)" />
+            <span>
+                Rate each platform separately
+                <span class="muted small">For games that differ by platform. Each starts with the game's; turned off again, the game's are shown and each platform's are kept.</span>
+            </span>
+        </label>
+        @if (_error is not null) { <p class="error small">@_error</p> }
+    </section>
+}
+
+@code {
+    private MarkSettings? _settings;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _settings = await Api.GetMarkSettingsAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or RomdexApiException)
+        {
+            // A key without a user has no stars.
+        }
+    }
+
+    private async Task SaveAsync(bool perPlatform)
+    {
+        (_saving, _error) = (true, null);
+        try
+        {
+            _settings = await Api.SetMarkSettingsAsync(new MarkSettings(perPlatform));
+        }
+        catch (Exception e) when (e is HttpRequestException or RomdexApiException)
+        {
+            _error = e.Message;
+        }
+        _saving = false;
+    }
+}

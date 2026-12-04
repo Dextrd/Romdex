@@ -3,13 +3,16 @@
 @inject RomdexClient Api
 @inject RequestTracker Tracker
 @inject AuthState Auth
+@inject WishlistStore Wishlist
+@implements IDisposable
 
 <PageTitle>@(_game?.Name ?? "Game") · Romdex</PageTitle>
 
 @*
     A game on one platform, whether or not you have it, as the catalogue sees it: its cover, names and regions, the
-    verifiers' copies of it (getting one you don't have), and your copies. The same game on its other platforms is a
-    click away. What it's about, and wishing for it, come later.
+    verifiers' copies of it (getting one you don't have), and your copies; your star and rating, wishing for it in a
+    region, and ignoring it; and what it's about, from the metadata plugins. The same game on its other platforms is a
+    click away.
 *@
 @if (_error is not null)
 {
@@ -54,9 +57,125 @@ else
                     }
                 </div>
             }
-            <p class="small"><span class="badge @(game.Copies.Count > 0 ? "owned" : "neutral")">@(game.Copies.Count > 0 ? "In your library" : "Not in your library")</span></p>
+            <p class="small">
+                <span class="badge @(game.Copies.Count > 0 ? "owned" : "neutral")">@(game.Copies.Count > 0 ? "In your library" : "Not in your library")</span>
+                @if (game.Ignored) { <span class="badge neutral" title="Get on everything you wish for leaves it out">Ignored</span> }
+            </p>
+            <div class="row album-actions game-actions">
+                <IconButton Icon="@(game.Starred ? "starred" : "star")" On="game.Starred" Large="true" Disabled="_busy"
+                            Title="@(game.Starred ? "Take the star off" : "Star it: it's under Starred in the Library's games")" OnClick="() => MarkAsync(new SetMark(Starred: !game.Starred))" />
+                <span class="rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
+                    @for (var i = 1; i <= 5; i++)
+                    {
+                        var stars = i;
+                        <button type="button" class="rating-star @(stars <= game.Rating ? "on" : "")" disabled="@_busy"
+                                title="@(stars == game.Rating ? "Take the rating away" : $"Rate it {stars} of 5")" aria-pressed="@(stars <= game.Rating ? "true" : "false")"
+                                @onclick="() => MarkAsync(new SetMark(Rating: stars == game.Rating ? 0 : stars))">
+                            <Icon Name="@(stars <= game.Rating ? "starred" : "star")" />
+                        </button>
+                    }
+                </span>
+                @if (game.Wished)
+                {
+                    <IconButton Icon="wished" On="true" Large="true" Disabled="_busy" Label="@(game.WishedRegion is { } r ? $"Wished for, {Regions.Name(r)}" : "Wished for")"
+                                Title="On your wishlist: take it off" OnClick="UnwishAsync" />
+                }
+                else
+                {
+                    @if (game.Regions.Count > 1)
+                    {
+                        <select aria-label="Region to wish for" @bind="_wishRegion">
+                            <option value="">Any region</option>
+                            @foreach (var region in game.Regions)
+                            {
+                                <option value="@region.Region">@Regions.Name(region.Region)</option>
+                            }
+                        </select>
+                    }
+                    <IconButton Icon="wish" Large="true" Disabled="_busy" Label="Wishlist" Title="Add to your wishlist, to get later" OnClick="WishAsync" />
+                }
+                <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
+                            Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
+            </div>
+            @if (_actionError is not null) { <p class="error small">@_actionError</p> }
         </div>
     </div>
+
+    @if (_info is { } info && (info.Summary is not null || info.Developers.Count > 0 || info.Genres.Count > 0))
+    {
+        <section class="game-about">
+            @if (info.Summary is { } summary)
+            {
+                <div class="game-summary">
+                    @foreach (var paragraph in summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        <p>@paragraph</p>
+                    }
+                    @if (info.SummarySource is { } source)
+                    {
+                        <p class="muted small">From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }</p>
+                    }
+                </div>
+            }
+            <dl class="file-tags game-facts">
+                @if (info.Developers.Count > 0) { <dt>Developer</dt><dd>@string.Join(", ", info.Developers)</dd> }
+                @if (info.Publishers.Count > 0) { <dt>Publisher</dt><dd>@string.Join(", ", info.Publishers)</dd> }
+                @if (info.Genres.Count > 0) { <dt>Genre</dt><dd>@string.Join(", ", info.Genres)</dd> }
+                @if (info.Modes.Count > 0) { <dt>Modes</dt><dd>@string.Join(", ", info.Modes)</dd> }
+                @if (info.Series.Count > 0) { <dt>Series</dt><dd>@string.Join(", ", info.Series)</dd> }
+            </dl>
+            @if (info.Links.Count > 0)
+            {
+                <div class="ids game-links">
+                    @foreach (var link in info.Links)
+                    {
+                        <a href="@link.Url" target="_blank" rel="noopener noreferrer"><code>@link.Site</code></a>
+                    }
+                </div>
+            }
+        </section>
+    }
+    else if (_info?.Loading == true)
+    {
+        <div class="game-summary" aria-busy="true">
+            <span class="placeholder line" style="width: 100%"></span>
+            <span class="placeholder line" style="width: 88%"></span>
+        </div>
+    }
+
+    @if (_info is { Scores.Count: > 0 } scored)
+    {
+        <section class="game-reviews">
+            <h2 class="section">Reviews</h2>
+            <Carousel Label="Reviews">
+                @foreach (var score in scored.Scores)
+                {
+                    var percent = Format.Percent(score.Score);
+                    <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")">
+                        <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true">@Format.Monogram(score.Reviewer)</span>
+                        <span class="score-value">@score.Score</span>
+                        <span class="score-by small">@score.Reviewer</span>
+                    </div>
+                }
+            </Carousel>
+        </section>
+    }
+
+    @if (_info is { Images.Count: > 0 } pictured)
+    {
+        <section class="game-images">
+            <h2 class="section">Screenshots</h2>
+            <Carousel TrackClass="shots" Label="Screenshots">
+                @foreach (var image in pictured.Images)
+                {
+                    <a class="shot" href="@image.Url" target="_blank" title="See it bigger">
+                        <img src="@image.Url" alt="@image.Kind" loading="lazy" onerror="this.closest('.shot').hidden = true" />
+                    </a>
+                }
+            </Carousel>
+            <p class="muted small">From @string.Join(", ", pictured.Images.Select(i => i.Source).Distinct())</p>
+        </section>
+    }
 
     @if (game.Copies.Count > 0)
     {
@@ -185,15 +304,22 @@ else
     [Parameter] public Guid? Id { get; set; }
 
     private CatalogueGamePage? _game;
+    private GameInfo? _info;
     private bool _notFound;
     private string? _error;
+    private string? _actionError;
+    private bool _busy;
+    private string _wishRegion = "";
+    private int _shown;
+    private readonly CancellationTokenSource _gone = new();
 
     // Getting a game asks the retrievers that search for it.
     private bool CanGet => Auth.May(UserPermissions.Download);
 
     protected override async Task OnParametersSetAsync()
     {
-        (_game, _notFound, _error) = (null, false, null);
+        (_game, _info, _notFound, _error, _actionError, _wishRegion) = (null, null, false, null, null, "");
+        var shown = ++_shown;
         try
         {
             _game = Id is { } id ? await Api.GetEditionPageAsync(id)
@@ -205,6 +331,82 @@ else
         {
             _error = $"Couldn't look the game up: {e.Message}";
         }
+        if (_game is { } game)
+            _ = AboutAsync(game, shown);
+    }
+
+    // What it's about, asked for again while it's still being looked up, as the DAT title's page does.
+    private async Task AboutAsync(CatalogueGamePage game, int shown)
+    {
+        try
+        {
+            for (var tries = 0; tries < 30 && shown == _shown && !_gone.IsCancellationRequested; tries++)
+            {
+                var info = await Api.GetCatalogueGameInfoSoFarAsync(game.CatalogueId, game.Platform, _gone.Token);
+                if (shown != _shown)
+                    return;
+                _info = info;
+                await InvokeAsync(StateHasChanged);
+                if (info is null || !info.Loading)
+                    return;
+                await Task.Delay(1000, _gone.Token);
+            }
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException or OperationCanceledException)
+        {
+            // Shown without it.
+        }
+    }
+
+    private async Task ActAsync(Func<CatalogueGamePage, Task<CatalogueGamePage>> act)
+    {
+        if (_game is not { } game)
+            return;
+        (_busy, _actionError) = (true, null);
+        try
+        {
+            _game = await act(game);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            _actionError = e.Message;
+        }
+        _busy = false;
+    }
+
+    private Task MarkAsync(SetMark change) => ActAsync(async game =>
+    {
+        var mark = await Api.MarkCatalogueGameAsync(game.CatalogueId, game.Platform, change);
+        return game with { Starred = mark.Starred, Rating = mark.Rating };
+    });
+
+    private Task WishAsync() => ActAsync(async game =>
+    {
+        var region = _wishRegion.Length > 0 ? _wishRegion : null;
+        await Wishlist.AddAsync(game.CatalogueId, game.Platform, region);
+        return await ReloadAsync(game) ?? game with { Wished = true, WishedRegion = region };
+    });
+
+    private Task UnwishAsync() => ActAsync(async game =>
+    {
+        if (game.EditionId is { } editionId)
+            await Wishlist.RemoveAsync(editionId);
+        return game with { Wished = false, WishedRegion = null };
+    });
+
+    private Task IgnoreAsync() => ActAsync(async game =>
+    {
+        await Api.IgnoreCatalogueGameAsync(game.CatalogueId, game.Platform, !game.Ignored);
+        return await ReloadAsync(game) ?? game with { Ignored = !game.Ignored };
+    });
+
+    // The page again, now the game's kept: what it's kept as.
+    private Task<CatalogueGamePage?> ReloadAsync(CatalogueGamePage game) => Api.GetCatalogueGamePageAsync(game.CatalogueId, game.Platform);
+
+    public void Dispose()
+    {
+        _gone.Cancel();
+        _gone.Dispose();
     }
 
     private static int Have(CatalogueGamePage game) => game.Dumps.Count(d => d.Files.Any(f => f.Library.Count > 0));

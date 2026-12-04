@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Romdex.Client;
 using Romdex.Contracts.Plugins.Retrieval;
 using Romdex.Core.Access;
+using Romdex.Core.Catalogue;
 using Romdex.Core.Data;
 using DownloadState = Romdex.Core.Data.DownloadState;
 using Romdex.Core.Downloads;
@@ -293,6 +294,38 @@ public static class DownloadEndpoints
             })
             .RequireScope(Scopes.Files).WithTags("Downloads").WithName("SetFiling")
             .WithSummary("Sets how a system's arrivals are filed. Files already in the library move only when it's formatted.");
+
+        var platformFiling = api.MapGroup("/platforms/{key}/filing").WithTags("Downloads");
+        platformFiling.MapGet("", async (string key, Filing filing, CancellationToken ct) =>
+                KnownSystems.All.FirstOrDefault(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } platform
+                    ? Results.Ok(await filing.GetPlatformAsync(platform.Short, ct))
+                    : Results.NotFound())
+            .WithName("GetPlatformFiling").WithSummary("How a platform's arrivals are filed, from any of its DATs: folder layout, storage format and alternatives.")
+            .Produces<FilingSettings>().Produces(StatusCodes.Status404NotFound);
+        platformFiling.MapGet("/formats", async (string key, Filing filing, CancellationToken ct) =>
+                KnownSystems.All.FirstOrDefault(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } platform
+                    ? Results.Ok(await filing.FormatsForPlatformAsync(platform, ct))
+                    : Results.NotFound())
+            .WithName("ListPlatformStorageFormats").WithSummary("The storage formats that make sense for a platform.")
+            .Produces<List<StorageFormat>>().Produces(StatusCodes.Status404NotFound);
+        platformFiling.MapPut("", async (string key, FilingSettings body, Filing filing, CancellationToken ct) =>
+            {
+                if (KnownSystems.All.FirstOrDefault(s => s.Short.Equals(key, StringComparison.OrdinalIgnoreCase)) is not { } platform)
+                    return Results.NotFound();
+                if (!(await filing.FormatsForPlatformAsync(platform, ct)).Contains(body.Storage))
+                    return Problem("storage", $"{body.Storage} isn't a format for the {platform.Short}.");
+                if (!Enum.IsDefined(body.Layout))
+                    return Problem("layout", "That isn't a layout.");
+                var folder = body.Layout == LibraryLayout.Custom ? Filing.CleanFolder(body.Folder) : null;
+                if (body.Layout == LibraryLayout.Custom && folder is not { Length: > 0 })
+                    return Problem("folder", "Name the folder, inside the games folder, that this platform's games go in.");
+                body = body with { Folder = folder };
+                await filing.SavePlatformAsync(platform.Short, body, ct);
+                return Results.Ok(body);
+            })
+            .RequireScope(Scopes.Files).WithName("SetPlatformFiling")
+            .WithSummary("Sets how a platform's arrivals are filed, whichever of its DATs they're from. Files already in the library move only when it's formatted.")
+            .Produces<FilingSettings>().ProducesValidationProblem().Produces(StatusCodes.Status404NotFound);
 
         return api;
     }

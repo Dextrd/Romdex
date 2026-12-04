@@ -325,30 +325,28 @@ Filing and Play learn these formats in stage 5, not before.
 
 ## Migration
 
-Done once, as a task with a summary, in stage 4:
+Done once, as a task (`CatalogueMigration`, "Moving to the catalogue"), after the library is first identified with a
+catalogue plugin on; what it couldn't do, and where two things became one, is listed for the owner on the Tools page.
+**Built** (4d).
 
-| Today | Becomes |
+| Before | Becomes |
 | --- | --- |
 | `CatalogueSystem` (one per DAT) | verifier systems, grouped under `Platform` by `KnownSystems` |
-| `Title` the library has | an `Edition`, by identifying its files; a local game where none links |
-| `Title` with a wishlist entry, request or ignore | an `Edition`, looked up by its name |
-| Any other `Title` | gone: it was only the DAT's list |
+| `Title` the library has | an `Edition`, by identifying its files |
+| `Title` with a wishlist entry, ignore or mark | its `Edition`: the one a `DatLink` points to, else the catalogue's game of its name on its platform, kept; one it can't find is left as it was and listed |
+| Any other `Title` | left for the old path; gone in stage 6 |
 | `Title.IgnoredAt` | `Edition.IgnoredAt` |
-| `Title.PreferredDumpId` | `Edition.PreferredCopyId`, pointing at that dump's copy |
-| `ManualMatch` with `TitleId` | an `IdentifiedCopy` of the edition |
-| `ManualMatch` with `DumpFileId` | a person's `CopyLink` to the dump's edition, in the dump's regions; then dropped |
-| `WishlistEntry.TitleId` | its edition; `DumpId` unchanged |
-| `Request.TitleId`, `Download.TitleId` | its edition |
-| `DownloadDump.DumpId`, `Download.WantedDumpId` | unchanged |
-| `Mark` (kind Game, by title ID) | the game's; where two titles of one game had different marks, the most recent wins, and each is also kept on its edition for the per-platform setting |
-| Preferences by DAT system name | by platform; where two DATs of one platform had different preferences, the one with the most titles wins and the owner is told |
-| `GameAbout`, `DumpArt` | `GameAbout` keyed by game; `DumpArt` unchanged |
+| `ManualMatch` with `DumpFileId` | a person's `CopyLink` to the dump's edition, in the dump's regions, confirmed |
+| `ManualMatch` with `TitleId` | a person's `CopyLink` to the title's edition, in no region |
+| `WishlistEntry.TitleId` | `EditionId`; a wished-for dump becomes the catalogue region of its first region |
+| `Request.TitleId`, `Download.TitleId` | unchanged until retrieval goes by name (stage 5); pages show them by their game |
+| `Mark` (kind Game, by title ID) | the game's (`CatalogueGame`) and its edition's (`Edition`, for the per-platform setting); where two titles of one game were marked, a star from either stays and the higher rating is kept, and the owner is told |
+| Preferences and filing by DAT system name | by platform; where two DATs of one platform had different ones, the one with the most titles wins and the owner is told |
+| `GameAbout` by title | dropped: looked up again by edition, or for a game not kept, by a key made from the catalogue's IDs |
+| `Title.PreferredDumpId`, `DumpArt` | unchanged; removed with the old path where unused |
 
-Two titles that become the same edition (No-Intro and Redump PSP entries of one game, say) merge: an ignore on either
-ignores both, wishlists merge, the most recent preference wins. The summary lists every merge, and every title it
-couldn't look up.
-
-API: endpoints keyed by title ID keep answering for an edition, mapping old IDs, and are marked deprecated.
+Two titles that become the same edition (No-Intro's and Redump's PSP entries of one game, say) merge: an ignore on
+either ignores the edition, and their wishlist entries become one.
 
 ## Stages
 
@@ -387,7 +385,7 @@ Each ends with the app working and its tests passing.
    | 4a | Review: Matching on the catalogue, File problems, defer, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
    | 4b | Library lists the editions you have, by platform; platform pages; covers from the catalogue (contract 1.1), else a metadata plugin's; a first game page | **Built** |
    | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | **Built** |
-   | 4d | Migration; a catalogue plugin required; setup asks for one first | |
+   | 4d | Migration; a catalogue plugin required, asked for where there's none; setup asks for one first; preferences, filing, marks, wishlist and ignores by platform | **Built** |
 
    The checklist, by where DATs, dumps or systems show today (✓ done):
 
@@ -397,19 +395,23 @@ Each ends with the app working and its tests passing.
    | ✓ Scan menu: Update the catalogue | gone with a catalogue on; Update on each verifier in Plugins (4a) |
    | ✓ Plugins: Catalogue and Verifiers texts | the catalogue matches by name; verifiers check (4a) |
    | ✓ Setup: last step and Plugins intro | scan to see your games; verifiers check them (4a) |
-   | Setup: Games step ("the DATs it's checked against") | the library folder only; verifiers in Plugins (4d) |
+   | ✓ Setup | asks for a catalogue first; the Games step is the library folder and regions; verifiers are optional, in Plugins (4d) |
    | ✓ Library page and its tabs | Platforms and Games, from file links (4b: `CatalogueLibrary`, `EditionList`) |
    | ✓ `SystemPage` | `PlatformPage` (4b) |
-   | Library's starred filter and region dot | by edition, once marks and region preferences move (4d) |
+   | ✓ Library's starred filter and region dot | by edition (4d) |
    | `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | unused with a catalogue on; removed in stage 6 |
+| `SystemPage`'s BIOS list (Ready, Needed, Optional) | onto `PlatformPage` before `SystemPage` goes (stage 6) |
    | ✓ `TitleDetails`, `LinkDialog` | `GameOnPlatform`, for any game, owned or not; a DAT title linked to a game opens its page. `LinkDialog` is only on the old Review tabs, unreachable with a catalogue on; both removed in stage 6 (4c) |
    | ✓ Search | live catalogue search, `CatalogueSearch` (4c) |
-   | Game page: what it's about, marks, wishlist, ignore | keyed by game (4d) |
-   | `WishlistView`, `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition and region (4d; retrieval wording in stage 5) |
-   | `RegionPreferences`, `RegionTiers`, `RegionSettings`, `FetchingSettings` | by platform and catalogue region (4d) |
-   | `LibraryFormatPanel`, `FormatPreview`, `FoldersStep` | by platform (4d) |
-   | Tools, About, Help | wording (4d) |
-   | Guide pages | as each part lands |
+   | ✓ Game page: what it's about, marks, wishlist, ignore | keyed by game and platform (4d) |
+   | ✓ `WishlistView` | by edition and region (4d) |
+| `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition, with retrieval by name (stage 5) |
+   | ✓ `RegionPreferences`, `RegionTiers`, `RegionSettings` | by platform; tiers stay in the DATs' finer regions, which catalogue regions map onto (4d) |
+| `FetchingSettings` | with retrieval by name (stage 5) |
+   | ✓ `LibraryFormatPanel`, `FoldersStep`, filing | by platform; filing on the platform page (4d) |
+| `FormatPreview` | renames as the DATs do until formats per platform (stage 5) |
+   | ✓ Tools, About | wording (4d) |
+   | ✓ Guide pages | as each part lands (4d) |
 5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
    their names, arrivals accepted by name and the platform's checks rather than a DAT match; formats per platform;
    the verified-only setting. Filing and Play handle the new formats.

@@ -30,6 +30,11 @@
     }
 </nav>
 
+@if (_games is not null && !Catalogue)
+{
+    <CatalogueNeeded />
+}
+
 @if (Catalogue && Tab == Matching)
 {
     <p class="muted">

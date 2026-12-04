@@ -20,6 +20,7 @@ else if (_catalogue == true)
 }
 else
 {
+<CatalogueNeeded />
 <div class="toolbar">
     <input class="search-box" type="search" placeholder="Search every game the DATs list" aria-label="Search" value="@_query" @oninput="TypedAsync" @ref="_box" />
     @if (_systems.Count > 1)

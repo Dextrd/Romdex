@@ -48,6 +48,12 @@ else
     }
 }
 
+<h2>Regions</h2>
+<RegionPreferences Platform="@Key" OnSaved="() => LoadEditionsAsync(Math.Max(_editions.Count, PageSize))" />
+
+<h2>Filing</h2>
+<PlatformFiling Platform="@Key" />
+
 @code {
     private const int PageSize = 100;
 

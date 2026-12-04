@@ -20,13 +20,22 @@ public static class WishlistEndpoints
             {
                 if (Owner(http) is not { } user)
                     return NoOwner();
-                return await service.AddAsync(user, body, ct) is { } problem
-                    ? Results.ValidationProblem(new Dictionary<string, string[]> { ["titleId"] = [problem] })
-                    : Results.NoContent();
+                try
+                {
+                    return await service.AddAsync(user, body, ct) is { } problem
+                        ? Results.ValidationProblem(new Dictionary<string, string[]> { [body.CatalogueId is null ? "titleId" : "catalogueId"] = [problem] })
+                        : Results.NoContent();
+                }
+                catch (Romdex.Contracts.Plugins.Catalogue.CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
             })
             .WithName("AddToWishlist")
-            .WithSummary("Put a game, or one of its dumps, on your wishlist. Adding one already there changes only which dump.")
-            .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem();
+            .WithSummary("Put a game on a platform on your wishlist, by the catalogue's ID for it and the platform's short name, in one of the "
+                         + "catalogue's regions or any; or, before the catalogue, a DAT title or one of its dumps. Adding one already there changes "
+                         + "only its region or dump. 503 when the catalogue can't answer for now.")
+            .Produces(StatusCodes.Status204NoContent).ProducesValidationProblem().ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         // Romdex's own: Melodex has no list of what an artist's missing to wish for all at once.
         api.MapPost("/systems/{id:guid}/wishlist", async (Guid id, HttpContext http, WishlistService service, CancellationToken ct) =>
@@ -46,10 +55,10 @@ public static class WishlistEndpoints
                          + "games were asked for.")
             .Produces<AskedAgain>();
 
-        wishlist.MapDelete("/{titleId:guid}", async (Guid titleId, HttpContext http, WishlistService service, CancellationToken ct) =>
-                Owner(http) is { } user ? await service.RemoveAsync(user, titleId, ct) ? Results.NoContent() : Results.NotFound() : NoOwner())
+        wishlist.MapDelete("/{id:guid}", async (Guid id, HttpContext http, WishlistService service, CancellationToken ct) =>
+                Owner(http) is { } user ? await service.RemoveAsync(user, id, ct) ? Results.NoContent() : Results.NotFound() : NoOwner())
             .WithName("RemoveFromWishlist")
-            .WithSummary("Take a game off your wishlist, by its title ID.")
+            .WithSummary("Take a game off your wishlist, by its edition's ID, or, before the catalogue, its title's.")
             .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
 
         return api;

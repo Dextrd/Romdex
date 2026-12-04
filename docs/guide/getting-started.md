@@ -9,36 +9,56 @@ and everything in it can be changed later under **Settings**. Until the admin fi
 1. **People.** First the admin account. The admin may do everything, and only they can change their own account.
    Then add anyone else who'll use Romdex, with only the permissions they need. Everyone signs in, even at home; tick
    **Remember me** to stay signed in on that browser for 30 days.
-2. **Games.** Romdex checks it can read your ROM library and counts what's there, then counts the DATs in your DAT
-   folder. If either is empty, check `ROMS_PATH` and `DATS_PATH`.
-3. **Plugins.** The DAT folder catalogue is set up already. Test it to see which systems it found. See
-   [Plugins](plugins.md).
-4. **Apps and webhooks.** API keys for other apps, and webhooks to tell them when things happen. Most people can skip
-   this.
-5. **Look.** How Romdex looks for everyone. Each person can choose their own later, under **Settings → Appearance**.
+2. **Catalogue.** Romdex knows what each of your games is from a catalogue plugin, asked live, so add one first.
+   IGDB is built in; it needs the client ID and secret of a Twitch app of your own, free from
+   [dev.twitch.tv](https://dev.twitch.tv/console). See [Plugins](plugins.md#catalogue).
+3. **Games.** Romdex checks it can read your ROM library and counts what's there. If it's empty, check `ROMS_PATH`.
+   Then say which [regions](#regions) you want your games in.
+4. **Plugins.** The verifiers that check your files are good copies, which are optional; the metadata plugins; the
+   retrievers that bring new games in; connected apps; and players. The DAT folder verifier is set up already: drop
+   No-Intro and Redump DATs into your DAT folder to have your files checked. See [Plugins](plugins.md).
+5. **API.** API keys for other apps, and webhooks to tell them when things happen. Most people can skip this.
+6. **Look.** How Romdex looks for everyone. Each person can choose their own later, under **Settings → Appearance**.
+7. **Done.**
+
+Romdex needs a catalogue plugin. Until one is on, it says so above the Library, and shows your games as the DATs list
+them, as it did before.
+
+## How Romdex knows your games
+
+Each file in your library is linked to a game on a platform, such as *Kingdom Hearts* on the PS2, by its **name**: the
+name, without its tags, such as `(USA)` or `[!]`, is searched for in the catalogue on the file's platform. The tags
+say its region. Only where the name can't say which game it is does a verifier's DAT, matching the file's hashes, link
+it. You can link a file to a game yourself under [Review → Matching](review.md#matching); Romdex never changes a link
+a person made.
+
+The verifiers then check each file by its hashes: whether it's a verified copy, and whether it's the game and region
+its name says. A file no verifier knows, such as a translation, is still linked to its game, and still yours. The
+verifiers never decide what a game is.
 
 ## Where DATs come from
 
-A DAT lists every verified dump of one system, with the size and checksums of each file. That's how Romdex knows what
-a file is without trusting its name.
+DATs are for the verifiers, and optional. A DAT lists every verified dump of one platform, with the size and
+checksums of each file. That's how a verifier knows a file is a good copy without trusting its name.
 
 - **No-Intro** covers cartridge systems, such as the Game Boy and the SNES. Download its DATs from
   [DAT-o-MATIC](https://datomatic.no-intro.org).
 - **Redump** covers disc systems, such as the PlayStation and the GameCube. Download its DATs from
   [redump.info](https://redump.info).
 
-Drop them into your DAT folder as they come, zipped or not. Or have them fetched for you: the Redump plugin fetches
-Redump's, and the libretro DATs plugin fetches No-Intro's as libretro keeps them for RetroArch. See [Plugins](plugins.md).
+Drop them into your DAT folder as they come, zipped or not. Or have them fetched for you: the Redump verifier fetches
+Redump's, and the libretro DATs verifier fetches No-Intro's as libretro keeps them for RetroArch. See
+[Plugins](plugins.md#verifiers).
 
-When there are two DATs for the same system, from your DAT folder or a plugin, Romdex uses the newest, by the date
-each was made. On the same date, the catalogue first in order wins, which is the DAT folder unless you move it.
+When there are two DATs for the same platform, from your DAT folder or a plugin, Romdex uses the newest, by the date
+each was made. On the same date, the verifier first in order wins, which is the DAT folder unless you move it.
 
-## Systems
+## Platforms
 
-Any system with a DAT works. These Romdex knows by name, so they get short names in lists, such as PS2, folders in each
+These Romdex knows by name, so they get short names in lists, such as PS2, folders in each
 [library layout](downloads-and-filing.md#the-librarys-layout) and the storage formats that suit them:
 
-| Maker | Systems | DATs from |
+| Maker | Platforms | Verifiers' DATs from |
 |---|---|---|
 | Nintendo | NES, Famicom Disk System, SNES, Nintendo 64, 64DD, Game Boy, Game Boy Color, Game Boy Advance, Virtual Boy, DS, DSi, 3DS | No-Intro |
 | Nintendo | GameCube, Wii, Wii U | Redump |
@@ -59,52 +79,64 @@ Any system with a DAT works. These Romdex knows by name, so they get short names
 Discs that nothing plays from a CHD, such as the Xbox's, the PlayStation 3's and the Wii U's, are kept as they come.
 Most cartridge systems up to the DS, and the PlayStation, Mega CD and PSP, play in the browser: see
 [Playing, covers and apps](playing-and-apps.md). Nothing plays the PlayStation 4 and 5's or the Xbox One and Series
-X's dumps, but Romdex checks and files them like any other.
+X's games, but Romdex checks and files them like any other.
 
 ## Your library
 
-**Library**, the home page, has three tabs. **Systems** lists every system you have games for, as a grid of their
-consoles, drawn by libretro for RetroArch, or as a table, as **Grid** and **List** say; **Games** lists every
-game in the library together, to filter and search; **Wishlist** lists games you'd like, as
-[Your wishlist](downloads-and-filing.md#your-wishlist) says. Each tab has an address of its own, such as `/games`, so
-it can be bookmarked. **Scan**, at the top, reads your library, and **Update the catalogue**, in the menu beside it,
-reads the DATs again. Both run by themselves each night, as [Scheduled tasks](configuration.md#scheduled-tasks) says.
+**Library**, the home page, has three tabs. **Platforms** lists every platform you have a game on, with how many games
+and how many of those have a verified copy; **Games** lists every game you have, one for each platform, to filter and
+search; **Wishlist** lists games you'd like, as [Your wishlist](downloads-and-filing.md#your-wishlist) says. Each tab
+has an address of its own, such as `/games`, so it can be bookmarked. **Scan**, at the top, reads your library, then
+identifies the games in it. It runs by itself each night, as [Scheduled tasks](configuration.md#scheduled-tasks) says.
 A scan hashes each file once; later scans only hash what's new or changed.
 
-With a catalogue plugin on, such as IGDB, the Library is what you have as the catalogue sees it. **Platforms** lists
-every platform you have a game on, with how many games and how many of those have a verified copy; each opens its
-games. **Games** lists every game you have, one for each platform, with its cover, the regions your copies are from,
-and **Verified** where a verifier vouches for one of them or **Unverified** where none does, such as a translation.
-Search finds a game by any of its names, such as its Japanese title. A game's cover is the catalogue's, or, where it
-has none, a metadata plugin's.
+Each game in **Games** has its cover, the regions your copies are from, and **Verified** where a verifier vouches for
+one of them or **Unverified** where none does, such as a translation. Search finds a game by any of its names, such
+as its Japanese title. A game's cover is the catalogue's, or, where it has none, a metadata plugin's.
+
+The button with three lines sorts a tab, and the one beside it reverses the order: platforms by name, how many games
+or how many verified; games by name, platform or when they were added. Each tab's sort is kept in this browser.
+
+Files can be loose, zipped, 7-Zipped or in CHDs. A verifier vouches for a disc when every track matches, and for a
+game of several discs when every disc does.
+
+### A platform's page
+
+Each platform has a page, such as `/platforms/PS2`, opened from **Platforms**. It lists the games you have on it, to
+search and sort, then its **Regions**, the region preferences for its games (see [Regions](#regions)), and its
+**Filing**: how what arrives for it is filed (see [Each platform's filing](downloads-and-filing.md#each-platforms-filing)).
+
+### A game's page
 
 A game's page is the game on one platform, whether you have it or not, with links to it on the other platforms it
-came out on. **Your copies** lists your files of it, each **Verified**, **Unverified**, or **Disagrees** where its
-hashes say it's something else, which [Review](review.md#matching) lists. **Regions** are the catalogue's and the
-verifiers' together, each verified region, such as France, under the catalogue's, such as Europe, with when it came
-out there. **Verified copies** are the dumps the verifiers list of it, the ones your region tiers want first, each
-opening to its files and checksums; **You have it** marks yours, and **Get** asks for one you don't.
+came out on. It has:
 
-With a catalogue plugin on, **Search** asks the catalogue live, such as IGDB: any game it has, whether or not you
-have it, on one platform or any. A game you have is in full colour, one you don't is faded, and each opens its page.
-A page from before, such as a DAT dump's in Review or Activity, opens its game's page where the dump is of a game.
+- **Your copies**: your files of it, each **Verified**, **Unverified**, or **Disagrees** where its hashes say it's
+  something else, which [Review](review.md#matching) lists.
+- **Regions**: the catalogue's, with when it came out in each, and the verified regions the verifiers list under each,
+  such as France under Europe.
+- **Verified copies**: the copies the verifiers list of it, the ones your region tiers want first, each opening to its
+  files and checksums; **You have it** marks yours, and **Get** asks for one you don't.
+- A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
+  you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
+  separately** under **Settings → Appearance**, for games that differ by platform.
+- **Wishlist**, to put it on your wishlist, for any region or for one you pick. See
+  [Your wishlist](downloads-and-filing.md#your-wishlist).
+- **Ignore**, for a game you never want: getting everything you wish for leaves it out.
+- What it's about, when the metadata plugins know: when it came out, who made it, its genres and series, links to it
+  on other sites, reviews and screenshots. See [Metadata](plugins.md#metadata).
 
-The button with three lines sorts a tab, and the one beside it reverses the order: systems by name, games owned or
-missing, how complete, partial or bad, or how many games their DAT has; games by name, system, region dot or status,
-verified first or bad first. Each tab's sort is kept in this browser.
+**Play** plays a copy in the browser, and **Open in RomM** opens it there: see
+[Playing, covers and apps](playing-and-apps.md).
 
-A file counts only when its checksums match a dump in the DAT, whatever it's called. Files can be loose, zipped,
-7-Zipped or in CHDs. A disc counts when every track does, and a game of several discs when every disc does.
+## Search
 
-- **Verified**: every file of a dump of the game matches the DAT.
-- **Partial**: you have some discs of it, but not all.
-- **Bad**: you have files of it that don't verify, such as a disc with a track missing, or a file named like a dump
-  but with other checksums.
+**Search** asks the catalogue live, such as IGDB: any game it has, whether or not you have it, on one platform or
+any. Words can come in any order. A game you have is in full colour, one you don't is faded, and each says where you
+have it and opens its page.
 
-A system's page can show only its verified, partial or bad games; on **Games**, sort by status to bring them together.
-
-A game you have can be starred and rated 1 to 5 on its page; each person has their own. The star beside the search in
-**Games** shows only what you've starred. The API has them at `GET /marks` and `PUT /marks/game/{id}`.
+The Library's games, a platform's and Search can each be a **Grid** of covers or a **List**, as you choose beside them;
+the choice is kept for every list in this browser.
 
 ## Regions
 
@@ -112,55 +144,37 @@ Under **Settings → Regions**, and when you first set Romdex up, you say which 
 tiers:
 
 - **Wanted**: regions you want a copy of, the main one first. Getting a game gets it in each of these it came out in
-  that you don't have yet, the main one first; a dump of several, such as *(USA, Europe)*, counts for each.
-- **Fallback**: for a game that came out in no wanted region. The first of these that has a dump wins, so the order
+  that you don't have yet, the main one first; a copy of several, such as *(USA, Europe)*, counts for each.
+- **Fallback**: for a game that came out in no wanted region. The first of these that has a copy wins, so the order
   matters: Europe, then USA, then Japan, say. Regions in no tier count as the last fallbacks.
-- **Never**: regions never fetched, even when they're a game's only dump. A game that came out only in these isn't
+- **Never**: regions never fetched, even when they're a game's only release. A game that came out only in these isn't
   counted as missing; one you have is still listed.
 
-A World dump counts for every region. Within a region, the latest revision comes first, then your languages. Every
-system follows these tiers unless it has its own, set under **Regions** on its page; **Follow everyone's** goes back.
-Which dump of a game is preferred, and what Romdex asks retrievers for and in what order, both follow them.
+A World copy counts for every region. Within a region, the latest revision comes first, then your languages.
 
-A dot beside each game you have says how well it fits them, as Melodex's quality dots do; point at it to see why:
+These are everyone's default. Each platform can have its own, set under **Regions** on its page, and kept for that
+platform whichever DATs its verifiers have; **Follow everyone's** goes back to the default. Which copy of a game is
+preferred, and what Romdex asks retrievers for and in what order, both follow them.
 
-- **Gold**: the best your tiers allow. Every wanted region the game came out in; or, where it came out in none, the
-  best fallback there is.
-- **Green**: at least one wanted region, but not every one it came out in.
-- **Amber**: only a fallback region, while a better copy exists.
-- **Red**: only regions you never want, such as from a library you had before, or after you changed your mind.
+## Review
 
-On a game's page, each dump says whether its region is wanted, a fallback or never. The Library's games and a system's
-can be filtered by dot, with the globe button beside the sort, to find what to get again.
-
-A game's page shows what it is, when the Hasheous and Wikipedia plugins are on: what it's about, when it came out,
-who made it, what reviewers gave it, its age rating, and links to it on IGDB and other sites; with the libretro
-thumbnails plugin, its title screen and a screenshot. Whose age ratings it shows is yours to choose under
-**Settings → Appearance**. Below are the dumps you have and the
-others the DAT lists, such as other regions and revisions: each shows where it came out and in what languages, and
-opens to show its serial, files, checksums and where it is in your library. A dump you have only because you linked a
-file as it under [Review](review.md#matching) says **Linked** rather than **Verified**, and opens to its
-**Overrides**: what you linked, and **×** to unlink it. **Play** plays it in the browser, and
-**Open in RomM** opens it there: see [Playing, covers and apps](playing-and-apps.md).
-
-**Search** finds any game the DATs list, whether or not you have it. Words can come in any order, and regions and
-versions count too, so *kart japan* finds the Japanese releases of a kart game. A game named just what you searched
-for comes first, then the most widely released, counting the regions it came out in on each system, so *sonic* puts
-Sonic the Hedgehog before a Japan-only spin-off. Games are named as they're written, *The Legend of Zelda: Majora's
-Mask*, where the DATs put the article last and a dash for the colon. A game on more than one system, such
-as *Sonic Heroes* on the GameCube and the PlayStation 2, is listed once, with each system it's on, and counts as owned
-if you have it on any. Its page has a switch with each system it's on, green where you have a copy: pick one to see
-the game there, with the review scores given for that system. Scores given without saying which system they're for
-show on every system's page.
-
-The Library's games, a system's and Search can each be a **Grid** of covers or a **List**, as you choose beside them;
-the choice is kept for every list in this browser. In the grid, a game you have is in full colour, with its region dot
-beside its name; one you don't is faded and grey until you point at it.
-
-**Review** lists what the DATs don't explain: files that match nothing, bad and outdated dumps, incomplete dumps,
-files that couldn't be read, and fetches that didn't bring what they were for. See [Review](review.md).
+**Review** lists what needs a person: files Romdex couldn't say the game of, files whose hashes contradict their
+names, files that aren't right, and fetches that didn't bring what they were for. See [Review](review.md).
 
 Reading inside a CHD needs `chdman`, and inside an RVZ needs `dolphin-tool`. Until they're there, such files wait to be
 read, and Review says how many.
+
+## Moving to the catalogue
+
+If you used Romdex before the catalogue, what it kept by DAT title moves onto the games once, by itself: the first
+time the library has been identified with a catalogue plugin on, a task, **Moving to the catalogue**, runs under
+**Activity**. It moves:
+
+- wishlist entries, ignores, and stars and ratings, to the game on its platform;
+- files you matched to a dump by hand, which become links you made;
+- each DAT system's region preferences and filing, which become its platform's. Where two DATs of one platform
+  differed, the one with the most games wins.
+
+Anything it couldn't find in the catalogue, and anything it merged, is listed for the owner on the **Tools** page.
 
 Next: [Users and permissions](users-and-permissions.md).

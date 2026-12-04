@@ -2,7 +2,7 @@
 @inject AuthState Auth
 
 @*
-    The library's layout: how systems' folders are named, and where games and BIOS files go, as other apps expect them.
+    The library's layout: how platforms' folders are named, and where games and BIOS files go, as other apps expect them.
     What arrives follows it from then on; formatting moves what's there already.
 *@
 @if (_format is not null)
@@ -10,7 +10,7 @@
     <h2 id="format">Library format</h2>
     <p class="muted small">
         How the library folder is laid out, so the app you play with finds everything. What's fetched is filed where this says;
-        to move the games you have already, format the library under <a href="tools">Tools</a>. A system can have a layout of its own on its page.
+        to move the games you have already, format the library under <a href="tools">Tools</a>. A platform can have a layout of its own on its page.
     </p>
     <div class="card settings-card">
         <label class="field">
@@ -27,19 +27,19 @@
             <span class="field-label">Games folder</span>
             <input type="text" disabled="@(!CanFile)" placeholder="The library folder itself" value="@_format.GamesFolder"
                    @onchange="e => Edit(_format with { GamesFolder = (string?)e.Value ?? string.Empty })" />
-            <span class="muted small">The folder systems' folders are in, inside the library folder, such as <code>roms</code>. Leave it empty when they're right in it.</span>
+            <span class="muted small">The folder platforms' folders are in, inside the library folder, such as <code>roms</code>. Leave it empty when they're right in it.</span>
         </label>
         <label class="field">
             <span class="field-label">BIOS folder</span>
-            <input type="text" disabled="@(!CanFile)" placeholder="With each system's games" value="@_format.BiosFolder"
+            <input type="text" disabled="@(!CanFile)" placeholder="With each platform's games" value="@_format.BiosFolder"
                    @onchange="e => Edit(_format with { BiosFolder = (string?)e.Value ?? string.Empty })" />
-            <span class="muted small">Where BIOS files go, such as <code>bios</code>. Leave it empty to keep them with each system's games.</span>
+            <span class="muted small">Where BIOS files go, such as <code>bios</code>. Leave it empty to keep them with each platform's games.</span>
         </label>
         @if (_format.BiosFolder.Length > 0)
         {
             <label class="check-line">
                 <input type="checkbox" disabled="@(!CanFile)" checked="@_format.BiosBySystem" @onchange="e => Edit(_format with { BiosBySystem = (bool)e.Value! })" />
-                A folder per system in it, as RomM expects; else all together, as ES-DE, EmuDeck and Batocera do
+                A folder per platform in it, as RomM expects; else all together, as ES-DE, EmuDeck and Batocera do
             </label>
         }
 
@@ -60,14 +60,14 @@
                 <p>
                     It looks like <strong>@Label(found.Layout)</strong>, with games in
                     @if (found.GamesFolder.Length == 0) { <text>the library folder</text> } else { <code>@found.GamesFolder</code> } and BIOS files
-                    @(found.BiosFolder.Length == 0 ? "with each system's games" : found.BiosBySystem ? $"in {found.BiosFolder}, a folder per system" : $"all in {found.BiosFolder}"):
-                    @detected.Fitting.ToString("N0") of @Format.Count(detected.Systems, "system fits", "systems fit").
+                    @(found.BiosFolder.Length == 0 ? "with each platform's games" : found.BiosBySystem ? $"in {found.BiosFolder}, a folder per platform" : $"all in {found.BiosFolder}"):
+                    @detected.Fitting.ToString("N0") of @Format.Count(detected.Systems, "folder fits", "folders fit").
                 </p>
                 @if (detected.Others.Count > 0)
                 {
                     <label class="check-line">
                         <input type="checkbox" checked="@_keepOthers" @onchange="e => _keepOthers = (bool)e.Value!" />
-                        Keep the folders of @Format.Count(detected.Others.Count, "system", "systems") the layout names otherwise:
+                        Keep @Format.Count(detected.Others.Count, "folder", "folders") the layout names otherwise:
                         @string.Join(", ", detected.Others.Take(6).Select(o => $"{o.System} in {o.Folder}"))@(detected.Others.Count > 6 ? ", …" : "")
                     </label>
                 }
@@ -112,13 +112,13 @@
     private static string Example(LibraryLayout layout) => layout switch
     {
         LibraryLayout.Romm => "A folder per platform as RomM names them, such as gb, psx and ngc.",
-        LibraryLayout.EsDe => "A folder per system as ES-DE names them, such as gb, psx and gc. EmuDeck uses ES-DE's.",
-        LibraryLayout.Batocera => "A folder per system as Batocera names them, such as gb, psx and gamecube.",
-        LibraryLayout.RetroDeck => "A folder per system as RetroDECK names them, such as gb, psx and gc.",
+        LibraryLayout.EsDe => "A folder per platform as ES-DE names them, such as gb, psx and gc. EmuDeck uses ES-DE's.",
+        LibraryLayout.Batocera => "A folder per platform as Batocera names them, such as gb, psx and gamecube.",
+        LibraryLayout.RetroDeck => "A folder per platform as RetroDECK names them, such as gb, psx and gc.",
         LibraryLayout.Mister => "A folder per core as MiSTer looks for them, such as Gameboy and PSX.",
         LibraryLayout.DatName => "A folder per DAT, named as the DAT is, such as Nintendo - Game Boy.",
         _ => "",
-    } + " A system the layout has no name for gets a folder named as its DAT is.";
+    } + " A platform the layout has no name for gets a folder named as its DAT is.";
 
     private void Edit(LibraryFormat format)
     {
@@ -159,7 +159,7 @@
         }
     }
 
-    // Saves the layout found, and gives the systems that don't fit it their own folders, if asked to.
+    // Saves the layout found, and gives the platforms that don't fit it their own folders, if asked to.
     private async Task UseDetectedAsync()
     {
         if (_detected?.Format is not { } found)

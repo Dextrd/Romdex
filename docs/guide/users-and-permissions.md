@@ -14,10 +14,10 @@ their current password. A new password signs them out everywhere else.
 
 | Permission | Allows |
 | --- | --- |
-| **Browse** | Seeing the systems, what's in the library, what's arriving and what's running |
-| **Download** | Getting games through the retrievers, accepting, rejecting and retrying downloads, setting what each system prefers, and ignoring titles |
+| **Browse** | Seeing the platforms and games, what's in the library, what's arriving and what's running |
+| **Download** | Getting games through the retrievers, accepting, rejecting and retrying downloads, setting each platform's regions, and ignoring games |
 | **Play** | Playing games from the library in the browser |
-| **Review** | Looking over unknown files and bad dumps, and keeping or deleting them |
+| **Review** | Looking over files under Review, linking a file to its game, and keeping or deleting them |
 | **Tidy files** | Renaming, moving and converting files in the library |
 | **Scan** | Scanning the library, and pausing, cancelling and reordering tasks |
 | **Settings and plugins** | Changing settings and plugins, and reading the log |

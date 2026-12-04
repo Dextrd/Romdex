@@ -118,11 +118,16 @@ public class DumpArt
 }
 
 /// <summary>
-/// What a title's game is, from the metadata plugins, by the IDs its dumps were found with: when it came out, who made
-/// it, its reviews. Looked up the first time its page is shown, and again now and then.
+/// What a game is on a platform, from the metadata plugins, by the catalogue's IDs for it and those its dumps were found
+/// with: when it came out, who made it, its reviews, its pictures. Looked up the first time its page is shown, and again
+/// now and then.
 /// </summary>
 public class GameAbout
 {
+    /// <summary>
+    /// What it's kept by: Romdex's ID for the edition, or one made from the catalogue's IDs for a game it doesn't keep;
+    /// before the catalogue, a DAT title's ID.
+    /// </summary>
     public Guid TitleId { get; set; }
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
 

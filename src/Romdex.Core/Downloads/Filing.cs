@@ -7,8 +7,9 @@ using Romdex.Core.Data;
 namespace Romdex.Core.Downloads;
 
 /// <summary>
-/// How each system's arrivals are filed: the folder layout, the storage format and what to do with alternatives. Kept
-/// by system name, as preferences are, so they survive the system's DAT being replaced.
+/// How each platform's arrivals are filed: the folder layout, the storage format and what to do with alternatives. Kept
+/// by the platform's short name, as preferences are, shared by its DATs; a DAT system Romdex doesn't know the platform
+/// of keeps its own by its name, as every system's were before.
 /// </summary>
 public sealed class Filing(RomdexDbContext db)
 {
@@ -18,6 +19,8 @@ public sealed class Filing(RomdexDbContext db)
 
     private static string KeyOf(string systemName) => $"filing:{systemName}";
 
+    private static string PlatformKeyOf(string platform) => $"filing:platform:{platform}";
+
     /// <summary>The library's layout, which systems follow unless they have their own.</summary>
     public async Task<LibraryFormat> GetFormatAsync(CancellationToken ct) =>
         await db.Settings.FindAsync([FormatKey], ct) is { } setting
@@ -26,13 +29,48 @@ public sealed class Filing(RomdexDbContext db)
 
     public Task SaveFormatAsync(LibraryFormat value, CancellationToken ct) => SaveAsync(FormatKey, JsonSerializer.Serialize(value, RomdexJson.Options), ct);
 
+    /// <summary>How a DAT system's arrivals are filed: its platform's way, or from before that, its own.</summary>
     public async Task<FilingSettings> GetAsync(string systemName, CancellationToken ct) =>
-        await db.Settings.FindAsync([KeyOf(systemName)], ct) is { } setting
-            ? JsonSerializer.Deserialize<FilingSettings>(setting.ValueJson, RomdexJson.Options) ?? FilingSettings.Default
-            : FilingSettings.Default;
+        (Catalogue.Preferences.PlatformOf(systemName) is { } platform ? await ReadAsync(PlatformKeyOf(platform), ct) : null)
+        ?? await ReadAsync(KeyOf(systemName), ct) ?? FilingSettings.Default;
 
-    public Task SaveAsync(string systemName, FilingSettings value, CancellationToken ct) =>
-        SaveAsync(KeyOf(systemName), JsonSerializer.Serialize(value, RomdexJson.Options), ct);
+    /// <summary>How a platform's arrivals are filed.</summary>
+    public async Task<FilingSettings> GetPlatformAsync(string platform, CancellationToken ct) =>
+        await ReadAsync(PlatformKeyOf(platform), ct) ?? FilingSettings.Default;
+
+    /// <summary>A DAT system's own way of filing, kept by its name, from before it was kept by platform.</summary>
+    internal Task<FilingSettings?> ReadLegacyAsync(string systemName, CancellationToken ct) => ReadAsync(KeyOf(systemName), ct);
+
+    /// <summary>Saves how a DAT system's arrivals are filed, as its platform's where Romdex knows it.</summary>
+    public async Task SaveAsync(string systemName, FilingSettings value, CancellationToken ct)
+    {
+        if (Catalogue.Preferences.PlatformOf(systemName) is not { } platform)
+        {
+            await SaveAsync(KeyOf(systemName), JsonSerializer.Serialize(value, RomdexJson.Options), ct);
+            return;
+        }
+        await RemoveAsync(KeyOf(systemName), ct);
+        await SavePlatformAsync(platform, value, ct);
+    }
+
+    public Task SavePlatformAsync(string platform, FilingSettings value, CancellationToken ct) =>
+        SaveAsync(PlatformKeyOf(platform), JsonSerializer.Serialize(value, RomdexJson.Options), ct);
+
+    internal async Task RemoveAsync(string key, CancellationToken ct)
+    {
+        if (await db.Settings.FindAsync([key], ct) is { } setting)
+        {
+            db.Settings.Remove(setting);
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    internal static string LegacyKeyOf(string systemName) => KeyOf(systemName);
+
+    private async Task<FilingSettings?> ReadAsync(string key, CancellationToken ct) =>
+        await db.Settings.FindAsync([key], ct) is { } setting
+            ? JsonSerializer.Deserialize<FilingSettings>(setting.ValueJson, RomdexJson.Options)
+            : null;
 
     private async Task SaveAsync(string key, string json, CancellationToken ct)
     {
@@ -70,6 +108,23 @@ public sealed class Filing(RomdexDbContext db)
         return IsDolphin(system.Name)
             ? [StorageFormat.Keep, StorageFormat.Rvz]
             : [StorageFormat.Keep, StorageFormat.Chd];
+    }
+
+    /// <summary>The storage formats that make sense for a platform, as for its DATs' systems: the fewest any of them allows.</summary>
+    public async Task<IReadOnlyList<StorageFormat>> FormatsForPlatformAsync(KnownSystem platform, CancellationToken ct)
+    {
+        if (platform.Formats is { } known)
+            return known;
+        var systems = await db.Systems.AsNoTracking().Where(s => platform.Dats.Contains(s.Name)).ToListAsync(ct);
+        if (systems.Count == 0)
+            return IsDolphin(platform.Dats[0]) ? [StorageFormat.Keep, StorageFormat.Rvz] : [StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip];
+        IReadOnlyList<StorageFormat>? all = null;
+        foreach (var system in systems)
+        {
+            var formats = await FormatsForAsync(system, ct);
+            all = all is null ? formats : all.Intersect(formats).ToList();
+        }
+        return all!.Count > 0 ? all : [StorageFormat.Keep];
     }
 
     // Dolphin's systems: their DATs list one iso per disc, which RVZ holds whole.

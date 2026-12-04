@@ -66,6 +66,47 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id);
     }
 
+    /// <summary>
+    /// What to look the game on the platform up by, to say what it is: the catalogue's IDs for it and the DAT titles that
+    /// are it. Keyed by Romdex's ID for the edition, or for a game it doesn't keep, one made from the catalogue's IDs.
+    /// Null when there's no such game, or it isn't on the platform.
+    /// </summary>
+    /// <exception cref="Contracts.Plugins.Catalogue.CatalogueUnavailableException">The catalogue can't answer for now, for a game Romdex doesn't keep.</exception>
+    public async Task<GameDetailsCache.EditionAbout?> AboutAsync(string catalogueId, string platform, CancellationToken ct)
+    {
+        var scheme = (await games.PluginAsync(ct))?.Scheme;
+        var kept = await db.Editions.AsNoTracking()
+            .Where(e => e.Game!.SourceId == catalogueId && (scheme == null || e.Game.Scheme == scheme) && e.Platform!.Key == platform)
+            .Select(e => new { e.Id, Key = e.Platform!.Key, Ids = e.Game!.ExternalIds.Select(i => new { i.Scheme, i.Value }).ToList() })
+            .FirstOrDefaultAsync(ct);
+        if (kept is not null)
+            return new GameDetailsCache.EditionAbout(kept.Id, kept.Key, kept.Ids.ToDictionary(i => i.Scheme, i => i.Value),
+                await db.DatLinks.AsNoTracking().Where(l => l.EditionId == kept.Id).Select(l => l.TitleId).ToListAsync(ct));
+        if (await games.LookUpAsync(catalogueId, ct) is not { } found
+            || found.Platforms.FirstOrDefault(p => p.Equals(platform, StringComparison.OrdinalIgnoreCase)) is not { } key)
+            return null;
+        var ids = (found.Game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0).ToDictionary(i => i.Key.ToLowerInvariant(), i => i.Value);
+        if (scheme is not null)
+            ids[scheme] = found.Game.Id;
+        var otherNames = System.Text.Json.JsonSerializer.Serialize(found.Game.OtherNames ?? [], new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var titles = await dumps.FindTitlesAsync(key, found.Game.Name, otherNames, ids.GetValueOrDefault("igdb"), ct);
+        var made = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"{scheme}:{catalogueId}:{key}")));
+        return new GameDetailsCache.EditionAbout(made, key, ids, titles);
+    }
+
+    /// <summary>The page as one person sees it: their star and rating, and whether it's on their wishlist.</summary>
+    public async Task<CatalogueGamePage> ForAsync(CatalogueGamePage page, Guid? user, Marks.MarkService marks, CancellationToken ct)
+    {
+        if (page.EditionId is not { } editionId || page.GameId is not { } gameId)
+            return page;
+        var ignored = await db.Editions.AsNoTracking().Where(e => e.Id == editionId).Select(e => e.IgnoredAt != null).FirstOrDefaultAsync(ct);
+        if (user is not { } id)
+            return page with { Ignored = ignored };
+        var (starred, rating) = await marks.OfEditionAsync(id, editionId, gameId, ct);
+        var wish = await db.WishlistEntries.AsNoTracking().Where(w => w.UserId == id && w.EditionId == editionId).Select(w => new { w.Region }).FirstOrDefaultAsync(ct);
+        return page with { Starred = starred, Rating = rating, Ignored = ignored, Wished = wish is not null, WishedRegion = wish?.Region };
+    }
+
     private static List<string> Split(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     private async Task<string> PlatformNameAsync(string key, CancellationToken ct) =>

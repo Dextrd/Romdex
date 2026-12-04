@@ -249,7 +249,9 @@ public sealed class ScheduledTasks(
         var wished = new List<WishlistItem>();
         foreach (var user in users)
             wished.AddRange((await wishlists.GetAsync(user, ct)).Items);
-        return wished.OrderBy(w => w.AddedAt).Select(w => (Key: $"{w.TitleId}:{w.DumpId}", w.TitleId, w.DumpId)).DistinctBy(w => w.TitleId).ToList();
+        // A game no DAT lists can't be got until retrievers are asked by name.
+        return wished.Where(w => w.TitleId is not null).OrderBy(w => w.AddedAt)
+            .Select(w => (Key: $"{w.TitleId}:{w.DumpId}", TitleId: w.TitleId!.Value, w.DumpId)).DistinctBy(w => w.TitleId).ToList();
     }
 
     // Gets a game as Get does, unless it's being fetched already: the requests it started.

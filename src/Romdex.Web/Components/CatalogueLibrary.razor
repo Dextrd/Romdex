@@ -17,6 +17,8 @@
             <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
                       OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
             <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
+            <IconButton Icon="@(_starred ? "starred" : "star")" On="_starred" Label="Starred"
+                        Title="@(_starred ? "Show every game" : "Only the games you starred")" OnClick="StarredAsync" />
             @if (_page is { Total: > 0 } shown)
             {
                 <span class="muted small count">@Format.Count(shown.Total, "game", "games")</span>
@@ -29,7 +31,7 @@
     }
     else if (_page.Total == 0)
     {
-        <div class="empty card">@(_query.Length > 0 ? "Nothing matches." : NothingYet)</div>
+        <div class="empty card">@(_query.Length > 0 || _starred ? _starred ? "You haven't starred any of these. Star a game on its page." : "Nothing matches." : NothingYet)</div>
     }
     else
     {
@@ -136,6 +138,7 @@ else
     private string _layout = GameLayout.Grid;
     private string _sort = "name";
     private bool _descending;
+    private bool _starred;
 
     private SortOption[] SortOptions => Sorts[View == "games" ? "games" : "platforms"];
     private SortOption CurrentSort => SortOptions.FirstOrDefault(o => o.Key == _sort) ?? SortOptions[0];
@@ -177,6 +180,7 @@ else
         _shown = View;
         _sort = await Prefs.GetAsync(SortKey, "name");
         _descending = await Prefs.GetAsync(SortKey + ".descending", false);
+        _starred = await Prefs.GetAsync("library.catalogue.starred", false);
         _layout = await Layout.GetAsync();
         _editions = [];
         _page = null;
@@ -212,7 +216,7 @@ else
 
     private async Task LoadEditionsAsync(int take, int skip = 0)
     {
-        var page = await Api.ListLibraryEditionsAsync(q: _query, sort: CurrentSort.Key, descending: _descending, skip: skip, take: take);
+        var page = await Api.ListLibraryEditionsAsync(q: _query, sort: CurrentSort.Key, descending: _descending, skip: skip, take: take, starred: _starred);
         _page = page;
         _editions = skip == 0 ? [.. page.Items] : [.. _editions, .. page.Items];
     }
@@ -234,6 +238,13 @@ else
         await Task.Delay(250);
         if (search == _search)
             await LoadEditionsAsync(PageSize);
+    }
+
+    private async Task StarredAsync()
+    {
+        _starred = !_starred;
+        await Prefs.SetAsync("library.catalogue.starred", _starred);
+        await LoadEditionsAsync(PageSize);
     }
 
     private Task MoreAsync() => LoadEditionsAsync(PageSize, _editions.Count);

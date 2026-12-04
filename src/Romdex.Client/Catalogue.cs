@@ -387,8 +387,11 @@ public sealed record LibraryPlatform(string Key, string Name, int Games, int Ver
 /// <param name="Verified">Of those, how many a verifier vouches for.</param>
 /// <param name="Cover">Where its cover is, relative to the app's base; null when nothing has one.</param>
 /// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's: what its page is found by.</param>
+/// <param name="Fit">How well your copies fit the platform's region tiers, as its dot shows; null when no copy's region is known.</param>
+/// <param name="WantedMissing">Wanted regions it came out in that you have no copy from.</param>
+/// <param name="Starred">You starred it, as you see stars: the game's, or with each platform rated separately, this platform's.</param>
 public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, string Platform, IReadOnlyList<string> Regions, int Files, int Verified, string? Cover,
-    string CatalogueId = "");
+    string CatalogueId = "", RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null, bool Starred = false);
 
 /// <summary>A page of the games you have.</summary>
 public sealed record LibraryEditionPage(IReadOnlyList<LibraryEdition> Items, int Total);
@@ -433,9 +436,23 @@ public sealed record CataloguePlatformInfo(string Key, string Name);
 /// <param name="Copies">Your files of it.</param>
 /// <param name="GameId">Romdex's ID for the game, when Romdex keeps it.</param>
 /// <param name="EditionId">Romdex's ID for it on the platform, when Romdex keeps it.</param>
+/// <param name="Starred">You starred it: the game, or with each platform rated separately, it on this one.</param>
+/// <param name="Rating">Your rating of it, 1 to 5, as Starred is; null when you haven't.</param>
+/// <param name="Ignored">Someone said never to want it on this platform.</param>
+/// <param name="Wished">It's on your wishlist on this platform.</param>
+/// <param name="WishedRegion">The catalogue's region you wished for it in; null for any.</param>
 public sealed record CatalogueGamePage(string CatalogueId, string Name, string Kind, IReadOnlyList<string> OtherNames, string Platform, string PlatformName,
     IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
-    IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null);
+    IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null,
+    bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null);
+
+/// <summary>Your star and rating on a game on a platform, as you see them.</summary>
+/// <param name="Rating">1 to 5; null when you haven't rated it.</param>
+public sealed record EditionMark(bool Starred, int? Rating);
+
+/// <summary>How you star and rate games.</summary>
+/// <param name="PerPlatform">Each platform's edition of a game separately, rather than the game for all of them.</param>
+public sealed record MarkSettings(bool PerPlatform);
 
 /// <summary>The catalogue's game a DAT title is, on its platform.</summary>
 /// <param name="CatalogueId">The catalogue's ID for the game.</param>
@@ -527,3 +544,11 @@ public sealed record EditionDumpList(Guid EditionId, Guid GameId, string Platfor
 /// <param name="DatRegions">The DATs' finer regions under it, such as <c>France</c>, that have dumps of it.</param>
 /// <param name="InCatalogue">Whether the catalogue says it came out there; false when only a DAT has it.</param>
 public sealed record EditionRegion(string Region, IReadOnlyList<string> DatRegions, bool InCatalogue);
+
+/// <summary>
+/// Moving what was kept by DAT title, such as wishlists, stars and region preferences, onto the catalogue's games: done
+/// once, after the library is first identified with a catalogue plugin on.
+/// </summary>
+/// <param name="DoneAt">When it was done.</param>
+/// <param name="Notes">What the owner should know: what couldn't be moved, and where two things became one.</param>
+public sealed record CatalogueMigrationSummary(DateTime DoneAt, IReadOnlyList<string> Notes);

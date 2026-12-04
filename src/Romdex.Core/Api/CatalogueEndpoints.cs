@@ -296,6 +296,13 @@ public static class CatalogueEndpoints
                          + "whether you have each, and the catalogue's releases, for where no DAT has it. 404 when there's no such edition.")
             .Produces<EditionDumpList>().Produces(StatusCodes.Status404NotFound);
 
+        api.MapGet("/catalogue/migration", async (CatalogueMigration migration, CancellationToken ct) =>
+                await migration.SummaryAsync(ct) is { } summary ? Results.Ok(summary) : Results.NoContent())
+            .WithTags("Catalogue").WithName("GetCatalogueMigration")
+            .WithSummary("What moving wishlists, stars, ignores and preferences kept by DAT title onto the catalogue's games did, once it's done: "
+                         + "what couldn't be moved, and where two things became one. 204 before it's done.")
+            .Produces<CatalogueMigrationSummary>().Produces(StatusCodes.Status204NoContent);
+
         api.MapGet("/catalogue/platforms", async (RomdexDbContext db, CatalogueGames games, CancellationToken ct) =>
             {
                 if (await games.PluginAsync(ct) is not { } plugin)
@@ -316,11 +323,12 @@ public static class CatalogueEndpoints
             .WithSummary("Romdex's platforms the catalogue of games has: what searching it can be narrowed to. Empty when no catalogue plugin is on.")
             .Produces<List<CataloguePlatformInfo>>();
 
-        api.MapGet("/catalogue/games/{id}/platforms/{platform}", async (string id, string platform, GamePages pages, CancellationToken ct) =>
+        api.MapGet("/catalogue/games/{id}/platforms/{platform}", async (string id, string platform, HttpContext http, GamePages pages, Marks.MarkService marks,
+                CancellationToken ct) =>
             {
                 try
                 {
-                    return await pages.GetAsync(id, platform, ct) is { } page ? Results.Ok(page) : Results.NotFound();
+                    return await pages.GetAsync(id, platform, ct) is { } page ? Results.Ok(await pages.ForAsync(page, Caller.Of(http).UserId, marks, ct)) : Results.NotFound();
                 }
                 catch (CatalogueUnavailableException e)
                 {
@@ -333,12 +341,82 @@ public static class CatalogueEndpoints
                          + "404 when there's no such game or it isn't on the platform, 503 when the catalogue can't answer for now.")
             .Produces<CatalogueGamePage>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        api.MapGet("/editions/{id:guid}", async (Guid id, GamePages pages, CancellationToken ct) =>
-                await pages.GetAsync(id, ct) is { } page ? Results.Ok(page) : Results.NotFound())
+        api.MapGet("/editions/{id:guid}", async (Guid id, HttpContext http, GamePages pages, Marks.MarkService marks, CancellationToken ct) =>
+                await pages.GetAsync(id, ct) is { } page ? Results.Ok(await pages.ForAsync(page, Caller.Of(http).UserId, marks, ct)) : Results.NotFound())
             .WithTags("Catalogue").WithName("GetEditionPage")
             .WithSummary("A game Romdex keeps, on one platform, by Romdex's ID for it there: as GET /catalogue/games/{id}/platforms/{platform} gives it. "
                          + "404 when there's no such edition.")
             .Produces<CatalogueGamePage>().Produces(StatusCodes.Status404NotFound);
+
+        var game = api.MapGroup("/catalogue/games/{id}/platforms/{platform}").WithTags("Catalogue");
+
+        game.MapPut("/mark", async (string id, string platform, SetMark body, HttpContext http, CatalogueGames games, Marks.MarkService marks,
+                RomdexDbContext db, CancellationToken ct) =>
+            {
+                if (Caller.Of(http).UserId is not { } user)
+                    return Results.Problem("Stars and ratings belong to a user, and this key doesn't: make a new one.", statusCode: StatusCodes.Status403Forbidden);
+                if (body.Rating is < 0 or > 5)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["rating"] = ["A rating is 1 to 5, or 0 to take it away."] });
+                try
+                {
+                    if (await games.EditionAsync(id, platform, ct) is not { } editionId)
+                        return Results.NotFound();
+                    var gameId = await db.Editions.Where(e => e.Id == editionId).Select(e => e.GameId).FirstAsync(ct);
+                    var (starred, rating) = await marks.SetEditionAsync(user, editionId, gameId, body, ct);
+                    return Results.Ok(new EditionMark(starred, rating));
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .RequireScope(Scopes.Read).WithName("MarkCatalogueGame")
+            .WithSummary("Star or unstar a game on a platform, or rate it 1 to 5 (0 takes the rating away), keeping the game. What's left out stays as "
+                         + "it was. The star and rating are the game's, for all its platforms, or with each platform rated separately "
+                         + "(PUT /marks/settings), the platform's alone. 404 when there's no such game on the platform, 503 when the catalogue can't "
+                         + "answer for now.")
+            .Produces<EditionMark>().Produces(StatusCodes.Status404NotFound).ProducesValidationProblem();
+
+        game.MapPost("/ignore", (string id, string platform, CatalogueGames games, RomdexDbContext db, CancellationToken ct) =>
+                IgnoreEditionAsync(id, platform, true, games, db, ct))
+            .RequireScope(Scopes.Download).WithName("IgnoreCatalogueGame")
+            .WithSummary("Never want the game on the platform, keeping it: Get on everything you wish for leaves it out. Doing it again changes nothing.")
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+
+        game.MapDelete("/ignore", (string id, string platform, CatalogueGames games, RomdexDbContext db, CancellationToken ct) =>
+                IgnoreEditionAsync(id, platform, false, games, db, ct))
+            .RequireScope(Scopes.Download).WithName("UnignoreCatalogueGame").WithSummary("Want the game on the platform again.")
+            .Produces(StatusCodes.Status204NoContent).Produces(StatusCodes.Status404NotFound);
+
+        game.MapGet("/about", async (string id, string platform, bool? partial, GamePages pages, GameDetailsCache details, CancellationToken ct) =>
+            {
+                try
+                {
+                    return await pages.AboutAsync(id, platform, ct) is { } about
+                        ? Results.Ok(await details.GetSoFarAsync(about, partial == true ? AboutPatience : TimeSpan.FromMinutes(2), ct))
+                        : Results.NotFound();
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .WithName("GetCatalogueGameInfo")
+            .WithSummary("What a game on a platform is, from the metadata plugins, by the catalogue's IDs for it and its DAT titles' dumps: what it's "
+                         + "about, when it came out, who made it, its reviews, age ratings and pictures. As GET /titles/{id}/about, with partial=true "
+                         + "for what's been found so far, marked loading. 404 when there's no such game on the platform.")
+            .Produces<GameInfo>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("/about/{key:guid}/images/{index:int}", async (Guid key, int index, HttpContext http, RomdexDbContext db, GameImages images, CancellationToken ct) =>
+            {
+                if (await GameDetailsCache.ImageAsync(db, key, index, ct) is not { } image || await images.GetAsync(image.Url, ct) is not { } found)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, max-age=604800";
+                return Results.File(found.Path, found.ContentType);
+            })
+            .WithTags("Catalogue").WithName("GetAboutImage")
+            .WithSummary("One of the pictures of a game on a platform listed with what it is (about): fetched the first time it's asked for, then kept.")
+            .Produces(StatusCodes.Status200OK, contentType: "image/png").Produces(StatusCodes.Status404NotFound);
 
         api.MapGet("/titles/{id:guid}/game", async (Guid id, RomdexDbContext db, CatalogueGames games, CancellationToken ct) =>
             {
@@ -393,6 +471,22 @@ public static class CatalogueEndpoints
             .Produces<CatalogueGameResult>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         return api;
+    }
+
+    private static async Task<IResult> IgnoreEditionAsync(string id, string platform, bool ignore, CatalogueGames games, RomdexDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            if (await games.EditionAsync(id, platform, ct) is not { } editionId)
+                return Results.NotFound();
+            var at = ignore ? DateTime.UtcNow : (DateTime?)null;
+            await db.Editions.Where(e => e.Id == editionId && (e.IgnoredAt == null) == ignore).ExecuteUpdateAsync(s => s.SetProperty(e => e.IgnoredAt, at), ct);
+            return Results.NoContent();
+        }
+        catch (CatalogueUnavailableException e)
+        {
+            return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     /// <summary>Where a catalogue game's cover is, relative to the app's base, by the catalogue's ID for it.</summary>

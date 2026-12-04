@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -461,6 +463,158 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal(["GB", "GBA", "PS2"], (await _api.ListCataloguePlatformsAsync()).Select(p => p.Key).Order());
     }
 
+    [Fact]
+    public async Task A_game_is_starred_rated_wished_for_and_ignored_on_its_page_keeping_it()
+    {
+        _catalogue.Games =
+        [
+            new("1", "Kite Story", CatalogueGameKind.Game, [R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe), R("24", CatalogueRegions.Europe)]),
+        ];
+
+        // Starring a game Romdex doesn't keep keeps it; the star is the game's, on every platform.
+        Assert.Equal(new EditionMark(true, 4), await _api.MarkCatalogueGameAsync("1", "GB", new SetMark(true, 4)));
+        var gb = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
+        Assert.NotNull(gb.EditionId);
+        Assert.Equal((true, 4), (gb.Starred, gb.Rating));
+        Assert.Equal((true, 4), ((await _api.GetCatalogueGamePageAsync("1", "GBA"))!.Starred, (await _api.GetCatalogueGamePageAsync("1", "GBA"))!.Rating));
+
+        // Rated each platform separately: each starts with the game's, and changes alone.
+        await _api.SetMarkSettingsAsync(new MarkSettings(true));
+        Assert.Equal(new EditionMark(false, 4), await _api.MarkCatalogueGameAsync("1", "GBA", new SetMark(Starred: false)));
+        Assert.True((await _api.GetCatalogueGamePageAsync("1", "GB"))!.Starred);
+        Assert.False((await _api.GetCatalogueGamePageAsync("1", "GBA"))!.Starred);
+        // Turned off, the game's are shown again.
+        await _api.SetMarkSettingsAsync(new MarkSettings(false));
+        Assert.True((await _api.GetCatalogueGamePageAsync("1", "GBA"))!.Starred);
+
+        // Wished for in a region: on the wishlist with it, and the page says so.
+        await _api.AddToWishlistAsync(new AddToWishlist(CatalogueId: "1", Platform: "GB", Region: CatalogueRegions.Europe));
+        var item = Assert.Single((await _api.GetWishlistAsync()).Items);
+        Assert.Equal(("Kite Story", "GB", CatalogueRegions.Europe, gb.EditionId), (item.Name, item.Platform, item.Region, item.EditionId));
+        Assert.Null(item.TitleId);
+        gb = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
+        Assert.Equal((true, CatalogueRegions.Europe), (gb.Wished, gb.WishedRegion));
+        await _api.RemoveFromWishlistAsync(gb.EditionId!.Value);
+        Assert.Empty((await _api.GetWishlistAsync()).Items);
+
+        await _api.IgnoreCatalogueGameAsync("1", "GB", true);
+        Assert.True((await _api.GetCatalogueGamePageAsync("1", "GB"))!.Ignored);
+        await _api.IgnoreCatalogueGameAsync("1", "GB", false);
+        Assert.False((await _api.GetCatalogueGamePageAsync("1", "GB"))!.Ignored);
+
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await Assert.ThrowsAsync<RomdexApiException>(() => _api.MarkCatalogueGameAsync("1", "PS2", new SetMark(true)))).Status);
+    }
+
+    [Fact]
+    public async Task A_wish_leaves_the_wishlist_once_the_library_has_it_in_the_region_wished_for()
+    {
+        _catalogue.Games = [new("1", "Kite Story", CatalogueGameKind.Game, [R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe)])];
+        await _api.AddToWishlistAsync(new AddToWishlist(CatalogueId: "1", Platform: "GB", Region: CatalogueRegions.Europe));
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        await ScanAsync();
+        await IdentifyAsync();
+        Assert.Single((await _api.GetWishlistAsync()).Items);
+
+        _dats.Put("gb/Kite Story (Europe).gb", [4, 5, 6]);
+        await ScanAsync();
+        await IdentifyAsync();
+        Assert.Empty((await _api.GetWishlistAsync()).Items);
+    }
+
+    [Fact]
+    public async Task Preferences_and_filing_are_kept_by_platform_for_all_its_DATs()
+    {
+        _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        await ScanAsync();
+        var system = Assert.Single(await _api.ListSystemsAsync(), s => s.Name == GameBoy);
+
+        await _api.SetPlatformFilingAsync("gb", new FilingSettings(LibraryLayout.Custom, StorageFormat.Zip, Folder: "Game Boy"));
+        Assert.Equal(new FilingSettings(LibraryLayout.Custom, StorageFormat.Zip, Folder: "Game Boy"), await _api.GetFilingAsync(system.Id));
+        Assert.Equal((LibraryLayout.Custom, "Game Boy"), ((await _api.GetPlatformFilingAsync("GB")).Layout, (await _api.GetPlatformFilingAsync("GB")).Folder));
+        Assert.DoesNotContain(StorageFormat.Chd, await _api.ListPlatformStorageFormatsAsync("GB"));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await Assert.ThrowsAsync<RomdexApiException>(() => _api.SetPlatformFilingAsync("GB", new FilingSettings(Storage: StorageFormat.Chd)))).Status);
+
+        // Set on the DAT's system, it's the platform's.
+        await _api.SetFilingAsync(system.Id, new FilingSettings(LibraryLayout.DatName));
+        Assert.Equal(LibraryLayout.DatName, (await _api.GetPlatformFilingAsync("GB")).Layout);
+        await using var scope = Scope(out var db);
+        Assert.False(await db.Settings.AnyAsync(s => s.Key == $"filing:{GameBoy}"));
+    }
+
+    [Fact]
+    public async Task What_was_kept_by_DAT_title_moves_onto_the_catalogues_games_once()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.Dump(GameBoy, "Kite Story (Europe)", [".gb"], cloneOf: "Kite Story (USA)");
+        _dats.Dump(GameBoy, "Cloud Garden (Japan)", [".gb"]);
+        _dats.Dump(GameBoy, "Lost Lagoon (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("Game Boy/Kite Story (USA).gb", kite[0].Data);
+        _catalogue.Games =
+        [
+            Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe)),
+            Game("4", "Cloud Garden", R("33", CatalogueRegions.Japan)),
+        ];
+        // As on upgrading: the DATs' titles, with what was kept by them, and then the library identified.
+        await RunAsync(await _api.RefreshCatalogueAsync());
+
+        Guid user, kiteTitle, gardenTitle, lagoonTitle, europe;
+        await using (var scope = Scope(out var db))
+        {
+            user = (await db.Users.FirstAsync()).Id;
+            var titles = await db.Titles.ToDictionaryAsync(t => t.Name, t => t.Id);
+            (kiteTitle, gardenTitle, lagoonTitle) = (titles["Kite Story"], titles["Cloud Garden"], titles["Lost Lagoon"]);
+            europe = await db.Dumps.Where(d => d.Name == "Kite Story (Europe)").Select(d => d.Id).FirstAsync();
+            db.WishlistEntries.AddRange(
+                new WishlistEntry { UserId = user, TitleId = kiteTitle, DumpId = europe },
+                new WishlistEntry { UserId = user, TitleId = gardenTitle },
+                new WishlistEntry { UserId = user, TitleId = lagoonTitle });
+            db.Marks.AddRange(
+                new Mark { UserId = user, Kind = MarkKind.Game, ItemId = kiteTitle, StarredAt = DateTime.UtcNow, Rating = 4 },
+                new Mark { UserId = user, Kind = MarkKind.Game, ItemId = gardenTitle, Rating = 2 });
+            (await db.Titles.FindAsync(gardenTitle))!.IgnoredAt = DateTime.UtcNow;
+            db.Settings.Add(new Setting { Key = $"preferences:{GameBoy}", ValueJson = JsonSerializer.Serialize(
+                new SystemPreferences(["Europe"], ["USA"], [], ["En"], []), RomdexJson.Options) });
+            db.GameAbout.Add(new GameAbout { TitleId = kiteTitle, LookedUpAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            Assert.True(await scope.ServiceProvider.GetRequiredService<CatalogueMigration>().DueAsync(default));
+        // The scan is followed by identifying, and that, once, by the migration. (The made-up catalogue isn't a plugin
+        // Romdex keeps, so the scan doesn't queue identifying itself.)
+        await RunAsync(await _api.ScanLibraryAsync());
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetServices<Romdex.Core.Tasks.ITaskHandler>().OfType<LibraryIdentifyTask>().Single()
+                .RunAsync(new BackgroundTask { Kind = LibraryIdentifyTask.TaskKind }, new Progress<string>(), default);
+        var summary = await WaitForMigrationAsync();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+            Assert.False(await scope.ServiceProvider.GetRequiredService<CatalogueMigration>().DueAsync(default));
+        Assert.Contains(summary.Notes, n => n.Contains("Lost Lagoon (GB)"));
+
+        // The wishes are the games on the Game Boy, in the region of the dump wished for; the one the catalogue doesn't
+        // have stays as it was.
+        var wishes = (await _api.GetWishlistAsync()).Items;
+        Assert.Equal(["Cloud Garden", "Kite Story", "Lost Lagoon"], wishes.Select(w => w.Name).Order());
+        Assert.Equal(("1", "GB", CatalogueRegions.Europe), wishes.Where(w => w.Name == "Kite Story").Select(w => (w.CatalogueId, w.Platform, w.Region)).Single());
+        Assert.Null(wishes.Single(w => w.Name == "Lost Lagoon").CatalogueId);
+
+        var kitePage = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
+        Assert.Equal((true, 4), (kitePage.Starred, kitePage.Rating));
+        var gardenPage = (await _api.GetCatalogueGamePageAsync("4", "GB"))!;
+        Assert.Equal((false, 2, true), (gardenPage.Starred, gardenPage.Rating, gardenPage.Ignored));
+        Assert.Equal(["Europe"], (await _api.GetPlatformPreferencesAsync("GB")).Preferences.Wanted);
+        await using (var scope = Scope(out var db))
+        {
+            Assert.False(await db.Marks.AnyAsync(m => m.Kind == MarkKind.Game));
+            Assert.False(await db.Settings.AnyAsync(s => s.Key == $"preferences:{GameBoy}"));
+            Assert.False(await db.GameAbout.AnyAsync(a => a.TitleId == kiteTitle));
+        }
+    }
+
     // Two pages of a game are alike when what they show is; their lists compare by what's in them.
     private sealed class PageComparer : IEqualityComparer<CatalogueGamePage>
     {
@@ -521,6 +675,27 @@ public sealed class LibraryIdentifierTests : IDisposable
             task = (await _api.GetTaskAsync(task.Id))!;
         }
         Assert.True(task.State == TaskState.Succeeded, $"{task.Kind}: {task.State} {task.Error} {task.Progress}");
+    }
+
+    // The migration's summary, once the task the identifying queued has done it.
+    private async Task<CatalogueMigrationSummary> WaitForMigrationAsync()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (DateTime.UtcNow < deadline)
+        {
+            await using (var scope = Scope(out var db))
+            {
+                var task = await db.BackgroundTasks.AsNoTracking().Where(t => t.Kind == CatalogueMigrationTask.TaskKind)
+                    .OrderByDescending(t => t.CreatedAt).FirstOrDefaultAsync();
+                Assert.False(task?.Status is BackgroundTaskStatus.Failed or BackgroundTaskStatus.Cancelled, task?.Error);
+                if (task?.Status == BackgroundTaskStatus.Succeeded)
+                    return (await _api.GetCatalogueMigrationAsync())!;
+            }
+            await Task.Delay(100);
+        }
+        await using (var scope = Scope(out var db))
+            throw new TimeoutException("The migration didn't run: " + string.Join("; ",
+                (await db.BackgroundTasks.AsNoTracking().ToListAsync()).Select(t => $"{t.Kind} {t.Status} {t.Progress} {t.Error}")));
     }
 
     private AsyncServiceScope Scope(out RomdexDbContext db)

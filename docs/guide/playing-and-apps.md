@@ -2,9 +2,9 @@
 
 ## Playing in the browser
 
-**Play**, on a dump you have in a game's page, opens it in the browser, in a [player](plugins.md#players): EmulatorJS
+**Play**, on a copy you have on a game's page, opens it in the browser, in a [player](plugins.md#players): EmulatorJS
 unless you've added another. Romdex hands the emulator the
-library's own file, so a dump plays only once it's verified. Someone needs the Play permission. The link is good for
+library's own file, so a copy plays only once it's verified. Someone needs the Play permission. The link is good for
 12 hours, and needs no sign-in, so it can be opened on a TV's browser or a phone.
 
 EmulatorJS is GPL, so it's a container of its own, `emulatorjs` in the compose file, and a plugin under **Settings →
@@ -19,23 +19,22 @@ the emulator together. A game stored as RVZ can't be played in the browser; one 
 
 The browser holds the whole game in memory while it plays. For a CD, a CHD is best: it's smaller, and the browser
 doesn't have to unpack it first, as it does a zip, so it needs about twice the game's size rather than several times
-it. On a computer or phone with little memory, set the system's storage format to CHD (see
-[Downloads and filing](downloads-and-filing.md)).
+it. On a computer or phone with little memory, set the platform's storage format to CHD (see
+[Each platform's filing](downloads-and-filing.md#each-platforms-filing)).
 
 The emulator draws with WebGL, which most browsers have. If a browser has it turned off, such as one with hardware
 acceleration off, the player says so.
 
 ### BIOS files
 
-Some systems need their console's BIOS, and some play better with it. A system's page lists what its emulator looks
-for: **Ready** when you have one, **Needed** when its games won't play without one, **Optional** when the emulator
-manages without. Put BIOS files in the library as you would games. Romdex knows each one by its checksum, so it uses
+Some platforms need their console's BIOS, and some play better with it. Put BIOS files in the library as you would games. Romdex knows each one by its checksum, so it uses
 only a BIOS that's really what the emulator expects, and prefers one from the game's region. Without one, the
 PlayStation emulator plays with its own stand-in, which runs most games.
 
 ## Covers
 
-Covers come from a metadata plugin. The **Hasheous** one (built in, off until you add it, under
+A game's cover is the catalogue's, such as IGDB's. Where the catalogue has none, it comes from a metadata plugin. The
+**Hasheous** one (built in, off until you add it, under
 **Settings → Plugins → Metadata**) looks up games by their checksums at [hasheous.org](https://hasheous.org),
 for a cover and the name people know the game by. It needs no account, and only sends checksums, one a second.
 
@@ -43,7 +42,7 @@ The games you have are looked up as soon as it's added, and as they arrive. Any 
 is looked up the first time it's shown; its cover shimmers until then. Covers are kept in Romdex's data folder.
 
 A game's page shows what's kept of it at once, and looks the game up again while it's open: what the sources know of
-a game grows, and a game a source didn't know, such as by a DAT's checksums it hadn't seen, may be known now. What's
+a game grows, and a game a source didn't know, such as by checksums it hadn't seen, may be known now. What's
 new replaces what was shown as it arrives, its cover too; what a lookup doesn't find, such as when a source is down,
 stays as it was. A game opened again within ten minutes isn't looked up again, so going back and forth doesn't use up
 sources' allowances. Games no page has opened are looked up again after a month, if nothing was found.
@@ -55,7 +54,7 @@ A connected app, such as [RomM](https://romm.app), shows your library its own wa
 read the same library folder; if it sees it under another name, set **Library folder**. If people open RomM at another
 address than Romdex reaches it at, set **Public address**.
 
-Then each dump Romdex files is passed to RomM, which is asked to scan only that system, and **Open in RomM** shows on a
+Then each game Romdex files is passed to RomM, which is asked to scan only that platform, and **Open in RomM** shows on a
 game's page. If RomM hasn't found a game yet, the button asks it to scan again. Romdex works the same without one.
 
 Next: [Writing a retriever](writing-a-retriever-plugin.md).

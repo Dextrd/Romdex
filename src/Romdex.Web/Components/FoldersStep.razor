@@ -1,6 +1,6 @@
 @inject RomdexClient Api
 
-@* Setup's games step: whether Romdex can read the ROM library, and whether there are DATs to check it against. *@
+@* Setup's games step: whether Romdex can read the ROM library, and whether a catalogue is on to say what's in it. *@
 @if (_status is null)
 {
     <Loading />
@@ -24,27 +24,10 @@ else
         }
     </div>
 
-    <div class="card setup-card">
-        <h2>DATs</h2>
-        <p>
-            DATs list every verified dump of a system with its checksums, which is how Romdex knows what each of your files is. Download
-            No-Intro's from <a href="https://datomatic.no-intro.org" target="_blank" rel="noopener">DAT-o-MATIC</a> and Redump's from
-            <a href="https://redump.info" target="_blank" rel="noopener">redump.info</a>, and drop them, zipped or not, into
-            <code>@_status.DatPath</code>.
-        </p>
-        @if (_status.DatFiles == 0)
-        {
-            <p class="error">There are none there yet. Romdex works without them, but can't tell what anything is until there are.</p>
-        }
-        else
-        {
-            <p>There @(_status.DatFiles == 1 ? "is 1 DAT" : $"are {Many(_status.DatFiles)} DATs") there.</p>
-        }
-        @if (!_status.Catalogue)
-        {
-            <p class="muted small">No index plugin reads them yet: add the DAT folder plugin in the next step.</p>
-        }
-    </div>
+    @if (!_status.Games)
+    {
+        <p class="error small">No catalogue is on, so Romdex can't tell what your games are: go back a step to add one.</p>
+    }
     <div class="toolbar"><button @onclick="CheckAsync" disabled="@_busy">Check again</button></div>
 }
 

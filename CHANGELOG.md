@@ -40,6 +40,22 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   `GET /titles/{id}/game` the game a DAT title is. Searching the catalogue says which platforms you have each game on.
 - API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`. The old path still answers
   until the old endpoints are removed.
+- A catalogue plugin is now needed: setup asks for one first, and the Library, Search and Review say so while none is
+  on. The DAT folder and Redump are optional verifiers; setup's Games step is the library folder and your regions.
+- On a game's page you can star and rate it, put it on your wishlist in a region or any, and ignore it; with what it's
+  about, its reviews and its screenshots. Stars and ratings are for the game on every platform, or, with the new
+  setting in Settings → Appearance, for each platform separately. The Library's Games can show only those you starred,
+  and each has a dot for how well your copies fit your regions.
+- Region preferences and filing are kept by platform, shared by all its DATs, on each platform's page. Setting them on
+  a DAT system's page sets its platform's.
+- Upgrading moves what was kept by DAT title onto the catalogue's games once, after the library is first identified:
+  wishlists, ignores, stars and ratings, files matched to a dump by hand, and each DAT's region preferences and filing.
+  What it couldn't find, and where two became one, is listed on the Tools page.
+- API: `PUT /catalogue/games/{id}/platforms/{platform}/mark`, `POST` and `DELETE …/ignore` and `GET …/about`;
+  `GET` and `PUT /marks/settings`; `GET`, `PUT` and `DELETE /platforms/{key}/preferences`; `GET` and `PUT
+  /platforms/{key}/filing` and `GET /platforms/{key}/filing/formats`; `GET /catalogue/migration`. The wishlist takes a
+  catalogue game, platform and region, and `DELETE /wishlist/{id}` takes an edition's ID too. `GET /library/editions`
+  takes `starred`.
 
 ## [0.1.0] - 2026-11-18
 

@@ -7,7 +7,7 @@
 
 @if (!InSetup)
 {
-    <p class="muted">What Romdex works through, each kind with one job: the catalogue it checks your games against, where it finds what each game is and how it looks, where new dumps come in from, and the apps it tells about your library.</p>
+    <p class="muted">What Romdex works through, each kind with one job: the catalogue that says what each game is, the verifiers that check your files, where it finds how each game looks, where new games come in from, and the apps it tells about your library.</p>
 }
 
 @if (_plugins is null)
@@ -19,26 +19,33 @@ else
     @if (_error is not null && _choosing is null && _editing is null && _removing is null) { <div class="notice error">@_error</div> }
 
     <div class="plugin-sections">
-        @Section(PluginType.Catalogue, "Catalogue",
-            "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. Your files are matched to its games by their names. The first that's on is used.",
-            "No catalogue of games yet. The DATs decide what exists, as they always have.", CatalogueStatus)
-        @Section(PluginType.Index, "Verifiers",
-            _catalogue?.Plugin is not null
-                ? "Which files are good copies: every verified dump of each system, from No-Intro and Redump DATs. Each file's checksums are checked against these, to say whether it's verified, and whether it's the game its name says. They update on the schedule in Settings, or now with Update. Where two have the same system, the first wins."
-                : "Which files are good dumps: every verified dump of each system, from No-Intro and Redump DATs. Your files are matched against these by checksum, which, until a catalogue is on, also decides what you have, what's missing and what's bad. Where two have the same system, the first wins.",
-            "No verifiers. Romdex can list your files, but can't tell what any of them are until you add one.")
-        @Section(PluginType.Metadata, "Metadata",
-            "Look up games by checksum, for the names people know them by, their covers, what they're about, their reviews and ratings, and screenshots. They only change how games are shown, never what exists or what you have. The first that knows a game is used.",
-            "None yet. Games show by their DAT names, without covers or details.")
-        @Section(PluginType.Retrieval, "Retrievers",
-            "Bring new dumps in, such as files dropped into an inbox folder. Each runs in its own container, and everything it brings is checked by its hash before it's filed.",
-            "No retrievers yet. Your library is still read, but nothing new comes in through Romdex.")
-        @Section(PluginType.Connector, "Connected apps",
-            "Apps that show your games, such as RomM, told to scan when something is filed. The first one that's on is used.",
-            "No connected apps. Games are still filed, but nothing is told about it.")
-        @Section(PluginType.Player, "Players",
-            "Play the games you have in the browser, such as with EmulatorJS. A game plays in the first that plays its system and is working.",
-            "No players. Games don't play in the browser, but still open in a connected app.")
+        @if (Shows(PluginType.Catalogue))
+        {
+            @Section(PluginType.Catalogue, "Catalogue",
+                "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. Your files are matched to its games by their names. The first that's on is used.",
+                "No catalogue yet. Romdex needs one to know what your games are: add IGDB, with a Twitch app's client ID and secret.", CatalogueStatus)
+        }
+        @if (Shows(PluginType.Index))
+        {
+            @Section(PluginType.Index, "Verifiers",
+                "Which files are good copies: every verified dump of each platform, from No-Intro and Redump DATs. Each file's checksums are checked against these, to say whether it's verified, and whether it's the game its name says. They're optional, and never decide what a game is. They update on the schedule in Settings, or now with Update. Where two have a DAT for the same platform, the newest DAT is used, then the first in order.",
+                "No verifiers. Your games are still matched by their names, but none is checked.")
+        }
+        @if (Only is null)
+        {
+            @Section(PluginType.Metadata, "Metadata",
+                "Look up games by checksum, for the names people know them by, their covers, what they're about, their reviews and ratings, and screenshots. They only change how games are shown, never what exists or what you have. The first that knows a game is used.",
+                "None yet. Games show as the catalogue has them, with its covers where it has them.")
+            @Section(PluginType.Retrieval, "Retrievers",
+                "Bring new dumps in, such as files dropped into an inbox folder. Each runs in its own container, and everything it brings is checked by its hash before it's filed.",
+                "No retrievers yet. Your library is still read, but nothing new comes in through Romdex.")
+            @Section(PluginType.Connector, "Connected apps",
+                "Apps that show your games, such as RomM, told to scan when something is filed. The first one that's on is used.",
+                "No connected apps. Games are still filed, but nothing is told about it.")
+            @Section(PluginType.Player, "Players",
+                "Play the games you have in the browser, such as with EmulatorJS. A game plays in the first that plays its system and is working.",
+                "No players. Games don't play in the browser, but still open in a connected app.")
+        }
     </div>
 
     @if (_choosing is { } type)
@@ -159,6 +166,14 @@ else
     private readonly Dictionary<string, PluginCheckResult> _checks = [];
     /// <summary>Shown in the first run's setup, which says what plugins are itself.</summary>
     [Parameter] public bool InSetup { get; set; }
+
+    /// <summary>Only this kind of plugin, as setup asks for the catalogue first; null for all of them.</summary>
+    [Parameter] public PluginType? Only { get; set; }
+
+    /// <summary>Every kind but this one, as setup shows the rest after the catalogue.</summary>
+    [Parameter] public PluginType? Except { get; set; }
+
+    private bool Shows(PluginType type) => Only is { } only ? only == type : Except != type;
 
     private PluginInfo? _removing;
     private readonly HashSet<Guid> _expanded = [];

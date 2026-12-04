@@ -27,6 +27,9 @@ public class User
 
     /// <summary>How the web app looks to them, as JSON: see <c>Appearance</c>. Empty for the default.</summary>
     public string? Appearance { get; set; }
+
+    /// <summary>Stars and ratings go on each platform's edition of a game, rather than on the game for all of them.</summary>
+    public bool RatePerPlatform { get; set; }
 }
 
 /// <summary>

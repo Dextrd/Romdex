@@ -132,6 +132,41 @@ public sealed class RomdexClient(HttpClient http)
         return response.StatusCode == System.Net.HttpStatusCode.NoContent ? null : await response.Content.ReadFromJsonAsync<ItemMark>(RomdexJson.Options, ct);
     }
 
+    /// <summary>How you star and rate games: the game for all its platforms, or each platform separately.</summary>
+    public async Task<MarkSettings> GetMarkSettingsAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<MarkSettings>($"{Api}/marks/settings", RomdexJson.Options, ct))!;
+
+    public async Task<MarkSettings> SetMarkSettingsAsync(MarkSettings settings, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync($"{Api}/marks/settings", settings, RomdexJson.Options, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<MarkSettings>(RomdexJson.Options, ct))!;
+    }
+
+    private static string GamePath(string catalogueId, string platform) =>
+        $"catalogue/games/{Uri.EscapeDataString(catalogueId)}/platforms/{Uri.EscapeDataString(platform)}";
+
+    /// <summary>Stars, unstars or rates a game on a platform, keeping it: the game's, or with each platform rated separately, the platform's.</summary>
+    public async Task<EditionMark> MarkCatalogueGameAsync(string catalogueId, string platform, SetMark change, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync($"{Api}/{GamePath(catalogueId, platform)}/mark", change, RomdexJson.Options, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<EditionMark>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>Never wants a game on a platform, or wants it again.</summary>
+    public async Task IgnoreCatalogueGameAsync(string catalogueId, string platform, bool ignore, CancellationToken ct = default)
+    {
+        using var response = ignore
+            ? await http.PostAsync($"{Api}/{GamePath(catalogueId, platform)}/ignore", null, ct)
+            : await http.DeleteAsync($"{Api}/{GamePath(catalogueId, platform)}/ignore", ct);
+        await EnsureAsync(response, ct);
+    }
+
+    /// <summary>What a game on a platform is, as far as it's been looked up, marked loading until there's no more to come.</summary>
+    public Task<GameInfo?> GetCatalogueGameInfoSoFarAsync(string catalogueId, string platform, CancellationToken ct = default) =>
+        GetOrNullAsync<GameInfo>($"{Api}/{GamePath(catalogueId, platform)}/about?partial=true", ct);
+
     public async Task<BiosList> ListBiosAsync(Guid systemId, CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<BiosList>($"{Api}/systems/{systemId}/bios", RomdexJson.Options, ct))!;
 
@@ -151,6 +186,24 @@ public sealed class RomdexClient(HttpClient http)
     public async Task<SystemPreferencesInfo> ResetSystemPreferencesAsync(Guid systemId, CancellationToken ct = default)
     {
         using var response = await http.DeleteAsync($"{Api}/systems/{systemId}/preferences", ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<SystemPreferencesInfo>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>A platform's region tiers and languages, shared by all its DATs, by its short name, such as <c>PS2</c>.</summary>
+    public async Task<SystemPreferencesInfo> GetPlatformPreferencesAsync(string platform, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<SystemPreferencesInfo>($"{Api}/platforms/{Uri.EscapeDataString(platform)}/preferences", RomdexJson.Options, ct))!;
+
+    public async Task<SystemPreferencesInfo> SetPlatformPreferencesAsync(string platform, SystemPreferences preferences, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync($"{Api}/platforms/{Uri.EscapeDataString(platform)}/preferences", preferences, RomdexJson.Options, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<SystemPreferencesInfo>(RomdexJson.Options, ct))!;
+    }
+
+    public async Task<SystemPreferencesInfo> ResetPlatformPreferencesAsync(string platform, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"{Api}/platforms/{Uri.EscapeDataString(platform)}/preferences", ct);
         await EnsureAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<SystemPreferencesInfo>(RomdexJson.Options, ct))!;
     }
@@ -262,9 +315,9 @@ public sealed class RomdexClient(HttpClient http)
 
     /// <summary>The games the library has, as the catalogue sees them; on one platform, or named as <paramref name="q"/> is.</summary>
     public async Task<LibraryEditionPage> ListLibraryEditionsAsync(string? platform = null, string? q = null, string? sort = null, bool descending = false,
-        int skip = 0, int take = 100, CancellationToken ct = default) =>
+        int skip = 0, int take = 100, bool starred = false, CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<LibraryEditionPage>(
-            $"{Api}/library/editions?skip={skip}&take={take}&descending={(descending ? "true" : "false")}"
+            $"{Api}/library/editions?skip={skip}&take={take}&descending={(descending ? "true" : "false")}{(starred ? "&starred=true" : "")}"
             + (platform is { Length: > 0 } ? $"&platform={Uri.EscapeDataString(platform)}" : "")
             + (q is { Length: > 0 } ? $"&q={Uri.EscapeDataString(q)}" : "")
             + (sort is { Length: > 0 } ? $"&sort={Uri.EscapeDataString(sort)}" : ""), RomdexJson.Options, ct))!;
@@ -539,6 +592,14 @@ public sealed class RomdexClient(HttpClient http)
     public async Task<IReadOnlyList<DownloadInfo>> DeleteIncompleteAsync(Guid dumpId, CancellationToken ct = default) =>
         await PostForAsync<List<DownloadInfo>>($"{Api}/review/dumps/{dumpId}/delete", null, ct);
 
+    /// <summary>What moving what was kept by DAT title onto the catalogue's games did; null before it's done.</summary>
+    public async Task<CatalogueMigrationSummary?> GetCatalogueMigrationAsync(CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/catalogue/migration", ct);
+        await EnsureAsync(response, ct);
+        return response.StatusCode == HttpStatusCode.NoContent ? null : await response.Content.ReadFromJsonAsync<CatalogueMigrationSummary>(RomdexJson.Options, ct);
+    }
+
     public async Task<FilingSettings> GetFilingAsync(Guid systemId, CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<FilingSettings>($"{Api}/systems/{systemId}/filing", RomdexJson.Options, ct))!;
 
@@ -552,6 +613,20 @@ public sealed class RomdexClient(HttpClient http)
     public async Task<FilingSettings> SetFilingAsync(Guid systemId, FilingSettings filing, CancellationToken ct = default)
     {
         using var response = await http.PutAsJsonAsync($"{Api}/systems/{systemId}/filing", filing, RomdexJson.Options, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<FilingSettings>(RomdexJson.Options, ct))!;
+    }
+
+    /// <summary>How a platform's arrivals are filed, by its short name, such as PS2.</summary>
+    public async Task<FilingSettings> GetPlatformFilingAsync(string platform, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<FilingSettings>($"{Api}/platforms/{Uri.EscapeDataString(platform)}/filing", RomdexJson.Options, ct))!;
+
+    public async Task<IReadOnlyList<StorageFormat>> ListPlatformStorageFormatsAsync(string platform, CancellationToken ct = default) =>
+        await http.GetFromJsonAsync<List<StorageFormat>>($"{Api}/platforms/{Uri.EscapeDataString(platform)}/filing/formats", RomdexJson.Options, ct) ?? [];
+
+    public async Task<FilingSettings> SetPlatformFilingAsync(string platform, FilingSettings filing, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync($"{Api}/platforms/{Uri.EscapeDataString(platform)}/filing", filing, RomdexJson.Options, ct);
         await EnsureAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<FilingSettings>(RomdexJson.Options, ct))!;
     }

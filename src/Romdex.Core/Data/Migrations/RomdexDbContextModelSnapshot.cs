@@ -449,6 +449,9 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<Guid>("GameId")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("IgnoredAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("PlatformId")
                         .HasColumnType("TEXT");
 
@@ -1091,6 +1094,9 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("RatePerPlatform")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Stamp")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -1200,7 +1206,13 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<Guid?>("DumpId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("TitleId")
+                    b.Property<Guid?>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("TitleId")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("UserId")
@@ -1210,7 +1222,12 @@ namespace Romdex.Core.Data.Migrations
 
                     b.HasIndex("DumpId");
 
+                    b.HasIndex("EditionId");
+
                     b.HasIndex("TitleId");
+
+                    b.HasIndex("UserId", "EditionId")
+                        .IsUnique();
 
                     b.HasIndex("UserId", "TitleId")
                         .IsUnique();
@@ -1537,11 +1554,15 @@ namespace Romdex.Core.Data.Migrations
                         .HasForeignKey("DumpId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Romdex.Core.Data.Title", null)
                         .WithMany()
                         .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Romdex.Core.Data.User", null)
                         .WithMany()

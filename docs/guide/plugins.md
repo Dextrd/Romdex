@@ -7,22 +7,22 @@ There are six kinds, and each does one job:
 
 | Kind | Its job | Without one |
 | --- | --- | --- |
-| [Catalogue](#catalogue) | Says what each game is, one entry each, asked live, such as from IGDB | The DATs name your games, as they always have |
-| [Verifiers](#verifiers) | Say which files are good dumps: every verified dump of each system, from DATs | Romdex can't tell what your files are |
-| [Metadata](#metadata) | Names, covers, screenshots and what each game is: when it came out, who made it, its reviews | Games show by their DAT names, without covers or details |
-| [Retrievers](#retrievers) | Bring new dumps in | Nothing new comes in through Romdex |
+| [Catalogue](#catalogue) | Says what each game is, one entry each, asked live, such as from IGDB | Romdex can't tell what your games are: it needs one |
+| [Verifiers](#verifiers) | Check your files by their hashes: whether each is a verified copy, and of the game and region its name says | Your games are still known by their names, but none is checked |
+| [Metadata](#metadata) | Covers, screenshots and what each game is: when it came out, who made it, its reviews | Games show as the catalogue has them, with its covers where it has them |
+| [Retrievers](#retrievers) | Bring new games in | Nothing new comes in through Romdex |
 | [Connected apps](#connected-apps) | Tell another app, such as RomM, when the library changes | Nothing else is told |
 | [Players](#players) | Play the games you have, in the browser | Games don't play in the browser |
 
-Only the verifiers decide what you have, what's missing and what's bad. The others never change that. The catalogue
-of games is new: for now it sits beside the DATs, and will take over saying what each of your games is in a later
-release, while the DATs go on saying whether each file is a good dump.
+Only the catalogue decides what a game is. The verifiers say whether each file is a good copy of it; the others never
+change either.
 
 ## Catalogue
 
-A catalogue plugin says what each game is: one entry for each game, however many DATs, regions and platforms it has,
-with where and when it came out, its other names, such as its Japanese title, and its cover. Only the first that's on
-is used.
+A catalogue plugin says what each game is: one entry for each game, however many regions and platforms it has, with
+where and when it came out, its other names, such as its Japanese title, and its cover. Romdex needs one: each file in
+your library is linked to a game by its name, searched for in the catalogue on its platform, and Search asks it for
+any game. Only the first that's on is used. Setup asks for one first.
 
 - **IGDB** (built in, off until you add it) reads [IGDB](https://www.igdb.com). It needs a Twitch app of your own: any
   Twitch account with two-factor authentication on can register one, free, at
@@ -31,60 +31,64 @@ is used.
   its client ID and client secret. Data from IGDB.com, for non-commercial use.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
-yours points to, such as a file in your library, and looks each of those up again every 30 days, after each catalogue
-update and each time the library is identified, as a task under **Activity**. A game's cover is fetched the first time
-it's shown, then kept. If IGDB is busy, what Romdex keeps stays as it is and the rest waits for next
-time. The Catalogue section under **Settings → Plugins** says how many games Romdex keeps.
+yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,
+and each time the library is identified, as a task under **Activity**. A game's cover is fetched the first time it's
+shown, then kept. If IGDB is busy, what Romdex keeps stays as it is and the rest waits for next time. The Catalogue
+section under **Settings → Plugins** says how many games Romdex keeps.
 
 A platform of IGDB's is matched to Romdex's by its names, so IGDB's *Family Computer* and *Nintendo Entertainment
 System* are both the NES.
 
+How a file is linked to its game is under [Review → Matching](review.md#matching).
+
 ## Verifiers
 
-Verifiers, also called index plugins, say which systems and dumps exist, from No-Intro's and Redump's DATs. Your files are matched against
-them by checksum. Where two have a DAT for the same system, the newest wins, by the date each was made, however each
-writes it; on the same date, the one first in order wins. A headered and a headerless DAT of a system count as the
-same system.
+Verifiers, also called index plugins, check your files. They're optional. Each reads No-Intro's or Redump's DATs, which
+list every verified dump of a platform, and checks each file's hashes against them, to say:
 
-- **DAT folder** (built in, set up from the start) reads the No-Intro and Redump DATs in your DAT folder, as Logiqx
-  XML or clrmamepro.
-- **Redump** (built in, off until you add it) downloads Redump's DATs for the disc systems you tick, from the PlayStation to the PlayStation 5 and Xbox Series X,
-  and their BIOS DATs, and checks for new ones every week. It also fetches [Retool's](https://github.com/unexpectedpanda/retool-clonelists-metadata)
-  clone lists for them, unless you turn **Retool's clone lists** off.
+- whether it's a verified copy, shown as **Verified** or **Unverified** on its game's page;
+- whether it's the game and region its name says: the hashes confirm it, or contradict it, and a file they contradict
+  waits under [Review → Matching](review.md#matching).
+
+Only where a file's name can't say which game it is does a verifier's match link it to one. Otherwise they never decide
+what a game is, and Romdex doesn't show their DATs or the names they give games. Where two have a DAT for the same
+platform, the newest wins, by the date each was made, however each writes it; on the same date, the one first in order
+wins. A headered and a headerless DAT of a platform count as the same.
+
+Verifiers update on their own schedule, under [Scheduled tasks](configuration.md#scheduled-tasks), or now with
+**Update** on each verifier; the update runs under **Activity**.
+
+- **DAT folder** (built in, set up from the start) reads the No-Intro and Redump DATs in your DAT folder, `DATS_PATH`,
+  as Logiqx XML or clrmamepro.
+- **Redump** (built in, off until you turn it on) downloads Redump's DATs for the disc systems you tick, from the
+  PlayStation to the PlayStation 5 and Xbox Series X, and their BIOS DATs, and checks for new ones every week. It also
+  fetches [Retool's](https://github.com/unexpectedpanda/retool-clonelists-metadata) clone lists for them, unless you
+  turn **Retool's clone lists** off.
 - **libretro DATs** (built in, off until you add it) downloads No-Intro's DATs for the cartridge systems you tick, from
   the copies libretro keeps for RetroArch on GitHub, and checks for new ones every week. No-Intro doesn't let its own
-  DATs be fetched automatically. libretro updates its copies every month or two, so they can trail DAT-o-MATIC's, and
-  they leave out No-Intro's parent and clone links, so a game's regions are grouped by name, and Retool's clone lists
-  join a game released under different names, unless you turn **Retool's clone lists** off. A newer DAT from
-  DAT-o-MATIC dropped into the DAT folder wins over it.
+  DATs be fetched automatically. libretro updates its copies every month or two, so they can trail DAT-o-MATIC's. A
+  newer DAT from DAT-o-MATIC dropped into the DAT folder wins over it.
 
 NES, Atari 7800 and Lynx ROMs come with a copier header in front of the game, and each tool writes its own. Romdex
-matches them by what's past the header, whatever header they have, which takes a **headerless** DAT. A headered DAT
-only matches ROMs with the very header it gives them, so both plugins leave headered DATs out unless you turn
+checks them by what's past the header, whatever header they have, which takes a **headerless** DAT. A headered DAT
+only matches ROMs with the very header it gives them, so the verifiers leave headered DATs out unless you turn
 **Leave out headered DATs** off, and their health shows *degraded*, naming them, while one is left out or in use. Get
 the headerless DAT in its place. libretro's DATs list each such game both ways, with its header and without; the
-headerless entry is taken, under the headered file's name, as emulators know it.
+headerless entry is taken.
 
-Some DATs list different dumps under one game's name, such as a pirate cartridge's releases, or a Famicom Disk System
-game as both an `.fds` and a `.qd` image. Each is kept, as one game: the first under the name, the others under their
-file's name, such as *42-in-1 (Asia) (En) (Aftermarket) (Pirate)*, or else with their format, such as
-*Akumajou Dracula (Japan) [qd]*.
-
-Redump's DATs don't say which of their entries are one game under other names, such as *Crash Twinsanity* and its
-Japanese release, *Crash Bandicoot 5*. Retool's clone lists do, and Romdex makes each such game one title. The DAT
-folder reads them too: put a list, such as `Sony - PlayStation 2 (Redump).json`, beside its DAT.
+For now, fetching and filing still go by the verifiers' DATs: what's asked for, and how a file is named when it's
+filed, are as a DAT has it. See [Downloads and filing](downloads-and-filing.md).
 
 ## Metadata
 
-Metadata plugins look up games by their checksums, for the names people know them by, their covers and where else
-they're known, such as IGDB and Wikipedia. Then, by those, what each game is, for its page. They're asked about
-games in your library, and any other game shown, and only change how those are shown. The IGDB IDs they find also
-make one game of titles on other systems whose names differ. Romdex asks them in order and puts together what each
-knows, the first to say each thing winning, until it has a cover and an ID a game's details are found by. One that
-fails is passed over. A game's version that no plugin linked to Wikipedia or IGDB borrows the IDs of the game's
-versions on other systems, Wikipedia finds a game's article by its IGDB name where Hasheous links none, and a game
-no plugin knows by its checksums gets libretro's picture of its box as its cover, when libretro thumbnails is on. Each scan that finds new games looks up their covers; **Tools → Look up missing covers** does it for
-every game in the library without one.
+Metadata plugins look up games by their checksums, for their covers and where else they're known, such as Wikipedia.
+Then, by those, what each game is, for its page: what it's about, who made it, its reviews and screenshots. They're
+asked about games in your library, and any other game shown, and only change how those are shown, never what a game
+is or what you have. A game's cover is the catalogue's; a metadata plugin's is used where the catalogue has none.
+Romdex asks them in order and puts together what each knows, the first to say each thing winning. One that fails is
+passed over. Wikipedia finds a game's article by its IGDB name where Hasheous links none, and a game no plugin knows by
+its checksums gets libretro's picture of its box as its cover, when libretro thumbnails is on. Each scan that finds new
+games looks up their covers; **Tools → Look up missing covers** does it for every game in the library without one.
 
 - **Hasheous** (built in, off until you add it) looks games up at hasheous.org, for their names, covers, a short
   description (which Hasheous has written by AI, and says so), and links to IGDB, Wikipedia and other sites. See
@@ -92,11 +96,11 @@ every game in the library without one.
 - **Wikipedia** (built in, off until you add it) adds what Wikipedia and Wikidata know to a game's page: the opening
   of its article, when it came out in each region, its developer, publisher, genres, series and credits, the
   scores in its article's review box, its age ratings, and the other games of its series that your catalogue has, on
-  any system. It finds games by the article Hasheous links them to, so
+  any platform. It finds games by the article Hasheous links them to, so
   it needs Hasheous.
 - **libretro thumbnails** (built in, off until you add it) adds a title screen and a screenshot to a game's page,
   from the pictures RetroArch uses. It finds them by the names No-Intro's and Redump's DATs give games, reading the
-  list of what libretro has for a system once a week, so it sends nothing about your library.
+  list of what libretro has for a platform once a week, so it sends nothing about your library.
 
 - **TheGamesDB** (built in, off until you add it) looks games up at thegamesdb.net, by their checksums or the ID
   Hasheous links them to, for their covers, what they're about, release date, developer, publisher, genres, ESRB
@@ -114,8 +118,8 @@ Hasheous, Wikipedia and libretro thumbnails need no account.
 
 ## Retrievers
 
-Retrievers bring dumps in, as Melodex's bring music. One can search for a game you found under
-**Search** and fetch it, or hand over files that arrived by themselves. Each runs in its own container and speaks a
+Retrievers bring games in, as Melodex's bring music. One can search for a game you ask for and
+fetch it, or hand over files that arrived by themselves. Each runs in its own container and speaks a
 small HTTP contract, so anyone can [write one](writing-a-retriever-plugin.md) in any language. Every file is checked by
 its hash before it's filed, whatever the plugin says it is.
 
@@ -147,7 +151,7 @@ Connectors tell another app, such as RomM, when the library changes. They're opt
 
 ## Players
 
-Players play the games you have in the browser. A game plays in the first one, in your order, that plays its system and
+Players play the games you have in the browser. A game plays in the first one, in your order, that plays its platform and
 is working. Romdex hands a player only verified files from your library, through signed links, and picks the BIOS a
 game needs by its checksum.
 

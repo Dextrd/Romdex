@@ -13,6 +13,17 @@
 <h1>Tools</h1>
 <p class="muted">Things you run now and then to build your library. What each does shows in Activity as it goes.</p>
 
+@if (_migration is { Notes.Count: > 0 } migration && Auth.May(UserPermissions.Settings))
+{
+    <div class="notice warning">
+        <strong>Moved to the catalogue's games</strong>, @migration.DoneAt.ToLocalTime().ToString("d"): wishlists, stars, ignores and
+        region preferences kept by DAT title now belong to the games on their platforms.
+        <ul class="small">
+            @foreach (var note in migration.Notes) { <li>@note</li> }
+        </ul>
+    </div>
+}
+
 @if (!Auth.May(UserPermissions.Scan) && !Auth.May(UserPermissions.Files))
 {
     <div class="empty card">There's nothing here you may run. The admin can give you Scan or Tidy files under Settings → Users.</div>
@@ -42,15 +53,15 @@
 @if (Auth.May(UserPermissions.Files))
 {
     <h2>Formatting</h2>
-    <p class="muted small">This moves your game files themselves, every one that matches a DAT. You see every move before it starts.</p>
+    <p class="muted small">This moves your game files themselves: for now, every one a verifier knows the hashes of. You see every move before it starts.</p>
     <div class="tool-cards">
         <button class="card tool-card" @onclick="() => _formatting = true">
             <Icon Name="format" />
             <span>
                 <strong>Format the whole library</strong>
                 <span class="muted small">
-                    Move the games you have to where the library format, under Settings → Library, puts them, renamed as the DATs
-                    name them. Also on each system's page, for its games alone.
+                    Move the games you have to where the library format, under Settings → Library, puts them, renamed as the verifiers'
+                    DATs name them. A platform can be filed its own way, on its page.
                 </span>
             </span>
         </button>
@@ -80,6 +91,23 @@
 @code {
     private bool _formatting, _busy;
     private string? _coversError;
+
+    // What moving to the catalogue's games couldn't do, or merged, for the owner to know.
+    private CatalogueMigrationSummary? _migration;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Auth.May(UserPermissions.Settings))
+            return;
+        try
+        {
+            _migration = await Api.GetCatalogueMigrationAsync();
+        }
+        catch (Exception e) when (e is HttpRequestException or RomdexApiException)
+        {
+            // Nothing to tell.
+        }
+    }
 
     // Started straight away, as there's nothing to choose; it shows in Activity.
     private async Task LookUpCoversAsync()

@@ -4,8 +4,8 @@
 @inject NavigationManager Nav
 
 @*
-    The first run, in full screen without the rest of the app: the admin account and anyone else, the ROM library and
-    DATs, plugins, API keys and webhooks, then how Romdex looks. Once the admin is made, any
+    The first run, in full screen without the rest of the app: the admin account and anyone else, the catalogue of
+    games, the ROM library, the other plugins, API keys and webhooks, then how Romdex looks. Once the admin is made, any
     step can be gone back to or skipped, by the numbers along the bottom. Everything here is in Settings later too.
 *@
 <div class="setup-page">
@@ -46,19 +46,22 @@
                 <Users />
                 break;
             case 1:
-                <FoldersStep />
-                <h2>Regions</h2>
-                <p class="muted small">Which regions you want each game in. Every system follows these unless you give it its own, on its page.</p>
-                <RegionPreferences />
+                <Plugins InSetup="true" Only="Romdex.Contracts.Plugins.PluginType.Catalogue" />
                 break;
             case 2:
-                <Plugins InSetup="true" />
+                <FoldersStep />
+                <h2>Regions</h2>
+                <p class="muted small">Which regions you want each game in. Every platform follows these unless you give it its own, on its page.</p>
+                <RegionPreferences />
                 break;
             case 3:
+                <Plugins InSetup="true" Except="Romdex.Contracts.Plugins.PluginType.Catalogue" />
+                break;
+            case 4:
                 <ApiKeys />
                 <Webhooks />
                 break;
-            case 4:
+            case 5:
                 <AppearancePanel ForEveryone="true" />
                 break;
             default:
@@ -114,8 +117,9 @@
     private static readonly Step[] Steps =
     [
         new("People", "Welcome to Romdex", "First, the admin account, which may do everything. Then add anyone else who'll use Romdex, with only what they need. Everyone signs in, even at home."),
-        new("Games", "Your games", "Where your ROM library is, and the DATs it's checked against."),
-        new("Plugins", "Plugins", "The catalogue of games your files are matched to, such as IGDB; the verifiers that check them; how new games arrive; and the apps that use your games. The DAT folder is set up already as a verifier: add others as you need them."),
+        new("Catalogue", "The catalogue of games", "Romdex knows what each of your games is from a catalogue, such as IGDB, asked live: each file is matched to a game by its name. Add one first. IGDB needs a Twitch app's client ID and secret, free from dev.twitch.tv."),
+        new("Games", "Your games", "Where your ROM library is, and the regions you want your games in."),
+        new("Plugins", "Plugins", "The verifiers that check your files are good copies, which are optional; how new games arrive; and the apps that use your games. The DAT folder is set up already as a verifier: drop No-Intro and Redump DATs into it to check your files."),
         new("API", "Apps and webhooks", "Let other apps use Romdex with API keys, and tell them when things happen with webhooks. Most people can skip this."),
         new("Look", "How Romdex looks", "For everyone, to begin with. Each person can choose their own look later, under Settings → Appearance."),
         new("Done", "All set", "That's everything for now."),

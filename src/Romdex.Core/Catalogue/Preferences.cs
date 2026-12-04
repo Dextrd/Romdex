@@ -6,8 +6,9 @@ using Romdex.Core.Library;
 namespace Romdex.Core.Catalogue;
 
 /// <summary>
-/// 1G1R preferences: everyone's default, and a system's own where it has them. Kept by system name, so they survive
-/// the system's DAT being replaced.
+/// 1G1R preferences: everyone's default, and a platform's own where it has them, shared by every DAT of the platform,
+/// such as No-Intro's and Redump's PSP. Kept by the platform's short name, such as <c>PSP</c>; a DAT system Romdex
+/// doesn't know the platform of keeps its own by its name, as every system's were before.
 /// </summary>
 public sealed class Preferences(RomdexDbContext db, LibraryViews views)
 {
@@ -15,17 +16,50 @@ public sealed class Preferences(RomdexDbContext db, LibraryViews views)
 
     private static string KeyOf(string systemName) => $"preferences:{systemName}";
 
+    private static string PlatformKeyOf(string platform) => $"preferences:platform:{platform}";
+
+    /// <summary>The platform a DAT system is of, by its short name, such as <c>PSP</c>; null for one Romdex doesn't know.</summary>
+    public static string? PlatformOf(string systemName) => KnownSystems.Find(systemName)?.Short;
+
+    /// <summary>A platform's preferences, and whether they're its own rather than the default.</summary>
+    public async Task<(SystemPreferences Preferences, bool Own)> GetPlatformAsync(string platform, CancellationToken ct) =>
+        await ReadAsync(PlatformKeyOf(platform), ct) is { } own ? (own, true) : (await GetDefaultAsync(ct), false);
+
+    /// <summary>Saves a platform's own preferences; null goes back to the default.</summary>
+    public Task SavePlatformAsync(string platform, SystemPreferences? value, CancellationToken ct) => WriteAsync(PlatformKeyOf(platform), value, ct);
+
+    /// <summary>A DAT system's own preferences, kept by its name, from before they were kept by platform.</summary>
+    internal Task<SystemPreferences?> ReadLegacyAsync(string systemName, CancellationToken ct) => ReadAsync(KeyOf(systemName), ct);
+
+    /// <summary>Saves or, with null, removes a DAT system's own preferences kept by its name.</summary>
+    internal Task SaveLegacyAsync(string systemName, SystemPreferences? value, CancellationToken ct) => WriteAsync(KeyOf(systemName), value, ct);
+
     public async Task<SystemPreferences> GetDefaultAsync(CancellationToken ct) =>
         await ReadAsync(DefaultKey, ct) ?? SystemPreferences.Default;
 
-    /// <summary>A system's preferences, and whether they're its own rather than the default.</summary>
+    /// <summary>
+    /// A system's preferences, and whether they're its own rather than the default: its platform's, or from before
+    /// they were kept by platform, its own.
+    /// </summary>
     public async Task<(SystemPreferences Preferences, bool Own)> GetAsync(string systemName, CancellationToken ct) =>
-        await ReadAsync(KeyOf(systemName), ct) is { } own ? (own, true) : (await GetDefaultAsync(ct), false);
+        ((PlatformOf(systemName) is { } platform ? await ReadAsync(PlatformKeyOf(platform), ct) : null) ?? await ReadAsync(KeyOf(systemName), ct)) is { } own
+            ? (own, true)
+            : (await GetDefaultAsync(ct), false);
 
     public Task SaveDefaultAsync(SystemPreferences value, CancellationToken ct) => WriteAsync(DefaultKey, value, ct);
 
-    /// <summary>Saves a system's own preferences; null goes back to the default.</summary>
-    public Task SaveAsync(string systemName, SystemPreferences? value, CancellationToken ct) => WriteAsync(KeyOf(systemName), value, ct);
+    /// <summary>Saves a system's own preferences, as its platform's; null goes back to the default.</summary>
+    public async Task SaveAsync(string systemName, SystemPreferences? value, CancellationToken ct)
+    {
+        if (PlatformOf(systemName) is not { } platform)
+        {
+            await WriteAsync(KeyOf(systemName), value, ct);
+            return;
+        }
+        // Its own from before goes, so it doesn't come back when the platform's are taken away.
+        await WriteAsync(KeyOf(systemName), null, ct);
+        await WriteAsync(PlatformKeyOf(platform), value, ct);
+    }
 
     /// <summary>What's wrong with some preferences, by field; empty when nothing is.</summary>
     public static Dictionary<string, string[]> Validate(SystemPreferences value)

@@ -248,6 +248,8 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
             e.HasOne<Title>().WithMany().HasForeignKey(w => w.TitleId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Dump>().WithMany().HasForeignKey(w => w.DumpId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(w => new { w.UserId, w.TitleId }).IsUnique();
+            e.HasOne<Edition>().WithMany().HasForeignKey(w => w.EditionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(w => new { w.UserId, w.EditionId }).IsUnique();
         });
 
         modelBuilder.Entity<Request>(e =>

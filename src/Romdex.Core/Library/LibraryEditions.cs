@@ -9,11 +9,12 @@ namespace Romdex.Core.Library;
 /// The library as the catalogue sees it: the games you have on each platform, each one an edition of a catalogue game,
 /// from the links between your files and the games. Only files Romdex reads count: not hidden ones, not BIOS.
 /// </summary>
-public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identifier)
+public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identifier, Preferences preferences, Marks.MarkService marks)
 {
-    // An edition you have, with what's known of your copies of it.
+    // An edition you have, with what's known of your copies of it: each copy's regions, the DATs' where they said, else
+    // the catalogue's.
     private sealed record Held(Guid EditionId, Guid GameId, string CatalogueId, string Name, string OtherNamesJson, string Platform, IReadOnlyList<string> Regions,
-        int Files, int Verified, DateTime AddedAt, bool HasCover);
+        int Files, int Verified, DateTime AddedAt, bool HasCover, IReadOnlyList<IReadOnlyList<string>> Copies);
 
     private async Task<List<Held>> HeldAsync(CancellationToken ct)
     {
@@ -21,7 +22,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
         var links = (await db.CopyLinks.AsNoTracking()
                 .Select(l => new
                 {
-                    l.Sha1, l.EditionId, l.Regions, l.Check, l.LinkedAt, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Game.OtherNamesJson,
+                    l.Sha1, l.EditionId, l.Regions, l.DatRegions, l.Check, l.LinkedAt, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Game.OtherNamesJson,
                     l.Edition.Game.CoverUrl, Platform = l.Edition.Platform!.Key,
                 })
                 .ToListAsync(ct))
@@ -29,9 +30,36 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
         return links.GroupBy(l => l.EditionId)
             .Select(g => new Held(g.Key, g.First().GameId, g.First().SourceId, g.First().Name, g.First().OtherNamesJson, g.First().Platform,
                 Order(g.SelectMany(l => l.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries))),
-                g.Count(), g.Count(l => l.Check == LinkCheck.Confirmed), g.Max(l => l.LinkedAt), g.First().CoverUrl is not null))
+                g.Count(), g.Count(l => l.Check == LinkCheck.Confirmed), g.Max(l => l.LinkedAt), g.First().CoverUrl is not null,
+                g.Select(l => FineRegions(l.DatRegions, l.Regions)).Where(r => r.Count > 0).ToList()))
             .ToList();
     }
+
+    /// <summary>
+    /// Regions as the region tiers name them: the DATs' finer ones where there are some, else each of the catalogue's
+    /// as the DATs call it, such as USA for north-america.
+    /// </summary>
+    public static IReadOnlyList<string> FineRegions(string datRegions, string regions)
+    {
+        var fine = datRegions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return fine.Length > 0 ? fine : regions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(DatRegion).ToList();
+    }
+
+    /// <summary>A catalogue region as the DATs call it, such as USA for north-america.</summary>
+    public static string DatRegion(string region) => region switch
+    {
+        Contracts.Plugins.Catalogue.CatalogueRegions.Worldwide => SystemPreferences.World,
+        Contracts.Plugins.Catalogue.CatalogueRegions.NorthAmerica => "USA",
+        Contracts.Plugins.Catalogue.CatalogueRegions.Europe => "Europe",
+        Contracts.Plugins.Catalogue.CatalogueRegions.Japan => "Japan",
+        "asia" => "Asia",
+        "australia" => "Australia",
+        "new-zealand" => "New Zealand",
+        "korea" => "Korea",
+        "china" => "China",
+        "brazil" => "Brazil",
+        _ => region,
+    };
 
     private static List<string> Order(IEnumerable<string> regions) =>
         regions.Distinct(StringComparer.Ordinal).OrderBy(r => Array.IndexOf(RegionOrder, r) is var i and >= 0 ? i : RegionOrder.Length).ThenBy(r => r, StringComparer.Ordinal).ToList();
@@ -71,9 +99,13 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
     /// The games you have, one for each platform, or on the one given: those named as <paramref name="q"/> is, in any of
     /// their names, sorted by name (the default), platform, or when the latest copy of each was added.
     /// </summary>
-    public async Task<LibraryEditionPage> EditionsAsync(string? platform, string? q, string? sort, bool descending, int skip, int take, CancellationToken ct)
+    public async Task<LibraryEditionPage> EditionsAsync(string? platform, string? q, string? sort, bool descending, int skip, int take, CancellationToken ct,
+        Guid? user = null, bool starred = false)
     {
         IEnumerable<Held> held = await HeldAsync(ct);
+        var stars = user is { } u ? await marks.StarredEditionsAsync(u, ct) : [];
+        if (starred)
+            held = held.Where(h => stars.Contains(h.EditionId));
         if (platform is { Length: > 0 })
             held = held.Where(h => h.Platform.Equals(platform, StringComparison.OrdinalIgnoreCase));
         if (Games.Key(q ?? "") is { Length: > 0 } key)
@@ -90,9 +122,34 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
         var ids = page.Select(h => h.EditionId).ToList();
         // A cover from a metadata plugin, by a DAT title that's the game on the platform, where the catalogue has none.
         var titled = (await db.DatLinks.AsNoTracking().Where(l => ids.Contains(l.EditionId)).Select(l => l.EditionId).ToListAsync(ct)).ToHashSet();
+        var released = await ReleasedAsync(ids, ct);
+        var tiers = new Dictionary<string, SystemPreferences>(StringComparer.Ordinal);
+        foreach (var shown in page.Select(h => h.Platform).Distinct())
+            tiers[shown] = (await preferences.GetPlatformAsync(shown, ct)).Preferences;
         return new LibraryEditionPage(
-            page.Select(h => new LibraryEdition(h.EditionId, h.GameId, h.Name, h.Platform, h.Regions, h.Files, h.Verified,
-                h.HasCover || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId)).ToList(),
+            page.Select(h =>
+            {
+                var (fit, missing) = LibraryViewBuilder.FitOf(released[h.EditionId].ToList(), h.Copies, tiers[h.Platform]);
+                return new LibraryEdition(h.EditionId, h.GameId, h.Name, h.Platform, h.Regions, h.Files, h.Verified,
+                    h.HasCover || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId,
+                    fit, missing, stars.Contains(h.EditionId));
+            }).ToList(),
             all.Count);
+    }
+
+    // Each edition's copies there are, by their regions: the DATs' dumps of it, and the catalogue's releases where no
+    // DAT has the region.
+    private async Task<ILookup<Guid, IReadOnlyList<string>>> ReleasedAsync(IReadOnlyCollection<Guid> editionIds, CancellationToken ct)
+    {
+        var dumps = await (from l in db.DatLinks.AsNoTracking().Where(l => editionIds.Contains(l.EditionId))
+                           join d in db.Dumps.AsNoTracking() on l.TitleId equals d.TitleId
+                           select new { l.EditionId, d.Regions }).ToListAsync(ct);
+        var releases = await db.EditionReleases.AsNoTracking().Where(r => editionIds.Contains(r.EditionId) && r.Region != null)
+            .Select(r => new { r.EditionId, r.Region }).ToListAsync(ct);
+        var fine = dumps.Select(d => (d.EditionId, Regions: (IReadOnlyList<string>)d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+            .ToList();
+        var covered = fine.SelectMany(d => d.Regions.Select(r => (d.EditionId, Coarse: LibraryIdentifier.CatalogueRegion(r)))).ToHashSet();
+        return fine.Concat(releases.Where(r => !covered.Contains((r.EditionId, r.Region))).Select(r => (r.EditionId, Regions: (IReadOnlyList<string>)[DatRegion(r.Region!)])))
+            .ToLookup(x => x.EditionId, x => x.Regions);
     }
 }

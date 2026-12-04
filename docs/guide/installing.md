@@ -29,13 +29,13 @@ Then start it:
 docker compose up -d
 ```
 
-and open `http://your-server:8788`. Setup walks you through the rest: the admin account, your library and DATs,
-and plugins.
+and open `http://your-server:8788`. Setup walks you through the rest: the admin account, the catalogue, your
+library and plugins.
 
 | Setting | What | Default |
 | --- | --- | --- |
 | `ROMS_PATH` | Your game library. Needed. | |
-| `DATS_PATH` | Your No-Intro and Redump DATs | `./dats` |
+| `DATS_PATH` | No-Intro and Redump DATs for the verifiers, optional | `./dats` |
 | `PUID`, `PGID` | The user and group that own the library, as `id` shows them. The igir worker and plugins run as them. | `1000` |
 | `ROMDEX_PORT` | The port the web app listens on | `8788` |
 | `ROMDEX_VERSION` | Which release to run, such as `0.1.0`; `latest` follows each release | `latest` |
@@ -51,7 +51,7 @@ docker compose pull && docker compose up -d
 | Folder | In the container | What it is |
 | --- | --- | --- |
 | `ROMS_PATH` | `/roms` | Your game library. The core only reads it; the igir worker files into it. |
-| `DATS_PATH` | `/dats` | No-Intro and Redump DATs, zipped or not. Romdex only reads it. |
+| `DATS_PATH` | `/dats` | No-Intro and Redump DATs for the verifiers, zipped or not; optional. Romdex only reads it. |
 | (a volume) | `/config` | Romdex's database, settings and logs. Back this up. |
 | (a volume) | `/staging` | Where dumps wait between arriving and being filed, shared by the core, the worker and the plugins. |
 

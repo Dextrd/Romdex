@@ -3,7 +3,7 @@
 A retriever is a small web service, in its own container, that brings dumps to Romdex. It can do either or both
 of these:
 
-- **search:** offer dumps of a game someone looks for under **Search**;
+- **search:** offer dumps of a game someone asks for, such as with **Get**;
 - **list:** hand over what arrived by itself, such as files dropped into a folder.
 
 Either way, it writes the files into a folder Romdex gives it, and Romdex works out what they are from their

@@ -3,8 +3,14 @@ namespace Romdex.Client;
 /// <summary>What a star or rating is on. Melodex's are songs, albums and artists; Romdex's, games.</summary>
 public enum MarkKind
 {
-    /// <summary>A game, by its title ID.</summary>
+    /// <summary>Before the catalogue, a game on one system, by its DAT title's ID.</summary>
     Game,
+
+    /// <summary>A game, for all its platforms, by Romdex's ID for it.</summary>
+    CatalogueGame,
+
+    /// <summary>A game on one platform, by Romdex's ID for the edition: when you rate each platform separately.</summary>
+    Edition,
 }
 
 /// <summary>A star or rating you've given a game in your library. Each person has their own.</summary>

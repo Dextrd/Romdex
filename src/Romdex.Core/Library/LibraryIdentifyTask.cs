@@ -8,7 +8,7 @@ namespace Romdex.Core.Library;
 /// Follows each library scan while a catalogue plugin is on, and is followed by looking up again the kept games that are
 /// due. A catalogue that can't answer stops it; the rest wait for next time.
 /// </summary>
-public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue queue) : ITaskHandler
+public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue queue, Catalogue.CatalogueMigration migration) : ITaskHandler
 {
     public const string TaskKind = "library-identify";
 
@@ -30,6 +30,11 @@ public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue 
               + (result.Error is { } error ? $"; stopped: {error}" : ""));
         // Then the kept games that are due are looked up again, for their new releases, names and covers.
         if (result.Error is null)
+        {
+            // Once, what was kept by DAT title moves onto the games just linked.
+            if (await migration.DueAsync(ct))
+                await queue.EnqueueAsync(Catalogue.CatalogueMigrationTask.TaskKind, null, ct);
             await queue.EnqueueAsync(Catalogue.CatalogueGamesRefreshTask.TaskKind, null, ct);
+        }
     }
 }

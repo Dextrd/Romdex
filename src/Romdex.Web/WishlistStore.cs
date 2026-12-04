@@ -21,7 +21,11 @@ public sealed class WishlistStore(RomdexClient api)
 
     public bool Loaded { get; private set; }
 
+    /// <summary>Whether it's on the wishlist, by its edition's ID or, before the catalogue, its title's.</summary>
     public bool Contains(Guid targetId) => _ids.Contains(targetId);
+
+    /// <summary>What an item is known by: its edition's ID, or before the catalogue, its title's.</summary>
+    public static Guid Target(WishlistItem item) => item.EditionId ?? item.TitleId ?? item.Id;
 
     public Task EnsureLoadedAsync() => _loading ??= RefreshAsync();
 
@@ -32,7 +36,7 @@ public sealed class WishlistStore(RomdexClient api)
             var wishlist = await api.GetWishlistAsync();
             Items = wishlist.Items;
             CanFetch = wishlist.CanFetch;
-            _ids = wishlist.Items.Select(i => i.TitleId).ToHashSet();
+            _ids = wishlist.Items.Select(Target).ToHashSet();
             Loaded = true;
         }
         catch (Exception e) when (e is HttpRequestException or RomdexApiException)
@@ -40,6 +44,13 @@ public sealed class WishlistStore(RomdexClient api)
             // A key without a user, which has no wishlist: nothing's on it.
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Puts a game on a platform on the wishlist, in a region or any.</summary>
+    public async Task AddAsync(string catalogueId, string platform, string? region)
+    {
+        await api.AddToWishlistAsync(new AddToWishlist(CatalogueId: catalogueId, Platform: platform, Region: region));
+        await RefreshAsync();
     }
 
     public async Task AddAsync(Guid titleId, Guid? dumpId = null)
@@ -53,7 +64,7 @@ public sealed class WishlistStore(RomdexClient api)
     {
         await api.RemoveFromWishlistAsync(targetId);
         _ids.Remove(targetId);
-        Items = Items.Where(i => i.TitleId != targetId).ToList();
+        Items = Items.Where(i => Target(i) != targetId).ToList();
         Changed?.Invoke();
     }
 }

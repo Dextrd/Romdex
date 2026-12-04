@@ -87,6 +87,8 @@ builder.Services.AddScoped<LibraryEditions>();
 builder.Services.AddScoped<GamePages>();
 builder.Services.AddScoped<EditionDumps>();
 builder.Services.AddScoped<ITaskHandler, LibraryIdentifyTask>();
+builder.Services.AddScoped<ITaskHandler, Romdex.Core.Catalogue.CatalogueMigrationTask>();
+builder.Services.AddScoped<Romdex.Core.Catalogue.CatalogueMigration>();
 builder.Services.AddScoped<ITaskHandler, ArtLookupTask>();
 builder.Services.AddSingleton<CoverCache>();
 builder.Services.AddSingleton<GameDetailsCache>();

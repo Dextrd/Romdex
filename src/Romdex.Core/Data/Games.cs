@@ -73,6 +73,10 @@ public class Edition
     public Game? Game { get; set; }
     public Guid PlatformId { get; set; }
     public Platform? Platform { get; set; }
+
+    /// <summary>When someone said never to want it, such as for Get on everything you wish for.</summary>
+    public DateTime? IgnoredAt { get; set; }
+
     public List<EditionRelease> Releases { get; set; } = [];
 }
 

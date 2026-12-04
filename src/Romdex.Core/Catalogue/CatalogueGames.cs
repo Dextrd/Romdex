@@ -197,6 +197,23 @@ public sealed class CatalogueGames
         return await db.Games.Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => (Guid?)g.Id).FirstAsync(ct);
     }
 
+    /// <summary>
+    /// Romdex's ID for a game on a platform, keeping the game when it isn't kept: what a wishlist entry, a star or an
+    /// ignore points to. Null when there's no such game, it isn't on the platform, or no catalogue plugin is on.
+    /// </summary>
+    /// <param name="platform">The platform's short name, such as <c>PS2</c>.</param>
+    public async Task<Guid?> EditionAsync(string catalogueId, string platform, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return null;
+        var kept = await db.Editions.AsNoTracking()
+            .Where(e => e.Game!.Scheme == plugin.Scheme && e.Game.SourceId == catalogueId && e.Platform!.Key == platform).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+        if (kept is not null || await KeepAsync(catalogueId, ct) is null)
+            return kept;
+        return await db.Editions.AsNoTracking()
+            .Where(e => e.Game!.Scheme == plugin.Scheme && e.Game.SourceId == catalogueId && e.Platform!.Key == platform).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+    }
+
     /// <summary>What looking kept games up again did.</summary>
     /// <param name="LookedUp">Games looked up again.</param>
     /// <param name="Gone">Games the catalogue no longer has: kept as they were, as something points to them.</param>

@@ -11,7 +11,7 @@
             <div class="tile-wrap" @key="edition.EditionId">
                 <a class="tile game-tile owned" href="@Href(edition)" title="@($"{edition.Name} · {Verification(edition)}")">
                     <Cover Url="@edition.Cover" />
-                    <div class="tile-name"><span class="tile-name-text">@edition.Name</span></div>
+                    <div class="tile-name"><span class="tile-name-text">@edition.Name</span><RegionDot Fit="edition.Fit" WantedMissing="edition.WantedMissing" /></div>
                     <div class="small tile-sub">
                         <span class="tile-status">@Verification(edition)</span>@(ShowPlatform ? $" · {edition.Platform}" : "")@(edition.Regions.Count > 0 ? $" · {Regions.Short(edition.Regions)}" : "")
                     </div>
@@ -36,7 +36,7 @@ else
                 @foreach (var edition in Editions)
                 {
                     <tr @key="edition.EditionId">
-                        <td><a class="game-name" href="@Href(edition)"><Cover Url="@edition.Cover" /><span>@edition.Name</span></a></td>
+                        <td><a class="game-name" href="@Href(edition)"><Cover Url="@edition.Cover" /><span>@edition.Name<RegionDot Fit="edition.Fit" WantedMissing="edition.WantedMissing" /></span></a></td>
                         @if (ShowPlatform)
                         {
                             <td class="hide-narrow small nowrap"><a class="muted" href="platforms/@Uri.EscapeDataString(edition.Platform)">@edition.Platform</a></td>
