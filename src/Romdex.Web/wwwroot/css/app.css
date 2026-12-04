@@ -2023,3 +2023,10 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
 .edition-head { display: flex; gap: 1.25rem; align-items: flex-end; margin-bottom: 1rem; }
 .edition-cover { width: 140px; flex: none; }
 @media (max-width: 640px) { .edition-cover { width: 96px; } }
+.platform-switch { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem 0 .5rem; }
+.platform-link {
+    padding: .15rem .7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+    color: var(--text); text-decoration: none; font-size: .85rem;
+}
+.platform-link:hover { border-color: var(--accent); }
+.platform-link.active { border-color: var(--accent); color: var(--accent); }

@@ -10,6 +10,16 @@
 
 <h1>Search</h1>
 
+@if (_catalogue is null)
+{
+    <Loading />
+}
+else if (_catalogue == true)
+{
+    <CatalogueSearch Query="@QueryParameter" />
+}
+else
+{
 <div class="toolbar">
     <input class="search-box" type="search" placeholder="Search every game the DATs list" aria-label="Search" value="@_query" @oninput="TypedAsync" @ref="_box" />
     @if (_systems.Count > 1)
@@ -100,6 +110,7 @@ else
         </div>
     }
 }
+}
 
 @code {
     private const int PageSize = 100;
@@ -109,6 +120,7 @@ else
     [SupplyParameterFromQuery(Name = "q")] public string? QueryParameter { get; set; }
 
     private ElementReference _box;
+    private bool _focused;
     private bool _loaded;
     private IReadOnlyList<SystemSummary> _systems = [];
     private IReadOnlyDictionary<Guid, string> _names = new Dictionary<Guid, string>();
@@ -132,8 +144,14 @@ else
     // Getting a game asks the retrievers that search for it.
     private bool CanGet => Auth.May(UserPermissions.Download);
 
+    // Whether a catalogue plugin is on, when Search asks it live; null until known.
+    private bool? _catalogue;
+
     protected override async Task OnInitializedAsync()
     {
+        _catalogue = (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
+        if (_catalogue == true)
+            return;
         _systems = await Api.ListSystemsAsync();
         _names = _systems.ToDictionary(s => s.Id, s => s.Name);
         _short = _systems.ToDictionary(s => s.Id, Format.Short);
@@ -145,8 +163,11 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (_catalogue == false && !_focused)
+        {
+            _focused = true;
             await _box.FocusAsync();
+        }
     }
 
     private string Short(Guid systemId) => _short.GetValueOrDefault(systemId) ?? "";

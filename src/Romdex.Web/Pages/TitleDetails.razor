@@ -350,8 +350,17 @@ else
         _links = await Api.ListLinksAsync(Id);
     }
 
+    // Whether a catalogue plugin is on, when a DAT title linked to a game is shown as the game's page; null until known.
+    private bool? _catalogue;
+
     protected override async Task OnParametersSetAsync()
     {
+        _catalogue ??= (await Api.GetCatalogueOfGamesAsync()).Plugin is not null;
+        if (_catalogue == true && await Api.GetTitleGameAsync(Id) is { } game)
+        {
+            Nav.NavigateTo($"games/{Uri.EscapeDataString(game.CatalogueId)}/{Uri.EscapeDataString(game.Platform)}", replace: true);
+            return;
+        }
         // The same game on another system is mostly the same page: what's known of it stays until this version's is in,
         // rather than the page emptying while it's fetched. Another game starts afresh.
         var sameGame = _title?.Versions?.Any(v => v.Id == Id) == true;

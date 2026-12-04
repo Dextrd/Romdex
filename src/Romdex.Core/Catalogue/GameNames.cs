@@ -43,6 +43,19 @@ public sealed partial class GameNames
         }
     }
 
+    /// <summary>A kept game's other names, from their JSON, as they're written.</summary>
+    public static IReadOnlyList<string> OtherNames(string otherNamesJson)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<CatalogueName>>(otherNamesJson, Json)?.Select(n => n.Name).ToList() ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>Its names as <see cref="Games.Key"/> has them.</summary>
     public IReadOnlySet<string> Keys => _keys;
 

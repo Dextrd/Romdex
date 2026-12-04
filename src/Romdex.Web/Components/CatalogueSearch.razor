@@ -1,0 +1,192 @@
+@inject RomdexClient Api
+@inject NavigationManager Nav
+@inject GameLayout Layout
+
+@*
+    Search while a catalogue plugin is on: the catalogue of games asked live, such as IGDB, for any game whether or not
+    you have it, on one platform or any. Each game you have is in full colour; one you don't is faded. Each leads to its
+    page on a platform: the one searched on, else one you have it on, else the first it came out on.
+*@
+<div class="toolbar">
+    <input class="search-box" type="search" placeholder="Search every game the catalogue has" aria-label="Search" value="@_query" @oninput="TypedAsync" @ref="_box" />
+    @if (_platforms.Count > 1)
+    {
+        <select aria-label="Platform" @onchange="PlatformAsync">
+            <option value="" selected="@(_platform is null)">All platforms</option>
+            @foreach (var platform in _platforms)
+            {
+                <option value="@platform.Key" selected="@(_platform == platform.Key)">@platform.Name</option>
+            }
+        </select>
+    }
+</div>
+
+@if (_error is not null)
+{
+    <div class="notice error">@_error</div>
+}
+else if (_searching && _games is null)
+{
+    <Loading />
+}
+else if (_games is null)
+{
+    <div class="empty card">Search for any game the catalogue has, whether or not it's in your library, and open it to see its verified copies and get one.</div>
+}
+else if (_games.Count == 0)
+{
+    <div class="empty card">No games match@(_platform is not null ? " on this platform" : "").</div>
+}
+else
+{
+    <div class="toolbar">
+        <span class="muted small">@Format.Count(_games.Count, "game", "games")@(_games.Count >= Limit ? ", the closest" : "")</span>
+        <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
+    </div>
+    @if (_layout == GameLayout.Grid)
+    {
+        <div class="tiles game-tiles">
+            @foreach (var game in _games)
+            {
+                var have = Have(game);
+                <div class="tile-wrap" @key="game.Id">
+                    <a class="tile game-tile @(have ? "owned" : "missing")" href="@Href(game)" title="@($"{game.Name} · {(have ? "In your library" : "Not in your library")}")">
+                        <Cover Url="@game.Cover" />
+                        <div class="tile-name"><span class="tile-name-text">@game.Name</span></div>
+                        <div class="small tile-sub">@Sub(game)</div>
+                    </a>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="card">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Game</th>
+                        <th class="hide-narrow">Platforms</th>
+                        <th class="hide-narrow num">Year</th>
+                        <th>In your library</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var game in _games)
+                    {
+                        var have = Have(game);
+                        <tr @key="game.Id">
+                            <td><a class="game-name" href="@Href(game)"><Cover Url="@game.Cover" /><span>@game.Name</span></a></td>
+                            <td class="hide-narrow small">
+                                @foreach (var platform in game.Platforms)
+                                {
+                                    <a class="@((game.Have ?? []).Contains(platform) ? "" : "muted")" href="@PageOf(game, platform)">@platform</a><span class="sep"> </span>
+                                }
+                            </td>
+                            <td class="hide-narrow num muted small">@Year(game)</td>
+                            <td><span class="badge @(have ? "owned" : "missing")">@(have ? string.Join(", ", game.Have!) : "Missing")</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    // As many as the catalogue gives for a search: the closest, as it judges.
+    private const int Limit = 50;
+
+    [Parameter] public string? Query { get; set; }
+
+    private ElementReference _box;
+    private IReadOnlyList<CataloguePlatformInfo> _platforms = [];
+    private IReadOnlyList<CatalogueGameResult>? _games;
+    private string _query = "";
+    private string? _platform;
+    private string? _error;
+    private string _layout = GameLayout.Grid;
+    private bool _searching;
+    private int _search;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _layout = await Layout.GetAsync();
+        _query = Query ?? "";
+        try
+        {
+            _platforms = await Api.ListCataloguePlatformsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // Searched on any platform.
+        }
+        await SearchAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _box.FocusAsync();
+    }
+
+    private static bool Have(CatalogueGameResult game) => game.Have is { Count: > 0 };
+
+    private string Href(CatalogueGameResult game) =>
+        PageOf(game, _platform is { } searched && game.Platforms.Contains(searched) ? searched : game.Have?.FirstOrDefault() ?? game.Platforms[0]);
+
+    private static string PageOf(CatalogueGameResult game, string platform) => $"games/{Uri.EscapeDataString(game.Id)}/{Uri.EscapeDataString(platform)}";
+
+    private static string? Year(CatalogueGameResult game) => game.FirstReleased is { Length: >= 4 } date ? date[..4] : null;
+
+    private static string Sub(CatalogueGameResult game) =>
+        string.Join(" · ", new[] { Year(game), string.Join(", ", game.Platforms.Take(4)) + (game.Platforms.Count > 4 ? "…" : "") }.Where(s => !string.IsNullOrEmpty(s)));
+
+    // Typing searches once it pauses, and the address keeps the search so it can be shared or gone back to.
+    private async Task TypedAsync(ChangeEventArgs e)
+    {
+        _query = e.Value as string ?? "";
+        var search = ++_search;
+        await Task.Delay(400);
+        if (search != _search)
+            return;
+        Nav.NavigateTo(_query.Trim().Length == 0 ? "search" : $"search?q={Uri.EscapeDataString(_query.Trim())}", replace: true);
+        await SearchAsync();
+    }
+
+    private Task PlatformAsync(ChangeEventArgs e)
+    {
+        _platform = e.Value as string is { Length: > 0 } key ? key : null;
+        return SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        _error = null;
+        var query = _query.Trim();
+        if (query.Length == 0)
+        {
+            _games = null;
+            return;
+        }
+        var search = ++_search;
+        _searching = true;
+        try
+        {
+            var found = await Api.SearchCatalogueOfGamesAsync(query, _platform, Limit);
+            // A search begun since this one is the one shown. A game on none of Romdex's platforms has no page.
+            if (search == _search)
+                _games = found.Where(g => g.Platforms.Count > 0).ToList();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            if (search == _search)
+                _error = $"Couldn't search the catalogue: {e.Message}";
+        }
+        finally
+        {
+            if (search == _search)
+                _searching = false;
+        }
+    }
+}

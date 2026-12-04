@@ -29,37 +29,81 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
         if (editions.Count == 0)
             return 0;
         var linked = (await db.DatLinks.AsNoTracking().Select(l => l.TitleId).ToListAsync(ct)).ToHashSet();
-        var systems = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
-            .Select(s => (s.Id, Platform: KnownSystems.Find(s.Name)?.Short)).Where(s => s.Platform is not null)
-            .ToLookup(s => s.Platform!, s => s.Id);
         var added = 0;
         foreach (var platform in editions.GroupBy(e => e.Key))
         {
-            var systemIds = systems[platform.Key].ToList();
-            if (systemIds.Count == 0)
+            if (await IndexAsync(platform.Key, ct) is not { } index)
                 continue;
-            // The platform's titles by their names' keys and words, so each edition finds its own without reading them all.
-            var titles = await db.Titles.AsNoTracking().Where(t => systemIds.Contains(t.SystemId)).Select(t => new { t.Id, t.Name }).ToListAsync(ct);
-            var byKey = titles.ToLookup(t => Games.Key(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal);
-            var byWords = titles.ToLookup(t => GameNames.Words(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal);
             foreach (var edition in platform)
-            {
-                var names = GameNames.Of(edition.Name, edition.OtherNamesJson);
-                var found = names.Keys.SelectMany(k => byKey[k]).Concat(names.WordSets.SelectMany(w => byWords[w])).ToHashSet();
-                if (edition.Igdb is { } igdb)
-                    found.UnionWith((await db.DumpArt.AsNoTracking().Where(a => a.IdsJson.Contains(igdb))
-                            .Join(db.Dumps.Where(d => systemIds.Contains(d.SystemId)), a => a.DumpId, d => d.Id, (a, d) => new { d.TitleId, a.IdsJson })
-                            .ToListAsync(ct))
-                        .Where(a => Igdb(a.IdsJson) == igdb).Select(a => a.TitleId));
-                foreach (var titleId in found.Where(linked.Add))
+                foreach (var titleId in (await index.FindAsync(edition.Name, edition.OtherNamesJson, edition.Igdb, ct)).Where(linked.Add))
                 {
                     db.DatLinks.Add(new DatLink { TitleId = titleId, EditionId = edition.Id });
                     added++;
                 }
-            }
         }
         await db.SaveChangesAsync(ct);
         return added;
+    }
+
+    /// <summary>
+    /// The DAT titles that are a game on a platform, by its names or its IGDB ID, as linking finds them, without linking
+    /// them: for a game Romdex doesn't keep. Empty when no DAT has the platform.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> FindTitlesAsync(string platform, string name, string otherNamesJson, string? igdb, CancellationToken ct) =>
+        await IndexAsync(platform, ct) is { } index ? (await index.FindAsync(name, otherNamesJson, igdb, ct)).ToList() : [];
+
+    // A platform's titles by their names' keys and words, so each game finds its own without reading them all.
+    private async Task<TitleIndex?> IndexAsync(string platform, CancellationToken ct)
+    {
+        var systemIds = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
+            .Where(s => KnownSystems.Find(s.Name)?.Short == platform).Select(s => s.Id).ToList();
+        if (systemIds.Count == 0)
+            return null;
+        var titles = await db.Titles.AsNoTracking().Where(t => systemIds.Contains(t.SystemId)).Select(t => new { t.Id, t.Name }).ToListAsync(ct);
+        return new TitleIndex(db, systemIds,
+            titles.ToLookup(t => Games.Key(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal),
+            titles.ToLookup(t => GameNames.Words(DumpNames.Display(t.Name)), t => t.Id, StringComparer.Ordinal));
+    }
+
+    private sealed record TitleIndex(RomdexDbContext Db, List<Guid> SystemIds, ILookup<string, Guid> ByKey, ILookup<string, Guid> ByWords)
+    {
+        public async Task<HashSet<Guid>> FindAsync(string name, string otherNamesJson, string? igdb, CancellationToken ct)
+        {
+            var names = GameNames.Of(name, otherNamesJson);
+            var found = names.Keys.SelectMany(k => ByKey[k]).Concat(names.WordSets.SelectMany(w => ByWords[w])).ToHashSet();
+            if (igdb is not null)
+                found.UnionWith((await Db.DumpArt.AsNoTracking().Where(a => a.IdsJson.Contains(igdb))
+                        .Join(Db.Dumps.Where(d => SystemIds.Contains(d.SystemId)), a => a.DumpId, d => d.Id, (a, d) => new { d.TitleId, a.IdsJson })
+                        .ToListAsync(ct))
+                    .Where(a => Igdb(a.IdsJson) == igdb).Select(a => a.TitleId));
+            return found;
+        }
+    }
+
+    /// <summary>
+    /// The dumps of DAT titles, the ones your tiers want first, each with the title it's of; and the DATs' regions they're from.
+    /// </summary>
+    public async Task<(IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> Titles, IReadOnlyList<string> Regions)> DumpsAsync(
+        IReadOnlyCollection<Guid> titleIds, CancellationToken ct)
+    {
+        var dumps = new List<DumpView>();
+        var preferred = new HashSet<Guid>();
+        var titleOf = new Dictionary<Guid, Guid>();
+        if (titleIds.Count > 0)
+        {
+            var systemIds = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).Select(t => t.SystemId).Distinct().ToListAsync(ct);
+            foreach (var systemId in systemIds)
+                if (await views.GetAsync(systemId, ct) is { } view)
+                    foreach (var title in titleIds.Select(view.ById.GetValueOrDefault).OfType<TitleView>())
+                    {
+                        dumps.AddRange(title.Dumps);
+                        foreach (var dump in title.Dumps)
+                            titleOf.TryAdd(dump.Id, title.Id);
+                        preferred.UnionWith(title.Dumps.Where(d => d.Release == title.Preferred.Release).Select(d => d.Id));
+                    }
+        }
+        var ordered = dumps.DistinctBy(d => d.Id).OrderBy(d => !preferred.Contains(d.Id)).ThenBy(d => d.Tier).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return (await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct), titleOf, ordered.SelectMany(d => d.Regions).ToList());
     }
 
     /// <summary>
@@ -75,25 +119,11 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
         if (edition is null)
             return null;
         var titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
-        var dumps = new List<DumpView>();
-        var preferred = new HashSet<Guid>();
-        if (titleIds.Count > 0)
-        {
-            var systemIds = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).Select(t => t.SystemId).Distinct().ToListAsync(ct);
-            foreach (var systemId in systemIds)
-                if (await views.GetAsync(systemId, ct) is { } view)
-                    foreach (var title in titleIds.Select(view.ById.GetValueOrDefault).OfType<TitleView>())
-                    {
-                        dumps.AddRange(title.Dumps);
-                        preferred.UnionWith(title.Dumps.Where(d => d.Release == title.Preferred.Release).Select(d => d.Id));
-                    }
-        }
-        var ordered = dumps.DistinctBy(d => d.Id).OrderBy(d => !preferred.Contains(d.Id)).ThenBy(d => d.Tier).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var (dumps, _, datRegions) = await DumpsAsync(titleIds, ct);
         var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString())).ToList();
         return new EditionDumpList(edition.Id, edition.GameId, edition.Key,
-            await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct), releases,
-            Regions(releases.Select(r => r.Region).OfType<string>(), ordered.SelectMany(d => d.Regions)),
+            dumps, releases, Regions(releases.Select(r => r.Region).OfType<string>(), datRegions),
             edition.Name, Api.LibraryEndpoints.EditionCoverPath(edition.Id));
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Romdex.Client;
@@ -254,9 +255,37 @@ public sealed class CatalogueGames
                 VersionOfGameId = (SELECT v.Id FROM Games v WHERE v.Scheme = Games.Scheme AND v.SourceId = Games.VersionOfSourceId);
             """, ct);
 
+    /// <summary>A cover's address, when it's one Romdex fetches: only https, so a plugin can't point Romdex at a file or another scheme.</summary>
+    public static string? SafeCover(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var cover) && cover.Scheme == Uri.UriSchemeHttps ? cover.AbsoluteUri : null;
+
+    // The covers of games searched for or looked up and not kept, by scheme and ID, so their pictures needn't ask again.
+    // Forgotten all at once when it gets big.
+    private static readonly ConcurrentDictionary<string, string?> SeenCovers = new(StringComparer.Ordinal);
+    private const int SeenCoversMost = 5000;
+
+    /// <summary>
+    /// Where a game's cover is: a kept game's, else one a search found, else looked up live. Null when it has none, the
+    /// catalogue doesn't have the game, or none is on.
+    /// </summary>
+    public async Task<string?> CoverUrlAsync(string id, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return null;
+        if (await db.Games.AsNoTracking().Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => new { g.CoverUrl }).FirstOrDefaultAsync(ct) is { } kept)
+            return kept.CoverUrl;
+        if (SeenCovers.TryGetValue($"{plugin.Scheme}:{id}", out var seen))
+            return seen;
+        return await LookUpAsync(id, ct) is { } found ? SafeCover(found.Game.Cover) : null;
+    }
+
     // Each game with the platforms of Romdex's it came out on, and whether Romdex keeps it.
     private async Task<IReadOnlyList<FoundGame>> DescribeAsync(string scheme, IReadOnlyList<CatalogueGame> games, CancellationToken ct)
     {
+        if (SeenCovers.Count > SeenCoversMost)
+            SeenCovers.Clear();
+        foreach (var game in games)
+            SeenCovers[$"{scheme}:{game.Id}"] = SafeCover(game.Cover);
         var platformIds = games.SelectMany(g => g.Releases).Select(r => r.PlatformId).Distinct().ToList();
         var platforms = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && platformIds.Contains(s.SourceId))
             .Select(s => new { s.SourceId, s.Platform!.Key }).ToDictionaryAsync(s => s.SourceId, s => s.Key, StringComparer.Ordinal, ct);
@@ -297,7 +326,7 @@ public sealed class CatalogueGames
             row.OtherNamesJson = JsonSerializer.Serialize(game.OtherNames ?? [], Json);
             row.ChangedAt = game.Changed?.UtcDateTime;
             // Only an https address is fetched: a plugin can't point Romdex at a file or another scheme.
-            row.CoverUrl = Uri.TryCreate(game.Cover, UriKind.Absolute, out var cover) && cover.Scheme == Uri.UriSchemeHttps ? cover.AbsoluteUri : null;
+            row.CoverUrl = SafeCover(game.Cover);
             row.LookedUpAt = now;
 
             var externalIds = (game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0)

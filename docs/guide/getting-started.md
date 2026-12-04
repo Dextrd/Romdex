@@ -75,9 +75,19 @@ With a catalogue plugin on, such as IGDB, the Library is what you have as the ca
 every platform you have a game on, with how many games and how many of those have a verified copy; each opens its
 games. **Games** lists every game you have, one for each platform, with its cover, the regions your copies are from,
 and **Verified** where a verifier vouches for one of them or **Unverified** where none does, such as a translation.
-Search finds a game by any of its names, such as its Japanese title. A game opens its page, with its regions: the
-catalogue's and the verifiers' together, each verified region, such as France, under the catalogue's, such as Europe.
-A game's cover is the catalogue's, or, where it has none, a metadata plugin's.
+Search finds a game by any of its names, such as its Japanese title. A game's cover is the catalogue's, or, where it
+has none, a metadata plugin's.
+
+A game's page is the game on one platform, whether you have it or not, with links to it on the other platforms it
+came out on. **Your copies** lists your files of it, each **Verified**, **Unverified**, or **Disagrees** where its
+hashes say it's something else, which [Review](review.md#matching) lists. **Regions** are the catalogue's and the
+verifiers' together, each verified region, such as France, under the catalogue's, such as Europe, with when it came
+out there. **Verified copies** are the dumps the verifiers list of it, the ones your region tiers want first, each
+opening to its files and checksums; **You have it** marks yours, and **Get** asks for one you don't.
+
+With a catalogue plugin on, **Search** asks the catalogue live, such as IGDB: any game it has, whether or not you
+have it, on one platform or any. A game you have is in full colour, one you don't is faded, and each opens its page.
+A page from before, such as a DAT dump's in Review or Activity, opens its game's page where the dump is of a game.
 
 The button with three lines sorts a tab, and the one beside it reverses the order: systems by name, games owned or
 missing, how complete, partial or bad, or how many games their DAT has; games by name, system, region dot or status,

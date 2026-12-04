@@ -295,6 +295,40 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<List<CatalogueGameResult>>(RomdexJson.Options, ct))!;
     }
 
+    /// <summary>Romdex's platforms the catalogue of games has: what searching it can be narrowed to.</summary>
+    public async Task<IReadOnlyList<CataloguePlatformInfo>> ListCataloguePlatformsAsync(CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<List<CataloguePlatformInfo>>($"{Api}/catalogue/platforms", RomdexJson.Options, ct))!;
+
+    /// <summary>A game on one platform, whether or not you have it; null when there's no such game, or it isn't on the platform.</summary>
+    public async Task<CatalogueGamePage?> GetCatalogueGamePageAsync(string id, string platform, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/catalogue/games/{Uri.EscapeDataString(id)}/platforms/{Uri.EscapeDataString(platform)}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<CatalogueGamePage>(RomdexJson.Options, ct);
+    }
+
+    /// <summary>The catalogue's game a DAT title is, on its platform; null when it isn't linked to one.</summary>
+    public async Task<TitleGame?> GetTitleGameAsync(Guid titleId, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/titles/{titleId}/game", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<TitleGame>(RomdexJson.Options, ct);
+    }
+
+    /// <summary>A game Romdex keeps, on one platform, by Romdex's ID for it there; null when there's no such edition.</summary>
+    public async Task<CatalogueGamePage?> GetEditionPageAsync(Guid id, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"{Api}/editions/{id}", ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+        await EnsureAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<CatalogueGamePage>(RomdexJson.Options, ct);
+    }
+
     /// <summary>One game in the catalogue of games, looked up live; null when it doesn't have it.</summary>
     public async Task<CatalogueGameResult?> LookUpCatalogueGameAsync(string id, CancellationToken ct = default)
     {

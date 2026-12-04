@@ -386,7 +386,9 @@ public sealed record LibraryPlatform(string Key, string Name, int Games, int Ver
 /// <param name="Files">Your files of it.</param>
 /// <param name="Verified">Of those, how many a verifier vouches for.</param>
 /// <param name="Cover">Where its cover is, relative to the app's base; null when nothing has one.</param>
-public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, string Platform, IReadOnlyList<string> Regions, int Files, int Verified, string? Cover);
+/// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's: what its page is found by.</param>
+public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, string Platform, IReadOnlyList<string> Regions, int Files, int Verified, string? Cover,
+    string CatalogueId = "");
 
 /// <summary>A page of the games you have.</summary>
 public sealed record LibraryEditionPage(IReadOnlyList<LibraryEdition> Items, int Total);
@@ -406,8 +408,47 @@ public sealed record CatalogueOfGames(string? Plugin, int Kept, int Platforms);
 /// <param name="OtherNames">Its other names, such as its Japanese title.</param>
 /// <param name="Releases">Where and when it came out, by the catalogue's platform IDs.</param>
 /// <param name="KeptId">Romdex's ID for it, when Romdex keeps it.</param>
+/// <param name="Cover">Where its cover is, relative to the app's base; null when the catalogue has none.</param>
+/// <param name="Have">The platforms you have it on, by their short names; empty when none.</param>
 public sealed record CatalogueGameResult(string Id, string Name, string Kind, IReadOnlyList<string> Platforms, string? FirstReleased,
-    IReadOnlyList<string> OtherNames, IReadOnlyList<CatalogueGameRelease> Releases, Guid? KeptId);
+    IReadOnlyList<string> OtherNames, IReadOnlyList<CatalogueGameRelease> Releases, Guid? KeptId, string? Cover = null, IReadOnlyList<string>? Have = null);
+
+/// <summary>One of Romdex's platforms the catalogue has.</summary>
+/// <param name="Key">Its short name, such as <c>PS2</c>.</param>
+public sealed record CataloguePlatformInfo(string Key, string Name);
+
+/// <summary>
+/// A game on one platform, whether or not you have it: what the catalogue says of it, the verifiers' dumps of it, and
+/// your copies of it.
+/// </summary>
+/// <param name="CatalogueId">The catalogue's ID for the game, such as IGDB's.</param>
+/// <param name="Kind">What sort of game it is, such as <c>Game</c> or <c>Dlc</c>.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+/// <param name="Platforms">Every platform of Romdex's it came out on, by short name: each has a page.</param>
+/// <param name="Cover">Where its cover is, relative to the app's base: 404 there when nothing has one.</param>
+/// <param name="Releases">Where and when it came out on the platform.</param>
+/// <param name="Regions">Its regions, the catalogue's and the DATs' combined.</param>
+/// <param name="Dumps">The verifiers' dumps of it, the ones your tiers want first; empty when no DAT lists it.</param>
+/// <param name="DumpTitles">The DAT title each dump is of: what getting it asks for.</param>
+/// <param name="Copies">Your files of it.</param>
+/// <param name="GameId">Romdex's ID for the game, when Romdex keeps it.</param>
+/// <param name="EditionId">Romdex's ID for it on the platform, when Romdex keeps it.</param>
+public sealed record CatalogueGamePage(string CatalogueId, string Name, string Kind, IReadOnlyList<string> OtherNames, string Platform, string PlatformName,
+    IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
+    IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null);
+
+/// <summary>The catalogue's game a DAT title is, on its platform.</summary>
+/// <param name="CatalogueId">The catalogue's ID for the game.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+public sealed record TitleGame(string CatalogueId, string Platform, Guid EditionId);
+
+/// <summary>One of your files of a game.</summary>
+/// <param name="Regions">The catalogue's regions it's from; empty when no one knows.</param>
+/// <param name="DatRegions">The DATs' finer regions it's from, such as <c>France</c>.</param>
+/// <param name="Method">How it was linked: <c>Name</c>, <c>Dat</c>, <c>Retriever</c> or <c>Person</c>.</param>
+/// <param name="Check">What its hashes say: <c>Confirmed</c>, <c>Contradicted</c> or <c>Unchecked</c>.</param>
+/// <param name="CheckedAs">For a contradicted link, what the hashes say it is.</param>
+public sealed record GameCopy(Guid FileId, string Path, IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions, string Method, string Check, string? CheckedAs);
 
 /// <summary>A game coming out on one platform, in one region.</summary>
 /// <param name="PlatformId">The catalogue's ID for the platform.</param>

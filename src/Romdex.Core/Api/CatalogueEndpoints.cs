@@ -266,15 +266,16 @@ public static class CatalogueEndpoints
             .WithSummary("The catalogue of games in use, which is asked live, how many games Romdex keeps from it (those something of yours "
                          + "points to), and how many of Romdex's platforms it has.");
 
-        api.MapGet("/catalogue/games/search", async (string q, string? platform, int? limit, CatalogueGames games, CancellationToken ct) =>
+        api.MapGet("/catalogue/games/search", async (string q, string? platform, int? limit, CatalogueGames games, LibraryEditions editions, CancellationToken ct) =>
             {
                 if (string.IsNullOrWhiteSpace(q))
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Say what to look for."] });
                 try
                 {
-                    return await games.SearchAsync(q.Trim(), platform, Math.Clamp(limit ?? 20, 1, 100), ct) is { } found
-                        ? Results.Ok(found.Select(ToResult).ToList())
-                        : Results.Problem("No catalogue plugin is on.", statusCode: StatusCodes.Status409Conflict);
+                    if (await games.SearchAsync(q.Trim(), platform, Math.Clamp(limit ?? 20, 1, 100), ct) is not { } found)
+                        return Results.Problem("No catalogue plugin is on.", statusCode: StatusCodes.Status409Conflict);
+                    var have = await editions.HaveAsync(found.Select(f => f.KeptId).OfType<Guid>().ToList(), ct);
+                    return Results.Ok(found.Select(f => ToResult(f, f.KeptId is { } kept ? have.GetValueOrDefault(kept) : null)).ToList());
                 }
                 catch (CatalogueUnavailableException e)
                 {
@@ -283,7 +284,8 @@ public static class CatalogueEndpoints
             })
             .WithTags("Catalogue").WithName("SearchCatalogueOfGames")
             .WithSummary("Searches the catalogue of games live, such as IGDB, for games named like q, on one of Romdex's platforms by its short name "
-                         + "(such as PS2) or any. Nothing found is kept. 409 when no catalogue plugin is on, 503 when it can't answer for now.")
+                         + "(such as PS2) or any, each with the platforms you have it on. Nothing found is kept. 409 when no catalogue plugin is on, 503 "
+                         + "when it can't answer for now.")
             .Produces<List<CatalogueGameResult>>().ProducesValidationProblem().ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
@@ -293,6 +295,86 @@ public static class CatalogueEndpoints
             .WithSummary("A game on one platform, as the verifiers and the catalogue know it: the DATs' dumps of it, with their own regions and "
                          + "whether you have each, and the catalogue's releases, for where no DAT has it. 404 when there's no such edition.")
             .Produces<EditionDumpList>().Produces(StatusCodes.Status404NotFound);
+
+        api.MapGet("/catalogue/platforms", async (RomdexDbContext db, CatalogueGames games, CancellationToken ct) =>
+            {
+                if (await games.PluginAsync(ct) is not { } plugin)
+                    return Results.Ok(new List<CataloguePlatformInfo>());
+                try
+                {
+                    await games.PairPlatformsAsync(plugin, ct);
+                }
+                catch (CatalogueUnavailableException)
+                {
+                    // Those paired before, if any.
+                }
+                var platforms = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == plugin.Scheme)
+                    .Select(s => new { s.Platform!.Key, s.Platform.Name }).Distinct().ToListAsync(ct);
+                return Results.Ok(platforms.Select(p => new CataloguePlatformInfo(p.Key, p.Name)).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+            })
+            .WithTags("Catalogue").WithName("ListCataloguePlatforms")
+            .WithSummary("Romdex's platforms the catalogue of games has: what searching it can be narrowed to. Empty when no catalogue plugin is on.")
+            .Produces<List<CataloguePlatformInfo>>();
+
+        api.MapGet("/catalogue/games/{id}/platforms/{platform}", async (string id, string platform, GamePages pages, CancellationToken ct) =>
+            {
+                try
+                {
+                    return await pages.GetAsync(id, platform, ct) is { } page ? Results.Ok(page) : Results.NotFound();
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .WithTags("Catalogue").WithName("GetCatalogueGamePage")
+            .WithSummary("A game on one platform, by the catalogue's ID for it and the platform's short name, whether or not you have it: what the "
+                         + "catalogue says of it, the verifiers' dumps of it, and your copies. A game Romdex doesn't keep is looked up live and not kept. "
+                         + "404 when there's no such game or it isn't on the platform, 503 when the catalogue can't answer for now.")
+            .Produces<CatalogueGamePage>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        api.MapGet("/editions/{id:guid}", async (Guid id, GamePages pages, CancellationToken ct) =>
+                await pages.GetAsync(id, ct) is { } page ? Results.Ok(page) : Results.NotFound())
+            .WithTags("Catalogue").WithName("GetEditionPage")
+            .WithSummary("A game Romdex keeps, on one platform, by Romdex's ID for it there: as GET /catalogue/games/{id}/platforms/{platform} gives it. "
+                         + "404 when there's no such edition.")
+            .Produces<CatalogueGamePage>().Produces(StatusCodes.Status404NotFound);
+
+        api.MapGet("/titles/{id:guid}/game", async (Guid id, RomdexDbContext db, CatalogueGames games, CancellationToken ct) =>
+            {
+                var scheme = (await games.PluginAsync(ct))?.Scheme;
+                return await db.DatLinks.AsNoTracking().Where(l => l.TitleId == id && (scheme == null || l.Edition!.Game!.Scheme == scheme))
+                        .Select(l => new TitleGame(l.Edition!.Game!.SourceId, l.Edition.Platform!.Key, l.EditionId)).FirstOrDefaultAsync(ct) is { } game
+                    ? Results.Ok(game)
+                    : Results.NotFound();
+            })
+            .WithTags("Catalogue").WithName("GetTitleGame")
+            .WithSummary("The catalogue's game a DAT title is, on its platform: where its page is. 404 when the title isn't linked to one.")
+            .Produces<TitleGame>().Produces(StatusCodes.Status404NotFound);
+
+        api.MapGet("/catalogue/games/{id}/cover", async (string id, HttpContext http, CatalogueGames games, GameImages images, CancellationToken ct) =>
+            {
+                string? url;
+                try
+                {
+                    url = await games.CoverUrlAsync(id, ct);
+                }
+                catch (CatalogueUnavailableException)
+                {
+                    http.Response.Headers.RetryAfter = "30";
+                    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }
+                if (url is null || await images.GetAsync(url, ct) is not { } found)
+                    return Results.NotFound();
+                http.Response.Headers.CacheControl = "private, max-age=0, stale-while-revalidate=604800";
+                return Results.File(found.Path, found.ContentType, lastModified: found.UpdatedAt,
+                    entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{found.UpdatedAt.Ticks:x}\""));
+            })
+            .WithTags("Catalogue").WithName("GetCatalogueGameCover")
+            .WithSummary("A game's cover from the catalogue of games, such as IGDB's, whether or not you have it. Fetched the first time it's asked "
+                         + "for, then kept. 404 when it has none, 503 when the catalogue can't answer for now.")
+            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg").Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
 
         api.MapGet("/catalogue/games/{id}", async (string id, CatalogueGames games, CancellationToken ct) =>
             {
@@ -313,12 +395,17 @@ public static class CatalogueEndpoints
         return api;
     }
 
-    private static CatalogueGameResult ToResult(FoundGame found) => new(
+    /// <summary>Where a catalogue game's cover is, relative to the app's base, by the catalogue's ID for it.</summary>
+    public static string CatalogueCoverPath(string id) => $"api/v1/catalogue/games/{Uri.EscapeDataString(id)}/cover";
+
+    private static CatalogueGameResult ToResult(FoundGame found) => ToResult(found, null);
+
+    private static CatalogueGameResult ToResult(FoundGame found, IReadOnlyList<string>? have) => new(
         found.Game.Id, found.Game.Name, found.Game.Kind.ToString(), found.Platforms,
         found.Game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault(),
         (found.Game.OtherNames ?? []).Select(n => n.Name).ToList(),
         found.Game.Releases.Select(r => new CatalogueGameRelease(r.PlatformId, r.Region, r.Date, r.Status.ToString(), found.PlatformOf?.GetValueOrDefault(r.PlatformId))).ToList(),
-        found.KeptId);
+        found.KeptId, CatalogueGames.SafeCover(found.Game.Cover) is null ? null : CatalogueCoverPath(found.Game.Id), have ?? []);
 
     // How long a cover is waited for before answering 503, and how long the status waits for those it's asked about.
     private static readonly TimeSpan CoverPatience = TimeSpan.FromMilliseconds(100);

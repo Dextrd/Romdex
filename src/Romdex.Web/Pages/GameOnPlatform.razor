@@ -1,0 +1,222 @@
+@page "/games/{CatalogueId}/{Platform}"
+@page "/editions/{Id:guid}"
+@inject RomdexClient Api
+@inject RequestTracker Tracker
+@inject AuthState Auth
+
+<PageTitle>@(_game?.Name ?? "Game") · Romdex</PageTitle>
+
+@*
+    A game on one platform, whether or not you have it, as the catalogue sees it: its cover, names and regions, the
+    verifiers' copies of it (getting one you don't have), and your copies. The same game on its other platforms is a
+    click away. What it's about, and wishing for it, come later.
+*@
+@if (_error is not null)
+{
+    <div class="notice error">@_error</div>
+}
+else if (_notFound)
+{
+    <div class="empty card">No such game@(Platform is null ? "" : $" on {Platform}"). <a href="search">Search</a></div>
+}
+else if (_game is not { } game)
+{
+    <Loading />
+}
+else
+{
+    <p class="small">
+        @if (game.Copies.Count > 0)
+        {
+            <a href="games">Library</a> <span> · </span><a href="platforms/@Uri.EscapeDataString(game.Platform)">@game.PlatformName</a>
+        }
+        else
+        {
+            <a href="search">Search</a>
+        }
+    </p>
+    <div class="edition-head">
+        <div class="edition-cover"><Cover Url="@game.Cover" /></div>
+        <div>
+            <h1>@game.Name</h1>
+            <p class="muted">@game.PlatformName@(FirstYear(game) is { } year ? $" · {year}" : "")@(game.Kind != "Game" ? $" · {Kind(game.Kind)}" : "")</p>
+            @if (game.OtherNames.Count > 0)
+            {
+                <p class="small muted">Also known as @string.Join(", ", game.OtherNames.Take(4))</p>
+            }
+            @if (game.Platforms.Count > 1)
+            {
+                <div class="platform-switch" role="navigation" aria-label="Platforms">
+                    @foreach (var platform in game.Platforms)
+                    {
+                        <a class="platform-link @(platform == game.Platform ? "active" : "")" aria-current="@(platform == game.Platform ? "page" : null)"
+                           href="games/@Uri.EscapeDataString(game.CatalogueId)/@Uri.EscapeDataString(platform)">@platform</a>
+                    }
+                </div>
+            }
+            <p class="small"><span class="badge @(game.Copies.Count > 0 ? "owned" : "neutral")">@(game.Copies.Count > 0 ? "In your library" : "Not in your library")</span></p>
+        </div>
+    </div>
+
+    @if (game.Copies.Count > 0)
+    {
+        <h2 class="section">Your copies</h2>
+        <div class="card">
+            <table class="table">
+                <tbody>
+                    @foreach (var copy in game.Copies)
+                    {
+                        <tr @key="copy.FileId">
+                            <td class="small"><code>@copy.Path</code></td>
+                            <td class="small muted hide-narrow">@(copy.Regions.Count > 0 ? Regions.Long(copy.DatRegions.Count > 0 ? copy.DatRegions : copy.Regions) : "Region unknown")</td>
+                            <td class="nowrap">
+                                @switch (copy.Check)
+                                {
+                                    case "Confirmed":
+                                        <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
+                                        break;
+                                    case "Contradicted":
+                                        <a class="badge bad" href="review" title="@($"Its hashes say it's {copy.CheckedAs}: see Review")">Disagrees</a>
+                                        break;
+                                    default:
+                                        <span class="badge neutral" title="No verifier knows its hashes, such as a hack's or a translation's">Unverified</span>
+                                        break;
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2 class="section">Regions</h2>
+    @if (game.Regions.Count == 0)
+    {
+        <div class="empty card">The catalogue doesn't say where it came out.</div>
+    }
+    else
+    {
+        <div class="card">
+            <table class="table">
+                <tbody>
+                    @foreach (var region in game.Regions)
+                    {
+                        <tr @key="region.Region">
+                            <td>@Regions.Name(region.Region)</td>
+                            <td class="small muted">
+                                @if (region.DatRegions.Count > 0)
+                                {
+                                    <span title="Verified copies the verifiers list">✓ @string.Join(", ", region.DatRegions)</span>
+                                }
+                                else
+                                {
+                                    <span>No verified copy listed</span>
+                                }
+                            </td>
+                            <td class="small muted">@string.Join(", ", game.Releases.Where(r => r.Region == region.Region && r.Date is not null).Select(r => r.Date))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <h2 class="section">Verified copies @if (game.Dumps.Count > 0) { <span class="muted">(@game.Dumps.Count@(Have(game) is > 0 and var have ? $", {have} in your library" : ""))</span> }</h2>
+    @if (game.Dumps.Count == 0)
+    {
+        <div class="empty card">No verifier lists a copy of it on @game.PlatformName.</div>
+    }
+    else
+    {
+        <div class="card dumps">
+            @foreach (var dump in game.Dumps)
+            {
+                var owned = dump.Files.Any(f => f.Library.Count > 0);
+                <div class="dump" @key="dump.Id">
+                    <details>
+                        <summary>
+                            <span class="dump-name">@dump.Name</span>
+                            <span class="dump-line">
+                                @string.Join(", ", dump.Regions)
+                                @if (dump.Disc is not null) { <span class="muted"> · Disc @dump.Disc</span> }
+                                @if (owned) { <span class="badge owned">You have it</span> }
+                            </span>
+                            @if (dump.Languages.Count > 0)
+                            {
+                                <span class="dump-line muted">@Format.Languages(dump.Languages)</span>
+                            }
+                        </summary>
+                        <div class="dump-files">
+                            @foreach (var file in dump.Files)
+                            {
+                                <div class="file">
+                                    <span>@file.Name</span> <span class="muted">@Format.Size(file.Size)</span>
+                                    <dl class="hashes">
+                                        @if (file.Crc32 is not null) { <dt>CRC32</dt><dd><code>@file.Crc32</code></dd> }
+                                        @if (file.Md5 is not null) { <dt>MD5</dt><dd><code>@file.Md5</code></dd> }
+                                        @if (file.Sha1 is not null) { <dt>SHA-1</dt><dd><code>@file.Sha1</code></dd> }
+                                    </dl>
+                                    @foreach (var place in file.Library)
+                                    {
+                                        <div class="muted">In the library as <code>@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</code></div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </details>
+                    @if (!owned && CanGet && game.DumpTitles.TryGetValue(dump.Id, out var titleId))
+                    {
+                        <IconButton Icon="get" Title="@($"Get {dump.Name}")" OnClick="@(() => Tracker.GetAsync(titleId, dump.Id, game.Name))" />
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string? CatalogueId { get; set; }
+
+    /// <summary>The platform's short name, such as <c>PS2</c>.</summary>
+    [Parameter] public string? Platform { get; set; }
+
+    /// <summary>Romdex's ID for a game it keeps on a platform: the same page, by an older address.</summary>
+    [Parameter] public Guid? Id { get; set; }
+
+    private CatalogueGamePage? _game;
+    private bool _notFound;
+    private string? _error;
+
+    // Getting a game asks the retrievers that search for it.
+    private bool CanGet => Auth.May(UserPermissions.Download);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        (_game, _notFound, _error) = (null, false, null);
+        try
+        {
+            _game = Id is { } id ? await Api.GetEditionPageAsync(id)
+                : CatalogueId is not null && Platform is not null ? await Api.GetCatalogueGamePageAsync(CatalogueId, Platform)
+                : null;
+            _notFound = _game is null;
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            _error = $"Couldn't look the game up: {e.Message}";
+        }
+    }
+
+    private static int Have(CatalogueGamePage game) => game.Dumps.Count(d => d.Files.Any(f => f.Library.Count > 0));
+
+    private static string? FirstYear(CatalogueGamePage game) =>
+        game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];
+
+    private static string Kind(string kind) => kind switch
+    {
+        "Dlc" => "DLC",
+        "StandaloneExpansion" => "Standalone expansion",
+        "ExpandedGame" => "Expanded game",
+        _ => kind,
+    };
+}

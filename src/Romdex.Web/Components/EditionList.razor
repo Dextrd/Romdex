@@ -9,7 +9,7 @@
         @foreach (var edition in Editions)
         {
             <div class="tile-wrap" @key="edition.EditionId">
-                <a class="tile game-tile owned" href="editions/@edition.EditionId" title="@($"{edition.Name} · {Verification(edition)}")">
+                <a class="tile game-tile owned" href="@Href(edition)" title="@($"{edition.Name} · {Verification(edition)}")">
                     <Cover Url="@edition.Cover" />
                     <div class="tile-name"><span class="tile-name-text">@edition.Name</span></div>
                     <div class="small tile-sub">
@@ -36,7 +36,7 @@ else
                 @foreach (var edition in Editions)
                 {
                     <tr @key="edition.EditionId">
-                        <td><a class="game-name" href="editions/@edition.EditionId"><Cover Url="@edition.Cover" /><span>@edition.Name</span></a></td>
+                        <td><a class="game-name" href="@Href(edition)"><Cover Url="@edition.Cover" /><span>@edition.Name</span></a></td>
                         @if (ShowPlatform)
                         {
                             <td class="hide-narrow small nowrap"><a class="muted" href="platforms/@Uri.EscapeDataString(edition.Platform)">@edition.Platform</a></td>
@@ -58,6 +58,11 @@ else
 
     /// <summary>A grid of covers rather than a table.</summary>
     [Parameter] public bool Grid { get; set; }
+
+    // Its page, by the catalogue's ID and the platform, as a game you don't have is found; by Romdex's ID for one with none.
+    private static string Href(LibraryEdition edition) => edition.CatalogueId.Length > 0
+        ? $"games/{Uri.EscapeDataString(edition.CatalogueId)}/{Uri.EscapeDataString(edition.Platform)}"
+        : $"editions/{edition.EditionId}";
 
     private static string Verification(LibraryEdition edition) => edition.Verified > 0 ? "Verified" : "Unverified";
 

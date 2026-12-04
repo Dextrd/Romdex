@@ -399,6 +399,85 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_game_has_a_page_on_each_platform_whether_or_not_you_have_it()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.Dump(GameBoy, "Cloud Garden (Japan)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Kite Story (USA).gb", kite[0].Data);
+        _dats.Put("gb/Kite Story (Europe) [T-Fr].gb", [9, 9, 9]);
+        _catalogue.Games =
+        [
+            new("1", "Kite Story", CatalogueGameKind.Game, [R("33", CatalogueRegions.NorthAmerica, "1994-05"), R("33", CatalogueRegions.Europe), R("24")],
+                Cover: "https://images.example/kite.jpg"),
+            new("4", "Cloud Garden", CatalogueGameKind.Dlc, [R("33", CatalogueRegions.Japan, "1995")], [new CatalogueName("Kumo no Niwa")]),
+        ];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        // One you have: your copies, and the verifiers' dumps of it, the one you have marked.
+        var story = (await _api.GetCatalogueGamePageAsync("1", "GB"))!;
+        Assert.Equal(("Kite Story", "GB", "Game Boy"), (story.Name, story.Platform, story.PlatformName));
+        Assert.Equal(["GB", "GBA"], story.Platforms);
+        Assert.NotNull(story.EditionId);
+        Assert.Equal($"api/v1/editions/{story.EditionId}/cover", story.Cover);
+        Assert.Equal(["gb/Kite Story (Europe) [T-Fr].gb", "gb/Kite Story (USA).gb"], story.Copies.Select(c => c.Path));
+        Assert.Equal(["Unchecked", "Confirmed"], story.Copies.Select(c => c.Check));
+        var dump = Assert.Single(story.Dumps);
+        Assert.Equal("Kite Story (USA)", dump.Name);
+        Assert.NotEmpty(dump.Files[0].Library);
+        Assert.True(story.DumpTitles.ContainsKey(dump.Id));
+        // A DAT title linked to the game leads to its page.
+        Assert.Equal(new TitleGame("1", "GB", story.EditionId!.Value), await _api.GetTitleGameAsync(story.DumpTitles[dump.Id]));
+        Assert.Equal(story, (await _api.GetEditionPageAsync(story.EditionId!.Value))!, new PageComparer());
+
+        // One you don't: looked up live, its dumps found by name, and nothing kept.
+        var garden = (await _api.GetCatalogueGamePageAsync("4", "gb"))!;
+        Assert.Equal(("Cloud Garden", "Dlc", "GB"), (garden.Name, garden.Kind, garden.Platform));
+        Assert.Equal(["Kumo no Niwa"], garden.OtherNames);
+        Assert.Null(garden.EditionId);
+        Assert.Empty(garden.Copies);
+        Assert.Null(garden.Cover);
+        var japan = Assert.Single(garden.Regions);
+        Assert.Equal((CatalogueRegions.Japan, "Japan"), (japan.Region, Assert.Single(japan.DatRegions)));
+        var gardenDump = Assert.Single(garden.Dumps);
+        Assert.Equal("Cloud Garden (Japan)", gardenDump.Name);
+        Assert.Empty(gardenDump.Files[0].Library);
+        Assert.True(garden.DumpTitles.ContainsKey(gardenDump.Id));
+        Assert.Null(await _api.GetTitleGameAsync(garden.DumpTitles[gardenDump.Id]));
+        await using (var scope = Scope(out var db))
+            Assert.False(await db.Games.AnyAsync(g => g.SourceId == "4"));
+
+        // Not on the platform, or no such game.
+        Assert.Null(await _api.GetCatalogueGamePageAsync("4", "GBA"));
+        Assert.Null(await _api.GetCatalogueGamePageAsync("99", "GB"));
+
+        // Search says where you have each, with the catalogue's cover where it has one.
+        var found = await _api.SearchCatalogueOfGamesAsync("kite");
+        Assert.Equal(["GB"], Assert.Single(found).Have!);
+        Assert.Equal("api/v1/catalogue/games/1/cover", found[0].Cover);
+        Assert.Empty(Assert.Single(await _api.SearchCatalogueOfGamesAsync("cloud")).Have!);
+        Assert.Null((await _api.SearchCatalogueOfGamesAsync("cloud"))[0].Cover);
+        Assert.Equal(["GB", "GBA", "PS2"], (await _api.ListCataloguePlatformsAsync()).Select(p => p.Key).Order());
+    }
+
+    // Two pages of a game are alike when what they show is; their lists compare by what's in them.
+    private sealed class PageComparer : IEqualityComparer<CatalogueGamePage>
+    {
+        public bool Equals(CatalogueGamePage? x, CatalogueGamePage? y) =>
+            x is not null && y is not null && x.CatalogueId == y.CatalogueId && x.Platform == y.Platform && x.EditionId == y.EditionId
+            && x.Copies.SequenceEqual(y.Copies, new CopyComparer()) && x.Dumps.Select(d => d.Id).SequenceEqual(y.Dumps.Select(d => d.Id));
+
+        public int GetHashCode(CatalogueGamePage obj) => obj.CatalogueId.GetHashCode();
+    }
+
+    private sealed class CopyComparer : IEqualityComparer<GameCopy>
+    {
+        public bool Equals(GameCopy? x, GameCopy? y) => x?.FileId == y?.FileId && x?.Check == y?.Check;
+        public int GetHashCode(GameCopy obj) => obj.FileId.GetHashCode();
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);

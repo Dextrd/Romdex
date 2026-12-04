@@ -84,6 +84,7 @@ builder.Services.AddScoped<ITaskHandler, CatalogueGamesRefreshTask>();
 builder.Services.AddScoped<ITaskHandler, LibraryScanTask>();
 builder.Services.AddScoped<LibraryIdentifier>();
 builder.Services.AddScoped<LibraryEditions>();
+builder.Services.AddScoped<GamePages>();
 builder.Services.AddScoped<EditionDumps>();
 builder.Services.AddScoped<ITaskHandler, LibraryIdentifyTask>();
 builder.Services.AddScoped<ITaskHandler, ArtLookupTask>();

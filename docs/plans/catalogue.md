@@ -386,7 +386,7 @@ Each ends with the app working and its tests passing.
    | --- | --- | --- |
    | 4a | Review: Matching on the catalogue, File problems, defer, no matching to a dump by hand; Update the catalogue off the Scan menu, onto each verifier in Plugins | **Built** |
    | 4b | Library lists the editions you have, by platform; platform pages; covers from the catalogue (contract 1.1), else a metadata plugin's; a first game page | **Built** |
-   | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | |
+   | 4c | Game pages (releases, combined regions, your copies, verified badges) and Search, live | **Built** |
    | 4d | Migration; a catalogue plugin required; setup asks for one first | |
 
    The checklist, by where DATs, dumps or systems show today (✓ done):
@@ -402,8 +402,9 @@ Each ends with the app working and its tests passing.
    | ✓ `SystemPage` | `PlatformPage` (4b) |
    | Library's starred filter and region dot | by edition, once marks and region preferences move (4d) |
    | `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | unused with a catalogue on; removed in stage 6 |
-   | `TitleDetails`, `LinkDialog` | the edition's page; the link dialog goes (4c) |
-   | Search | live catalogue search (4c) |
+   | ✓ `TitleDetails`, `LinkDialog` | `GameOnPlatform`, for any game, owned or not; a DAT title linked to a game opens its page. `LinkDialog` is only on the old Review tabs, unreachable with a catalogue on; both removed in stage 6 (4c) |
+   | ✓ Search | live catalogue search, `CatalogueSearch` (4c) |
+   | Game page: what it's about, marks, wishlist, ignore | keyed by game (4d) |
    | `WishlistView`, `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition and region (4d; retrieval wording in stage 5) |
    | `RegionPreferences`, `RegionTiers`, `RegionSettings`, `FetchingSettings` | by platform and catalogue region (4d) |
    | `LibraryFormatPanel`, `FormatPreview`, `FoldersStep` | by platform (4d) |

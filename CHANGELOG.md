@@ -29,8 +29,15 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   games) and **Games**, one for each platform, with its cover, the regions your copies are from, and whether a verifier
   vouches for one. A game opens a first page of its own, with its regions, the catalogue's and the verifiers'
   together.
+- With a catalogue plugin on, every game has a page on each platform it came out on, whether or not you have it:
+  your copies and whether each is verified, its regions and release dates, and the verifiers' dumps of it, with Get
+  for one you don't have. **Search** asks the catalogue live, on one platform or any, and marks what you have. A DAT
+  dump's page, from Review or Activity, opens its game's page instead.
 - Catalogue plugins can give each game's cover (catalogue contract 1.1), and IGDB does. Where the catalogue has none,
   a metadata plugin's is used. Games kept before this are looked up again for theirs.
+- API: `GET /catalogue/games/{id}/platforms/{platform}` and `GET /editions/{id}` give a game's page;
+  `GET /catalogue/games/{id}/cover` a catalogue game's cover; `GET /catalogue/platforms` the platforms it has;
+  `GET /titles/{id}/game` the game a DAT title is. Searching the catalogue says which platforms you have each game on.
 - API: `GET /review/set-aside` is now `GET /review/deferred` and `GET /review/hidden`. The old path still answers
   until the old endpoints are removed.
 
