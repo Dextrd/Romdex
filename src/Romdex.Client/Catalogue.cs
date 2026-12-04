@@ -90,12 +90,16 @@ public enum RegionTier
 /// <param name="Never">Regions never fetched; a game only in these isn't counted as missing.</param>
 /// <param name="Languages">Languages in order of preference, as two-letter codes such as <c>En</c>.</param>
 /// <param name="Hidden">Kinds of dump left out: a title of only these isn't listed, unless it's owned.</param>
+/// <param name="VerifiedOnly">
+/// Only fetch copies a verifier vouches for: one that arrives unverified is held for you to look at, rather than filed.
+/// </param>
 public sealed record SystemPreferences(
     IReadOnlyList<string> Wanted,
     IReadOnlyList<string> Fallback,
     IReadOnlyList<string> Never,
     IReadOnlyList<string> Languages,
-    IReadOnlyList<DumpKind> Hidden)
+    IReadOnlyList<DumpKind> Hidden,
+    bool VerifiedOnly = false)
 {
     /// <summary>As Romdex preferred regions before the tiers: Europe, with World as good, then the UK, USA, Australia and Japan.</summary>
     public static SystemPreferences Default { get; } = new(

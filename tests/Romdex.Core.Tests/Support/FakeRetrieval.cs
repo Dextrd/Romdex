@@ -99,6 +99,22 @@ public sealed class FakeWorker(string staging, string library) : IFilingWorker
         }
     }
 
+    public List<PlaceRequest> Placed { get; } = [];
+
+    public Task<PlaceResult> PlaceAsync(PlaceRequest request, CancellationToken ct)
+    {
+        Placed.Add(request);
+        var source = Path.Combine(staging, request.StagingDirectory, request.From ?? "");
+        var target = Path.Combine(library, request.Folder, request.Name);
+        if (Directory.Exists(target))
+            throw new FilingWorkerException($"{request.Folder}/{request.Name} is already in the library.");
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        Directory.Move(source, target);
+        Directory.CreateDirectory(Path.Combine(staging, request.StagingDirectory));
+        return Task.FromResult(new PlaceResult(Directory.EnumerateFiles(target, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(library, f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList()));
+    }
+
     public List<ConvertRequest> Converted { get; } = [];
 
     /// <summary>Puts a "CHD" of these tracks in the library, as if converted before Romdex was there.</summary>

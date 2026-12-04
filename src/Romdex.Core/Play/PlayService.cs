@@ -19,16 +19,19 @@ public sealed record GameSource(string Name, IReadOnlyList<(string Name, string 
 /// <param name="Name">The name the player looks for it by.</param>
 public sealed record BiosSource(string Name, string Path, string? Entry);
 
-/// <summary>A dump that plays: the player plugin that plays it, and what it loads.</summary>
-public sealed record PlayPlan(Dump Dump, PluginInstance Instance, IPlayer Player, PlayerSystem System, PlayerSupport Support, GameSource Game,
-    BiosSource? Bios);
+/// <summary>A game that plays, a dump or a copy no DAT knows: the player plugin that plays it, and what it loads.</summary>
+/// <param name="Name">What the player page calls it.</param>
+/// <param name="Back">Its page, relative to the app's base, for the player's way back.</param>
+public sealed record PlayPlan(string Name, PluginInstance Instance, IPlayer Player, PlayerSystem System, PlayerSupport Support, GameSource Game,
+    BiosSource? Bios, string Back);
 
 /// <summary>
 /// Playing games in the browser: whether a dump plays, in which player plugin, and the signed links its page loads the
 /// game and its BIOS by. Players such as EmulatorJS only say what they play and write the page; the library is the
 /// core's.
 /// </summary>
-public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, StreamSigner signer, AppLinks apps, PlayerPlugins players)
+public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, StreamSigner signer, AppLinks apps, PlayerPlugins players,
+    LibraryIdentifier identifier)
 {
     /// <summary>What a signature covers: everything the player of one dump loads.</summary>
     public static string SignedPath(Guid dumpId) => $"play/{dumpId}";
@@ -36,14 +39,82 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
     /// <summary>Where the player page is, relative to the app's base like other API links.</summary>
     public static string PlayerPath(Guid dumpId) => $"api/v1/play/{dumpId}/player";
 
-    public async Task<PlayInfo?> GetAsync(Guid dumpId, CancellationToken ct)
+    /// <summary>How to play a dump, or, by a library file's ID, a copy of a game no DAT knows; null for neither.</summary>
+    public async Task<PlayInfo?> GetAsync(Guid id, CancellationToken ct)
     {
-        if (await db.Dumps.AsNoTracking().FirstOrDefaultAsync(d => d.Id == dumpId, ct) is not { } dump)
-            return null;
         var app = await apps.LaunchingAppAsync(ct);
-        var (plan, unplayable) = await ResolveAsync(dump, ct);
-        var url = plan is null ? null : $"{PlayerPath(dumpId)}?{Query(dumpId)}";
-        return new PlayInfo(dump.Id, dump.TitleId, dump.Name, url, unplayable, plan?.Bios?.Name, app);
+        if (await db.Dumps.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) is { } dump)
+        {
+            var (plan, unplayable) = await ResolveAsync(dump, ct);
+            var url = plan is null ? null : $"{PlayerPath(id)}?{Query(id)}";
+            return new PlayInfo(dump.Id, dump.TitleId, dump.Name, url, unplayable, plan?.Bios?.Name, app);
+        }
+        if (await db.LibraryFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is { } file)
+        {
+            var (plan, unplayable) = await ResolveFileAsync(file, ct);
+            var url = plan is null ? null : $"{PlayerPath(id)}?{Query(id)}";
+            return new PlayInfo(file.Id, Guid.Empty, plan?.Name ?? Path.GetFileNameWithoutExtension(file.Path), url, unplayable, plan?.Bios?.Name, app);
+        }
+        return null;
+    }
+
+    /// <summary>What plays, by a dump's ID or a library file's.</summary>
+    public async Task<PlayPlan?> PlanAsync(Guid id, CancellationToken ct)
+    {
+        if (await db.Dumps.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) is { } dump)
+            return (await ResolveAsync(dump, ct)).Plan;
+        return await db.LibraryFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is { } file ? (await ResolveFileAsync(file, ct)).Plan : null;
+    }
+
+    /// <summary>
+    /// A copy no DAT knows, such as one a retriever brought in by its name: played on its game's platform, as the file it
+    /// is, or with the other files of the same game beside it, such as a disc's tracks, as one zip.
+    /// </summary>
+    public async Task<(PlayPlan? Plan, string? Unplayable)> ResolveFileAsync(LibraryFile file, CancellationToken ct)
+    {
+        if (await identifier.KeyAsync(file.Id, ct) is not { } key
+            || await db.CopyLinks.AsNoTracking().Where(l => l.Sha1 == key).Select(l => new { l.EditionId, l.Edition!.Game!.Name, Platform = l.Edition.Platform!.Key })
+                .FirstOrDefaultAsync(ct) is not { } link)
+            return (null, "It isn't linked to a game, so its platform isn't known.");
+        var known = KnownSystems.All.FirstOrDefault(s => s.Short == link.Platform);
+        var datName = known?.Dats.FirstOrDefault() ?? link.Platform;
+        var playerSystem = new PlayerSystem(datName, link.Platform);
+        if (await players.ForAsync(playerSystem, ct) is not { } found)
+            return (null, await players.GetAllAsync(ct) is { Count: > 0 }
+                ? $"No player plays {link.Platform} games."
+                : "No player is set up: add one, such as EmulatorJS, under Settings → Plugins.");
+        if (found.Health.Status == HealthStatus.Unhealthy)
+            return (null, $"{found.Instance.Name} isn't working: {found.Health.Message ?? "it says it's unhealthy."}");
+        if (file.Container == Container.Rvz)
+            return (null, $"{found.Instance.Name} can't read the way it's stored.");
+
+        // The game's other files in the same folder, such as a cue sheet's tracks, go with it.
+        var folder = Path.GetDirectoryName(file.Path)?.Replace('\\', '/') ?? "";
+        var beside = await db.LibraryFiles.AsNoTracking()
+            .Where(f => f.Id != file.Id && f.HiddenAt == null && f.Path.StartsWith(folder + "/") && f.Container == Container.Raw)
+            .Select(f => new { f.Id, f.Path }).ToListAsync(ct);
+        var together = new List<string> { file.Path };
+        foreach (var other in beside.Where(f => Path.GetDirectoryName(f.Path)?.Replace('\\', '/') == folder))
+            if (await identifier.KeyAsync(other.Id, ct) is { } otherKey && await db.CopyLinks.AnyAsync(l => l.Sha1 == otherKey && l.EditionId == link.EditionId, ct))
+                together.Add(other.Path);
+        GameSource game;
+        if (together.Count == 1)
+            game = new GameSource(Path.GetFileName(file.Path), [("", file.Path)], false);
+        else if (file.Container != Container.Raw)
+            return (null, $"{found.Instance.Name} can't read the way it's stored.");
+        else
+            game = new GameSource($"{Path.GetFileName(folder)}.zip", together.Order(StringComparer.Ordinal).Select(p => (Path.GetFileName(p), p)).ToList(), true);
+
+        BiosSource? bios = null;
+        if (found.Support.Bios is { Count: > 0 } need)
+        {
+            var systemId = await db.Systems.AsNoTracking().Where(s => s.BiosForId == null && s.Name == datName).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+            if (systemId is { } id && await views.GetAsync(id, ct) is { } view)
+                bios = await BiosAsync(view, need, Catalogue.DumpNames.Parse(Path.GetFileNameWithoutExtension(file.Path)).Regions, ct);
+            if (bios is null && found.Support.BiosRequired)
+                return (null, $"It needs a BIOS, which the library doesn't have: {string.Join(" or ", need.Values.Distinct())}.");
+        }
+        return (new PlayPlan(link.Name, found.Instance, found.Player, playerSystem, found.Support, game, bios, $"editions/{link.EditionId}"), null);
     }
 
     /// <summary>The signature's query string, for the links the player page uses.</summary>
@@ -83,7 +154,7 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
             if (bios is null && found.Support.BiosRequired)
                 return (null, $"It needs a BIOS, which the library doesn't have: {string.Join(" or ", need.Values.Distinct())}.");
         }
-        return (new PlayPlan(dump, found.Instance, found.Player, playerSystem, found.Support, game, bios), null);
+        return (new PlayPlan(dump.Name, found.Instance, found.Player, playerSystem, found.Support, game, bios, $"titles/{dump.TitleId}"), null);
     }
 
     /// <summary>What a system's player needs, for its page: the BIOS it looks for, and whether the library has one.</summary>

@@ -214,7 +214,7 @@ public sealed class ScheduledTasks(
             if (taken >= places)
                 break;
             tried.Add(wished.Key);
-            var started = await AskForAsync(wished.TitleId, wished.DumpId, ct);
+            var started = await AskForAsync(wished, ct);
             asked.AddRange(started);
             if (started.Count > 0)
                 taken++;
@@ -234,7 +234,7 @@ public sealed class ScheduledTasks(
     {
         var asked = 0;
         foreach (var wished in await WishedAsync(userId, ct))
-            if ((await AskForAsync(wished.TitleId, wished.DumpId, ct)).Count > 0)
+            if ((await AskForAsync(wished, ct)).Count > 0)
                 asked++;
         if (asked > 0)
             logger.LogInformation("Asked for {Count} games from wishlists", asked);
@@ -242,24 +242,34 @@ public sealed class ScheduledTasks(
     }
 
     // What's on a wishlist, or everyone's, the longest wished for first: each game once.
-    private async Task<List<(string Key, Guid TitleId, Guid? DumpId)>> WishedAsync(Guid? userId, CancellationToken ct)
+    private async Task<List<Wished>> WishedAsync(Guid? userId, CancellationToken ct)
     {
         var users = await db.Users.Where(u => userId == null || u.Id == userId)
             .Where(u => db.WishlistEntries.Any(w => w.UserId == u.Id)).Select(u => u.Id).ToListAsync(ct);
         var wished = new List<WishlistItem>();
         foreach (var user in users)
             wished.AddRange((await wishlists.GetAsync(user, ct)).Items);
-        // A game no DAT lists can't be got until retrievers are asked by name.
-        return wished.Where(w => w.TitleId is not null).OrderBy(w => w.AddedAt)
-            .Select(w => (Key: $"{w.TitleId}:{w.DumpId}", TitleId: w.TitleId!.Value, w.DumpId)).DistinctBy(w => w.TitleId).ToList();
+        // A game on a platform is got by its name; one wished for before the catalogue, by its DAT title.
+        return wished.Where(w => w.EditionId is not null || w.TitleId is not null).OrderBy(w => w.AddedAt)
+            .Select(w => new Wished($"{w.EditionId ?? w.TitleId}:{w.DumpId}:{w.Region}", w.EditionId, w.TitleId, w.DumpId, w.Region))
+            .DistinctBy(w => w.EditionId ?? w.TitleId).ToList();
     }
 
+    private sealed record Wished(string Key, Guid? EditionId, Guid? TitleId, Guid? DumpId, string? Region);
+
     // Gets a game as Get does, unless it's being fetched already: the requests it started.
-    private async Task<IReadOnlyList<Guid>> AskForAsync(Guid titleId, Guid? dumpId, CancellationToken ct)
+    private async Task<IReadOnlyList<Guid>> AskForAsync(Wished wished, CancellationToken ct)
     {
+        if (wished.EditionId is { } editionId)
+        {
+            if (await db.Requests.AnyAsync(r => r.EditionId == editionId && (r.State == RequestState.Active || r.State == RequestState.Queued), ct))
+                return [];
+            return await requests.StartEditionAsync(editionId, null, wished.Region, null, ct) is { } byName ? byName.Requests.Select(r => r.Id).ToList() : [];
+        }
+        var titleId = wished.TitleId!.Value;
         if (await db.Requests.AnyAsync(r => r.TitleId == titleId && (r.State == RequestState.Active || r.State == RequestState.Queued), ct))
             return [];
-        return await requests.StartAsync(titleId, dumpId, null, ct) is { } started ? started.Requests.Select(r => r.Id).ToList() : [];
+        return await requests.StartAsync(titleId, wished.DumpId, null, ct) is { } started ? started.Requests.Select(r => r.Id).ToList() : [];
     }
 
     /// <summary>Retry failed: looks again, all at once, for every request that ran out of offers. Returns how many.</summary>

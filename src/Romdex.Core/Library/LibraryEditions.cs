@@ -70,6 +70,32 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
         Contracts.Plugins.Catalogue.CatalogueRegions.Europe, Contracts.Plugins.Catalogue.CatalogueRegions.Japan,
     ];
 
+    /// <summary>
+    /// What you have of one game on a platform, against the platform's region tiers: the regions it came out in, each
+    /// copy's there is (the verifiers' dumps, and the catalogue's releases where no dump has the region); each copy's you
+    /// have; how well they fit; the wanted regions you're missing; and your copies' hashes.
+    /// </summary>
+    public sealed record Standing(Guid EditionId, string Platform, SystemPreferences Prefs, IReadOnlyList<IReadOnlyList<string>> Released,
+        IReadOnlyList<IReadOnlyList<string>> Copies, RegionFit? Fit, IReadOnlyList<string> WantedMissing, IReadOnlySet<string> Keys);
+
+    /// <summary>What you have of one game on a platform; null for no such edition.</summary>
+    public async Task<Standing?> StandingAsync(Guid editionId, CancellationToken ct)
+    {
+        if (await db.Editions.AsNoTracking().Where(e => e.Id == editionId).Select(e => e.Platform!.Key).FirstOrDefaultAsync(ct) is not { } platform)
+            return null;
+        var keys = (await identifier.FactsAsync(ct)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        var links = (await db.CopyLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => new { l.Sha1, l.Regions, l.DatRegions }).ToListAsync(ct))
+            .Where(l => keys.Contains(l.Sha1)).ToList();
+        var copies = links.Select(l => FineRegions(l.DatRegions, l.Regions)).Where(r => r.Count > 0).ToList();
+        var released = (await ReleasedAsync([editionId], ct))[editionId].ToList();
+        var prefs = (await preferences.GetPlatformAsync(platform, ct)).Preferences;
+        var (fit, missing) = LibraryViewBuilder.FitOf(released, copies, prefs);
+        // A copy whose region nothing says still counts as one.
+        if (fit is null && links.Count > 0)
+            fit = RegionFit.Some;
+        return new Standing(editionId, platform, prefs, released, copies, fit, missing, links.Select(l => l.Sha1).ToHashSet(StringComparer.Ordinal));
+    }
+
     /// <summary>The platforms you have each of the games on, by Romdex's IDs for them; a game you have on none isn't there.</summary>
     public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> HaveAsync(IReadOnlyCollection<Guid> gameIds, CancellationToken ct)
     {
@@ -139,7 +165,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
 
     // Each edition's copies there are, by their regions: the DATs' dumps of it, and the catalogue's releases where no
     // DAT has the region.
-    private async Task<ILookup<Guid, IReadOnlyList<string>>> ReleasedAsync(IReadOnlyCollection<Guid> editionIds, CancellationToken ct)
+    internal async Task<ILookup<Guid, IReadOnlyList<string>>> ReleasedAsync(IReadOnlyCollection<Guid> editionIds, CancellationToken ct)
     {
         var dumps = await (from l in db.DatLinks.AsNoTracking().Where(l => editionIds.Contains(l.EditionId))
                            join d in db.Dumps.AsNoTracking() on l.TitleId equals d.TitleId

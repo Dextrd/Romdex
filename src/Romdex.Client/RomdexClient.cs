@@ -230,6 +230,7 @@ public sealed class RomdexClient(HttpClient http)
         GetOrNullAsync<GameInfo>($"{Api}/titles/{titleId}/about?partial=true", ct);
 
     /// <summary>How to play a dump the library has: the player's link, or why it can't play in the browser.</summary>
+    /// <param name="dumpId">A dump's ID, or a library file's, for a copy of a game no DAT knows.</param>
     public Task<PlayInfo?> GetPlayAsync(Guid dumpId, CancellationToken ct = default) => GetOrNullAsync<PlayInfo>($"{Api}/play/{dumpId}", ct);
 
     /// <summary>Where a dump is in the connected app; asks the app to scan when it hasn't found it yet.</summary>
@@ -437,6 +438,24 @@ public sealed class RomdexClient(HttpClient http)
     /// <param name="replaces">Library files it replaces, such as a bad dump: deleted once what's fetched is filed and verifies.</param>
     public Task<TitleFetch> FetchTitleAsync(Guid titleId, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default) =>
         PostForAsync<TitleFetch>($"{Api}/titles/{titleId}/fetch", new SearchDownloads(dumpId, replaces), ct);
+
+    /// <summary>
+    /// Gets a game on a platform, by its name: a request for each wanted region it came out in that you don't have, or
+    /// for the best copy there is; with <paramref name="region"/>, for that region; with <paramref name="dumpId"/>, for
+    /// that verified dump.
+    /// </summary>
+    public Task<TitleFetch> GetEditionAsync(Guid editionId, string? region = null, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null,
+        CancellationToken ct = default) =>
+        PostForAsync<TitleFetch>($"{Api}/editions/{editionId}/get", new GetEdition(dumpId, region, replaces), ct);
+
+    /// <summary>As <see cref="GetEditionAsync"/>, for a game on a platform by the catalogue's ID for it, keeping it.</summary>
+    public Task<TitleFetch> GetCatalogueGameAsync(string catalogueId, string platform, string? region = null, Guid? dumpId = null,
+        IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default) =>
+        PostForAsync<TitleFetch>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces), ct);
+
+    /// <summary>Every retriever's offers for a game on a platform, by its name, best first.</summary>
+    public Task<DownloadSearchResult> SearchEditionOffersAsync(Guid editionId, string? region = null, CancellationToken ct = default) =>
+        PostForAsync<DownloadSearchResult>($"{Api}/editions/{editionId}/offers", new GetEdition(null, region), ct);
 
     /// <summary>Requests, newest first; with <paramref name="active"/>, only those still going; <paramref name="before"/> pages back.</summary>
     public async Task<IReadOnlyList<RequestInfo>> ListRequestsAsync(bool active = false, int limit = 100, DateTime? before = null, CancellationToken ct = default) =>

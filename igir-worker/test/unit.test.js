@@ -15,6 +15,7 @@ const { move } = await import("../src/move.js");
 const { hash } = await import("../src/discs.js");
 const { inside, LIBRARY, STAGING } = await import("../src/paths.js");
 const { stage } = await import("../src/stage.js");
+const { place } = await import("../src/place.js");
 const { createServer } = await import("../src/server.js");
 
 test("igir's report is read, quoted fields and all", () => {
@@ -96,6 +97,25 @@ test("a library file is staged, and the folders it leaves empty go", async () =>
   assert.ok((await fs.stat(path.join(LIBRARY, "gb", "keep.gb"))).isFile());
   await assert.rejects(stage({ path: "gb/gone.gb", stagingDirectory: "downloads/s" }), /isn't a file/);
   await assert.rejects(stage({ path: "../x", stagingDirectory: "downloads/s" }), /must be inside/);
+});
+
+test("a game's folder is placed in the library whole, and never over what's there", async () => {
+  const staged = path.join(STAGING, "downloads", "p", "BLUS12345", "PS3_GAME");
+  await fs.mkdir(path.join(staged, "USRDIR"), { recursive: true });
+  await fs.writeFile(path.join(staged, "PARAM.SFO"), "p");
+  await fs.writeFile(path.join(staged, "USRDIR", "EBOOT.BIN"), "e");
+  assert.deepEqual(await place({ stagingDirectory: "downloads/p", from: "BLUS12345", folder: "ps3", name: "Kite Story (USA)" }), {
+    files: ["ps3/Kite Story (USA)/PS3_GAME/PARAM.SFO", "ps3/Kite Story (USA)/PS3_GAME/USRDIR/EBOOT.BIN"],
+  });
+  assert.equal(await fs.readFile(path.join(LIBRARY, "ps3", "Kite Story (USA)", "PS3_GAME", "USRDIR", "EBOOT.BIN"), "utf8"), "e");
+  await assert.rejects(fs.stat(path.join(STAGING, "downloads", "p", "BLUS12345")));
+  await fs.mkdir(path.join(STAGING, "downloads", "q", "PS3_GAME"), { recursive: true });
+  await fs.writeFile(path.join(STAGING, "downloads", "q", "PS3_GAME", "PARAM.SFO"), "q");
+  await assert.rejects(place({ stagingDirectory: "downloads/q", folder: "ps3", name: "Kite Story (USA)" }), /already in the library/);
+  await assert.rejects(place({ stagingDirectory: "downloads/q", folder: "ps3", name: "../escape" }), /folder name/);
+  await assert.rejects(place({ stagingDirectory: "downloads/q", folder: "../..", name: "x" }), /must be inside/);
+  assert.equal((await place({ stagingDirectory: "downloads/q", folder: "ps3", name: "Other" })).files[0], "ps3/Other/PS3_GAME/PARAM.SFO");
+  assert.ok((await fs.stat(path.join(STAGING, "downloads", "q"))).isDirectory());
 });
 
 test("library files move to their new places, and only folders left with clutter go", async () => {

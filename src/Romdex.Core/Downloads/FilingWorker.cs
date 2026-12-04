@@ -67,6 +67,18 @@ public sealed record StageRequest(string Path, string StagingDirectory);
 /// <param name="Files">Where it went, relative to the staging directory.</param>
 public sealed record StageResult(IReadOnlyList<string> Files);
 
+/// <summary>
+/// Body of <c>POST /v1/place</c>: puts a game that's a folder, such as a PS3 game's, into the library whole, as
+/// <c>Folder/Name</c>. Refused when something is there already.
+/// </summary>
+/// <param name="From">The folder to place, relative to the staging directory; null for the staging directory itself.</param>
+/// <param name="Folder">Where it goes, relative to the library.</param>
+/// <param name="Name">The name it's given there.</param>
+public sealed record PlaceRequest(string StagingDirectory, string? From, string Folder, string Name);
+
+/// <param name="Files">Every file placed, relative to the library.</param>
+public sealed record PlaceResult(IReadOnlyList<string> Files);
+
 /// <summary>Body of <c>POST /v1/move</c>: moves library files to other places in it, for formatting.</summary>
 public sealed record MoveRequest(IReadOnlyList<LibraryMove> Moves);
 
@@ -98,6 +110,7 @@ public interface IFilingWorker
     Task<StageResult> StageAsync(StageRequest request, CancellationToken ct);
     Task<FolderResult> FolderAsync(FolderRequest request, CancellationToken ct);
     Task<MoveResult> MoveAsync(MoveRequest request, CancellationToken ct);
+    Task<PlaceResult> PlaceAsync(PlaceRequest request, CancellationToken ct);
 }
 
 /// <summary>The igir worker, reached at <see cref="RomdexOptions.WorkerUrl"/>.</summary>
@@ -124,6 +137,8 @@ public sealed class HttpFilingWorker(HttpClient http, IOptions<RomdexOptions> op
     public Task<FolderResult> FolderAsync(FolderRequest request, CancellationToken ct) => SendAsync<FolderResult>(HttpMethod.Post, "v1/folder", request, ct);
 
     public Task<MoveResult> MoveAsync(MoveRequest request, CancellationToken ct) => SendAsync<MoveResult>(HttpMethod.Post, "v1/move", request, ct);
+
+    public Task<PlaceResult> PlaceAsync(PlaceRequest request, CancellationToken ct) => SendAsync<PlaceResult>(HttpMethod.Post, "v1/place", request, ct);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken ct)
     {

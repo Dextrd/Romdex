@@ -15,7 +15,8 @@ namespace Romdex.Core.Downloads;
 /// can be paused, resumed or cancelled, as Melodex's.
 /// </summary>
 public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, DownloadService downloads, LibraryViewBuilder views,
-    Catalogue.Preferences preferences, Settings.SettingsService settings, ILogger<RequestService> logger)
+    Catalogue.Preferences preferences, Settings.SettingsService settings, LibraryEditions editions, Catalogue.EditionDumps dats,
+    ILogger<RequestService> logger)
 {
     /// <summary>States a request is over in: nothing more happens to it unless it's tried again.</summary>
     public static readonly RequestState[] Finished = [RequestState.Done, RequestState.Failed, RequestState.Dismissed];
@@ -81,6 +82,66 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
         return (requests, []);
     }
 
+    /// <summary>
+    /// Gets a game on a platform, by its name: one request for each wanted region it came out in that you don't have
+    /// (regions one release covers sharing one), or one for the best copy there is; with <paramref name="region"/>, one
+    /// for that region (as DATs name it, or the catalogue); with <paramref name="dumpId"/>, one for that verified dump. Each starts on its first offer.
+    /// </summary>
+    /// <returns>The requests, and why there are none, if there aren't; null for no such edition.</returns>
+    public async Task<(IReadOnlyList<Request> Requests, IReadOnlyList<string> Problems)?> StartEditionAsync(Guid editionId, Guid? dumpId, string? region,
+        IReadOnlyList<Guid>? replaces, CancellationToken ct)
+    {
+        // The verifiers' dumps of a game kept only now, for the retrievers that fetch by checksum.
+        await dats.LinkAsync(ct, [editionId]);
+        if (await editions.StandingAsync(editionId, ct) is not { } standing)
+            return null;
+        List<IReadOnlyList<string>> plans;
+        if (dumpId is not null)
+            plans = [[]];
+        else if (region is { Length: > 0 })
+            plans = [[LibraryEditions.DatRegion(region)]];
+        else if (PlanEdition(standing) is { } planned)
+            plans = planned;
+        else
+            return ([], ["You have it in every region you want."]);
+
+        var requests = new List<Request>();
+        foreach (var regions in plans)
+        {
+            var request = new Request
+            {
+                EditionId = editionId,
+                DumpId = dumpId,
+                Regions = string.Join(',', regions),
+                Replaces = replaces is { Count: > 0 } ? string.Join('|', replaces) : null,
+                State = RequestState.Queued,
+                Message = "Waiting its turn",
+            };
+            db.Requests.Add(request);
+            await db.SaveChangesAsync(ct);
+            requests.Add(request);
+        }
+        await OneAtATimeAsync(() => PumpCoreAsync(ct), ct);
+        return (requests, []);
+    }
+
+    // As PlanAsync, for a game on a platform: each wanted region it came out in that you're missing, those one release
+    // covers, such as (USA, Europe), as one; the best there is when it came out in none; null when you have the best.
+    private static List<IReadOnlyList<string>>? PlanEdition(LibraryEditions.Standing standing)
+    {
+        if (standing.Fit == RegionFit.Best)
+            return null;
+        if (standing.WantedMissing is not { Count: > 0 } missing)
+            return [[]];
+        var releases = standing.Released.OrderBy(r => standing.Prefs.RankOf(r)).ToList();
+        bool Covers(IReadOnlyList<string> release, string region) => release.Any(r => r.Equals(region, StringComparison.OrdinalIgnoreCase)
+            || r.Equals(SystemPreferences.World, StringComparison.OrdinalIgnoreCase));
+        return missing
+            .GroupBy(region => releases.FirstOrDefault(r => Covers(r, region)) is { } release ? string.Join(",", release) : region, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (IReadOnlyList<string>)g.ToList())
+            .ToList();
+    }
+
     // The regions to ask for: each wanted region the title came out in and the library lacks, merged where one dump
     // covers several; or one ask for the best there is, when it came out in no wanted region. Null when it has the best.
     private async Task<List<IReadOnlyList<string>>?> PlanAsync(Title title, CancellationToken ct)
@@ -112,12 +173,15 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
     {
         var replaces = request.Replaces?.Split('|').Select(Guid.Parse).ToList();
         var regions = request.Regions.Length == 0 ? null : request.Regions.Split(',');
-        var result = await search.FetchBestAsync(request.TitleId, request.DumpId, ct, replaces, regions, request.Id);
-        var problems = (result?.Problems ?? ["There's no such title any more."]).ToList();
+        Task<FetchResult?> FetchAsync(Guid? dumpId, IReadOnlyList<string>? among) => request.EditionId is { } editionId
+            ? search.FetchBestEditionAsync(editionId, dumpId, ct, replaces, among, request.Id)
+            : search.FetchBestAsync(request.TitleId!.Value, dumpId, ct, replaces, among, request.Id);
+        var result = await FetchAsync(request.DumpId, regions);
+        var problems = (result?.Problems ?? [request.EditionId is null ? "There's no such title any more." : "There's no such game any more."]).ToList();
         string? inPlace = null;
-        if (result is { Item: null } && regions is not null && request.DumpId is null && await OtherRegionsAsync(request.TitleId, regions, ct) is { Count: > 0 } others)
+        if (result is { Item: null } && regions is not null && request.DumpId is null && await OtherRegionsAsync(request, regions, ct) is { Count: > 0 } others)
         {
-            var other = await search.FetchBestAsync(request.TitleId, null, ct, replaces, others, request.Id);
+            var other = await FetchAsync(null, others);
             if (other?.Item is not null)
                 (result, inPlace) = (other, $"No {string.Join(", ", regions)} dump could be fetched, so the next best: ");
             else
@@ -133,11 +197,11 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
             var tried = await db.Downloads.AsNoTracking().Where(d => d.RequestId == request.Id).OrderBy(d => d.CreatedAt)
                 .Select(d => new { d.Source, d.Name, d.Message }).ToListAsync(ct);
             var why = tried.Select(t => $"{t.Source}, {t.Name}: {t.Message}").Concat(problems.Distinct());
-            if (request.DumpId is null && await NeverOfferedAsync(request.TitleId, ct) is { } never)
+            if (request.DumpId is null && await NeverOfferedAsync(request, ct) is { } never)
                 why = why.Append(never);
             request.State = RequestState.Failed;
             request.Message = string.Join(" ", why.Select(w => w.TrimEnd('.') + "."));
-            logger.LogWarning("Couldn't fetch {Title}{Regions}: {Why}", request.TitleId, request.Regions.Length > 0 ? $" ({request.Regions})" : "", request.Message);
+            logger.LogWarning("Couldn't fetch {Title}{Regions}: {Why}", (object?)request.EditionId ?? request.TitleId, request.Regions.Length > 0 ? $" ({request.Regions})" : "", request.Message);
         }
         request.UpdatedAt = DateTime.UtcNow;
         db.Update(request);
@@ -160,9 +224,19 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
     // The regions to go on to once those asked for are out of offers: the title's dumps' other regions that aren't never
     // to be fetched and come before the best copy the library has, if it has one. The search ranks their dumps as you'd
     // want them.
-    private async Task<IReadOnlyList<string>?> OtherRegionsAsync(Guid titleId, IReadOnlyList<string> asked, CancellationToken ct)
+    private async Task<IReadOnlyList<string>?> OtherRegionsAsync(Request request, IReadOnlyList<string> asked, CancellationToken ct)
     {
-        if (await RankingAsync(titleId, ct) is not var (prefs, view))
+        if (request.EditionId is { } editionId)
+        {
+            if (await editions.StandingAsync(editionId, ct) is not { } standing)
+                return null;
+            var best = standing.Copies.Count > 0 ? standing.Copies.Min(c => standing.Prefs.RankOf(c)) : int.MaxValue;
+            return standing.Released.SelectMany(r => r).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(r => !asked.Contains(r, StringComparer.OrdinalIgnoreCase) && standing.Prefs.TierOf(r) != RegionTier.Never && standing.Prefs.RankOf([r]) < best)
+                .OrderBy(r => standing.Prefs.RankOf([r])).ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        if (await RankingAsync(request.TitleId!.Value, ct) is not var (prefs, view))
             return null;
         var had = view.Have is { } have ? prefs.RankOf(have.Regions) : int.MaxValue;
         return view.Dumps.Where(d => !d.Hidden && d.Tier != RegionTier.Never).SelectMany(d => d.Regions)
@@ -174,8 +248,11 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
 
     // What the retrievers offer of the title's dumps only of regions never to be fetched, said but not fetched: their
     // dump's own Get fetches one all the same.
-    private async Task<string?> NeverOfferedAsync(Guid titleId, CancellationToken ct)
+    private async Task<string?> NeverOfferedAsync(Request request, CancellationToken ct)
     {
+        if (request.EditionId is { } editionId)
+            return await NeverOfferedEditionAsync(editionId, ct);
+        var titleId = request.TitleId!.Value;
         if (await RankingAsync(titleId, ct) is not var (prefs, view) || prefs.Never.Count == 0)
             return null;
         var never = view.Dumps.Where(d => d.Tier == RegionTier.Never).Select(d => d.Name).ToHashSet(StringComparer.Ordinal);
@@ -187,6 +264,20 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
             .ToList();
         return offered.Count == 0 ? null
             : $"Offered only in regions never to be fetched, so not fetched: {string.Join("; ", offered)}. Get one from its dump to fetch it anyway";
+    }
+
+    // As NeverOfferedAsync, for a game on a platform: what's offered only of regions never to be fetched.
+    private async Task<string?> NeverOfferedEditionAsync(Guid editionId, CancellationToken ct)
+    {
+        if (await editions.StandingAsync(editionId, ct) is not { Prefs.Never.Count: > 0 }
+            || await search.SearchEditionCoreAsync(editionId, null, ct, null, includeNever: true) is not var (target, prefs, found))
+            return null;
+        var offered = found.Offers.Where(o => o.TurnedAway is null && RetrievalSearch.RegionsOf(o.Candidate, target) is { Count: > 0 } of && prefs.TierOf(of) == RegionTier.Never)
+            .GroupBy(o => o.Candidate.DumpName ?? o.Candidate.Name, StringComparer.Ordinal)
+            .Select(g => $"{g.Key} ({string.Join(", ", g.Select(o => o.Plugin).Distinct())})")
+            .ToList();
+        return offered.Count == 0 ? null
+            : $"Offered only in regions never to be fetched, so not fetched: {string.Join("; ", offered)}. Get the game in that region to fetch it anyway";
     }
 
     /// <summary>
@@ -217,8 +308,9 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
                 await FinishAsync(request, RequestState.Done, latest.Message ?? "It's in the library already", ct);
                 continue;
             }
-            // Another game is kept, to accept; anything else turned away is thrown away.
-            if (latest.State == DownloadState.NeedsReview && latest.HeldFor != HoldReason.NotAskedFor)
+            // Another game, or a copy no verifier knows where only verified ones will do, is kept to accept; anything
+            // else turned away is thrown away.
+            if (latest.State == DownloadState.NeedsReview && latest.HeldFor is not (HoldReason.NotAskedFor or HoldReason.Unverified))
                 await downloads.RejectAsync(latest, ct);
             await NextAsync(request, ct);
         }
@@ -390,15 +482,23 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
         var attempts = (await db.Downloads.AsNoTracking().Include(d => d.Dumps).Where(d => d.RequestId != null && ids.Contains(d.RequestId.Value))
             .OrderBy(d => d.CreatedAt).ToListAsync(ct)).ToLookup(d => d.RequestId!.Value);
         var infos = (await Api.DownloadEndpoints.InfoAsync(db, attempts.SelectMany(a => a).ToList(), ct)).ToDictionary(i => i.Id);
-        var titleIds = requests.Select(r => r.TitleId).ToList();
+        var titleIds = requests.Where(r => r.TitleId is not null).Select(r => r.TitleId!.Value).ToList();
         var titles = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var editionIds = requests.Where(r => r.EditionId is not null).Select(r => r.EditionId!.Value).ToList();
+        var games = await db.Editions.AsNoTracking().Where(e => editionIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.Game!.Name, e.Game.SourceId, e.Game.CoverUrl, Platform = e.Platform!.Key }).ToDictionaryAsync(e => e.Id, ct);
         var dumpIds = requests.Where(r => r.DumpId is not null).Select(r => r.DumpId!.Value).ToList();
         var dumps = await db.Dumps.AsNoTracking().Where(d => dumpIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
         return requests.Select(r => new RequestInfo(r.Id,
-            new DumpRef(r.TitleId, titles.GetValueOrDefault(r.TitleId, "A game no DAT lists any more"), []),
+            r.EditionId is { } e
+                ? new DumpRef(e, games.TryGetValue(e, out var game) ? game.Name : "A game no longer kept", [])
+                : new DumpRef(r.TitleId!.Value, titles.GetValueOrDefault(r.TitleId.Value, "A game no DAT lists any more"), []),
             r.DumpId is { } d && dumps.TryGetValue(d, out var dump) ? new DumpRef(dump.Id, dump.Name, dump.Regions.Length == 0 ? [] : dump.Regions.Split(','), dump.TitleId) : null,
             r.Regions.Length == 0 ? [] : r.Regions.Split(','),
             r.State, r.Message, attempts[r.Id].Select(a => infos[a.Id]).ToList(), r.CreatedAt, r.UpdatedAt, r.Paused, r.QueueOrder,
-            titles.ContainsKey(r.TitleId) ? Api.CatalogueEndpoints.CoverPath(r.TitleId) : null)).ToList();
+            r.EditionId is { } edition
+                ? games.ContainsKey(edition) ? Api.LibraryEndpoints.EditionCoverPath(edition) : null
+                : titles.ContainsKey(r.TitleId!.Value) ? Api.CatalogueEndpoints.CoverPath(r.TitleId.Value) : null,
+            r.EditionId is { } of && games.TryGetValue(of, out var on) ? new EditionRef(of, on.SourceId, on.Platform) : null)).ToList();
     }
 }

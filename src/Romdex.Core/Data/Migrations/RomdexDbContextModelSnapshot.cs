@@ -230,6 +230,12 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FiledPaths")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FilesJson")
                         .HasColumnType("TEXT");
 
@@ -274,6 +280,8 @@ namespace Romdex.Core.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("EditionId");
 
                     b.HasIndex("RequestId");
 
@@ -556,6 +564,7 @@ namespace Romdex.Core.Data.Migrations
             modelBuilder.Entity("Romdex.Core.Data.GameAbout", b =>
                 {
                     b.Property<Guid>("TitleId")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("DetailsJson")
@@ -982,6 +991,9 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<Guid?>("DumpId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("EditionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Message")
                         .HasColumnType("TEXT");
 
@@ -1002,7 +1014,7 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("TitleId")
+                    b.Property<Guid?>("TitleId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("UpdatedAt")
@@ -1011,6 +1023,8 @@ namespace Romdex.Core.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DumpId");
+
+                    b.HasIndex("EditionId");
 
                     b.HasIndex("TitleId");
 
@@ -1290,6 +1304,11 @@ namespace Romdex.Core.Data.Migrations
 
             modelBuilder.Entity("Romdex.Core.Data.Download", b =>
                 {
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Romdex.Core.Data.PluginInstance", null)
                         .WithMany()
                         .HasForeignKey("PluginInstanceId")
@@ -1408,15 +1427,6 @@ namespace Romdex.Core.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
-            modelBuilder.Entity("Romdex.Core.Data.GameAbout", b =>
-                {
-                    b.HasOne("Romdex.Core.Data.Title", null)
-                        .WithOne()
-                        .HasForeignKey("Romdex.Core.Data.GameAbout", "TitleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Romdex.Core.Data.GameExternalId", b =>
                 {
                     b.HasOne("Romdex.Core.Data.Game", null)
@@ -1518,11 +1528,15 @@ namespace Romdex.Core.Data.Migrations
                         .HasForeignKey("DumpId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Romdex.Core.Data.Title", null)
                         .WithMany()
                         .HasForeignKey("TitleId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Title", b =>

@@ -60,7 +60,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         if (await catalogue.PluginAsync(ct) is not { } plugin)
             return new Result(0, 0, 0);
         // Links Romdex made before it knew regions are made again.
-        await db.CopyLinks.Where(l => l.Method != LinkMethod.Person && l.Regions == "").ExecuteDeleteAsync(ct);
+        // Not those a retriever brought in for the game asked for: what it was is known.
+        await db.CopyLinks.Where(l => l.Method != LinkMethod.Person && l.Method != LinkMethod.Retriever && l.Regions == "").ExecuteDeleteAsync(ct);
         // The DATs' titles that are kept games, for DATs added or updated since.
         await dats.LinkAsync(ct);
         var datLinks = await db.DatLinks.AsNoTracking().ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);

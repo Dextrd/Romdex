@@ -52,8 +52,17 @@ public class Download
     /// <summary>The candidate as the plugin offered it, as JSON.</summary>
     public required string CandidateJson { get; set; }
 
-    /// <summary>The title it was fetched for, when someone asked for it; null for what arrived by itself.</summary>
+    /// <summary>Before the catalogue: the DAT title it was fetched for, when someone asked for it.</summary>
     public Guid? TitleId { get; set; }
+
+    /// <summary>The game on a platform it was fetched for, when someone asked for it; null for what arrived by itself.</summary>
+    public Guid? EditionId { get; set; }
+
+    /// <summary>
+    /// Where it went in the library when no verifier knew it, so it was filed as the game it's named, relative to the
+    /// library folder; '|'-separated when it's several. A verified one's are on its <see cref="Dumps"/>.
+    /// </summary>
+    public string? FiledPaths { get; set; }
 
     /// <summary>
     /// Library files it replaces, '|'-separated IDs, when it was fetched from Review to replace them, such as a bad dump:
@@ -107,14 +116,20 @@ public class DownloadDump
 }
 
 /// <summary>
-/// Something someone asked for: a title, in some of its wanted regions or in whichever is best, or one dump of it. It
+/// Something someone asked for: a game on a platform, in some of its wanted regions or in whichever is best, or one dump
+/// of it. It
 /// tries the retrievers' offers one after another, each attempt a download, until one is filed, as Melodex's requests
 /// do; out of offers, it waits under Review → Couldn't fetch.
 /// </summary>
 public class Request
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
-    public Guid TitleId { get; set; }
+
+    /// <summary>Before the catalogue: the DAT title asked for. Null for one asked for by its game.</summary>
+    public Guid? TitleId { get; set; }
+
+    /// <summary>The game on a platform asked for; null for one asked for, before the catalogue, by its DAT title.</summary>
+    public Guid? EditionId { get; set; }
 
     /// <summary>The one dump asked for, when someone picked one.</summary>
     public Guid? DumpId { get; set; }

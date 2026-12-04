@@ -15,6 +15,16 @@
             </div>
         }
     }
+    @if (Item.Filed is { Count: > 0 } filed)
+    {
+        <div class="field-label">Filed by its name</div>
+        <div class="download-dump">
+            @if (Item.Edition is { } edition) { <a href="editions/@edition.Id"><strong>@(Item.Title?.Name ?? Item.Name)</strong></a> <span class="muted">on @edition.Platform</span> }
+            <div class="muted">No verifier knows it, so it's named as the catalogue names the game.</div>
+            @foreach (var path in filed.Take(20)) { <div class="muted">Filed as <code>@path</code></div> }
+            @if (filed.Count > 20) { <div class="muted">and @(filed.Count - 20) more files</div> }
+        </div>
+    }
     @if (Item.Files.Count > 0)
     {
         <div class="field-label">Files</div>
@@ -36,7 +46,7 @@
             <pre class="job-log">@Item.Notes</pre>
         </details>
     }
-    @if (Item.Dumps.Count == 0 && Item.Files.Count == 0 && Item.Notes is null)
+    @if (Item.Dumps.Count == 0 && Item.Files.Count == 0 && Item.Notes is null && Item.Filed is not { Count: > 0 })
     {
         <div class="muted">Nothing more to show until it's identified.</div>
     }

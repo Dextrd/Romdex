@@ -31,6 +31,10 @@ public sealed class DownloadPipeline(
     TaskQueue tasks,
     DownloadService downloads,
     DownloadSignal signal,
+    PlatformFormats formats,
+    Preferences preferences,
+    LibraryEditions editions,
+    LibraryIdentifier identifier,
     IOptions<RomdexOptions> options,
     ILogger<DownloadPipeline> logger)
 {
@@ -62,6 +66,10 @@ public sealed class DownloadPipeline(
         db.DownloadDumps.RemoveRange(item.Dumps);
         item.Dumps.Clear();
         await db.SaveChangesAsync(ct);
+
+        // A game asked for by its name, that no verifier knows, is taken by its name and the platform's formats.
+        if (item.EditionId is { } editionId && await ByNameAsync(item, editionId, accepted, staged, whole, partial, directory, progress, ct))
+            return;
 
         if (whole.Count == 0)
         {
@@ -119,7 +127,8 @@ public sealed class DownloadPipeline(
             if (settings.Storage is StorageFormat.Chd or StorageFormat.Rvz)
             {
                 progress.Report($"Converting {dump.Name} to {settings.Storage.ToString().ToUpperInvariant()}");
-                if (await ConvertAsync(item, directory, staged, dump, settings.Storage, ct) is { } note)
+                var dumpFiles = await db.DumpFiles.AsNoTracking().Where(f => f.DumpId == dump.Id).ToListAsync(ct);
+                if (await ConvertAsync(item, directory, staged, dump, dumpFiles, settings.Storage, ct) is { } note)
                     notes.Add(note);
             }
             progress.Report($"Filing {dump.Name}");
@@ -152,6 +161,10 @@ public sealed class DownloadPipeline(
         foreach (var (dump, system, _) in toFile)
             if ((await StandingAsync(system.BiosForId ?? system.Id, dump, ct)).Status != DumpStatus.Good)
                 throw new FilingWorkerException($"{dump.Name} was filed but doesn't verify in the library. Look at {string.Join(", ", filed)}.");
+
+        // Asked for by the catalogue, it's that game: linked now, so the request knows it's in.
+        if (item.EditionId is { } askedEdition)
+            await LinkAsync(askedEdition, filed, toFile.SelectMany(f => f.Dump.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)).Distinct().ToList(), LinkCheck.Confirmed, ct);
 
         DeleteStaging(directory);
         notes.Insert(0, $"Filed {Names(toFile.Select(f => f.Dump.Name))}");
@@ -199,7 +212,8 @@ public sealed class DownloadPipeline(
     /// Converts a staged disc to CHD or RVZ, in staging, and keeps the result only if what it holds matches the DAT;
     /// else the disc is filed as it came. Returns a note for the item's message, if there's something to say.
     /// </summary>
-    private async Task<string?> ConvertAsync(Download item, string directory, List<Staged> staged, Dump dump, StorageFormat format, CancellationToken ct)
+    private async Task<string?> ConvertAsync(Download item, string directory, List<Staged> staged, Dump dump, IReadOnlyList<DumpFile> files, StorageFormat format,
+        CancellationToken ct)
     {
         var target = format == StorageFormat.Chd ? Container.Chd : Container.Rvz;
         var own = staged.Where(s => s.Matches.Any(m => m.File.DumpId == dump.Id)).ToList();
@@ -207,7 +221,6 @@ public sealed class DownloadPipeline(
             return null;
         if (own.Any(s => s.Container != Container.Raw))
             return $"{dump.Name} came in an archive, so it's filed as it is rather than as {format.ToString().ToUpperInvariant()}";
-        var files = await db.DumpFiles.AsNoTracking().Where(f => f.DumpId == dump.Id).ToListAsync(ct);
         var source = format == StorageFormat.Chd
             ? files.FirstOrDefault(f => Sheets.Contains(Path.GetExtension(f.Name), StringComparer.OrdinalIgnoreCase))
               ?? files.FirstOrDefault(f => Path.GetExtension(f.Name).Equals(".iso", StringComparison.OrdinalIgnoreCase))
@@ -255,6 +268,215 @@ public sealed class DownloadPipeline(
         foreach (var file in files)
             File.Delete(Path.Combine(directory, folder, file.Name));
         return null;
+    }
+
+    /// <summary>
+    /// An arrival for a game asked for by its name (an edition). One a verifier knows is left to the DATs' way, filed
+    /// under the DAT's name, when it's this game (by the DATs' link, or by its name); another game is held. One no
+    /// verifier knows is taken when its name says it's the game, it's in a format the platform takes, and the platform
+    /// doesn't take verified dumps only; it's then filed under the catalogue's name, with the tags from its own name,
+    /// such as its regions, and linked to the game. True once it's dealt with; false to go on the DATs' way.
+    /// </summary>
+    private async Task<bool> ByNameAsync(Download item, Guid editionId, bool accepted, List<Staged> staged, List<Dump> whole,
+        List<(Dump Dump, List<string> Missing)> partial, string directory, IProgress<string> progress, CancellationToken ct)
+    {
+        var edition = await db.Editions.AsNoTracking().Include(e => e.Game).Include(e => e.Platform).FirstOrDefaultAsync(e => e.Id == editionId, ct);
+        if (edition is null)
+            return false;
+        var game = edition.Game!;
+        var platform = edition.Platform!;
+        var names = GameNames.Of(game.Name, game.OtherNamesJson);
+        if (whole.Count > 0)
+        {
+            var linked = (await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct)).ToHashSet();
+            if (accepted || whole.Any(d => linked.Contains(d.TitleId) || names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title))))
+                return false;
+            await SetAsync(item, DownloadState.NeedsReview, $"It isn't what was asked for, {game.Name}: it's {Names(whole.Select(d => d.Name))}.", ct, HoldReason.NotAskedFor);
+            return true;
+        }
+        // Part of a dump a verifier knows, or nothing readable: as the DATs' way says.
+        if (partial.Count > 0 || staged.All(s => s.Error is not null))
+            return false;
+
+        var games = staged.Where(s => s.Hashes is not null && !PlatformFormats.Beside(PathOf(s))).ToList();
+        if (games.Count == 0)
+        {
+            await SetAsync(item, DownloadState.NeedsReview, "Nothing in it is a game: only pictures, text and the like.", ct, HoldReason.Unmatched);
+            return true;
+        }
+        // Its name: the source's, else its files'.
+        var named = new[] { item.Name }.Concat(games.Select(PathOf)).Select(n => (Path: n, Name: LibraryIdentifier.NameOf(n).Name))
+            .FirstOrDefault(n => n.Name.Length > 0 && names.Matches(n.Name));
+        if (named.Name is null && !accepted)
+        {
+            await SetAsync(item, DownloadState.NeedsReview, $"No verifier knows it, and its name doesn't say it's {game.Name}: it's {item.Name}.", ct, HoldReason.NotAskedFor);
+            return true;
+        }
+
+        var known = KnownSystems.All.FirstOrDefault(s => s.Short == platform.Key);
+        var takes = known is null ? [new CopyFormat("any", "Any game file", [])] : await formats.ForAsync(known, ct);
+        var format = PlatformFormats.Of(takes, staged.Select(PathOf).ToList());
+        if (format is null)
+        {
+            var came = games.Select(s => Path.GetExtension(PathOf(s)).ToLowerInvariant()).Where(e => e.Length > 0).Distinct().Order(StringComparer.Ordinal);
+            await SetAsync(item, DownloadState.NeedsReview,
+                $"It's {Names(came)} files, and {platform.Name} games are taken as {Names(takes.Select(t => t.Name.ToLowerInvariant()))}. Set the platform's formats under Filing, or accept it to file it anyway.",
+                ct, HoldReason.WrongFormat);
+            if (!accepted)
+                return true;
+            format = new CopyFormat("any", "Any game file", []);
+        }
+        if (format.IsFolder && staged.Any(s => s.Container != Container.Raw))
+        {
+            await SetAsync(item, DownloadState.NeedsReview, $"It's a {format.Name.ToLowerInvariant()} that came in an archive; {platform.Name} games of folders are taken unpacked.",
+                ct, HoldReason.WrongFormat);
+            return true;
+        }
+        var prefs = (await preferences.GetPlatformAsync(platform.Key, ct)).Preferences;
+        if (prefs.VerifiedOnly && !accepted)
+        {
+            await SetAsync(item, DownloadState.NeedsReview, $"No verifier knows its checksums, and {platform.Name} takes verified dumps only.", ct, HoldReason.Unverified);
+            return true;
+        }
+
+        // Already in: nothing to file. Another copy of a game you have goes as the platform's filing says.
+        var standing = await editions.StandingAsync(editionId, ct);
+        if (standing is not null && games.Any(s => standing.Keys.Contains(s.Hashes!.Sha1)))
+        {
+            DeleteStaging(directory);
+            await SetAsync(item, DownloadState.Discarded, $"{game.Name} is already in the library as it is.", ct);
+            return true;
+        }
+        var system = await SystemNameAsync(editionId, known, platform, ct);
+        var settings = await filing.GetAsync(system, ct);
+        if (standing is { Keys.Count: > 0 } && settings.Alternatives == AlternativePolicy.Discard && !accepted)
+        {
+            DeleteStaging(directory);
+            await SetAsync(item, DownloadState.Discarded, $"It's another copy of {game.Name}, which you have, and {platform.Name} discards those.", ct);
+            return true;
+        }
+
+        // Named as the catalogue names the game, with what its own name says of it, such as (USA) or (Rev 1).
+        var tags = Tags(named.Path ?? item.Name);
+        if (tags.Length == 0 && item.RequestId is { } requestId
+            && await db.Requests.AsNoTracking().Where(r => r.Id == requestId).Select(r => r.Regions).FirstOrDefaultAsync(ct) is { Length: > 0 } asked)
+            tags = $"({asked.Replace(",", ", ")})";
+        var name = FileName(game.Name) + (tags.Length > 0 ? " " + tags : "");
+        var roms = games.Select(s => Path.GetFileName(PathOf(s))).ToList();
+        var folder = await folders.GamesFolderAsync(system, roms, ct);
+
+        List<string> filed;
+        var notes = new List<string>();
+        if (format.IsFolder)
+        {
+            // The folder that holds the marker, such as PS3_GAME, is the game: placed whole.
+            var marked = staged.Select(s => s.Path.Replace('\\', '/').Split('/')).First(p => p.SkipLast(1).Any(x => x.Equals(format.Folder, StringComparison.OrdinalIgnoreCase)));
+            var holder = string.Join('/', marked.TakeWhile(x => !x.Equals(format.Folder, StringComparison.OrdinalIgnoreCase)));
+            progress.Report($"Placing {name}");
+            filed = [.. (await worker.PlaceAsync(new PlaceRequest(item.StagingDirectory, holder.Length == 0 ? null : holder, folder, name), ct)).Files];
+        }
+        else
+        {
+            // A DAT of one entry, made from its own files' checksums, so igir files it as it does any other.
+            var dump = new Dump { Id = Guid.NewGuid(), Name = name, Description = name, Release = name };
+            var files = games.Select(s => new DumpFile
+            {
+                Id = Guid.NewGuid(), DumpId = dump.Id, Dump = dump, Size = s.Hashes!.Size, Crc32 = s.Hashes.Crc32, Md5 = s.Hashes.Md5, Sha1 = s.Hashes.Sha1,
+                Name = games.Count == 1 ? name + Path.GetExtension(PathOf(s)) : Path.GetFileName(PathOf(s)),
+            }).ToList();
+            foreach (var (s, file) in games.Zip(files))
+                s.Matches.Add((file, false));
+            if (settings.Storage is StorageFormat.Chd or StorageFormat.Rvz && format.Token is not ("chd" or "rvz"))
+            {
+                progress.Report($"Converting {name} to {settings.Storage.ToString().ToUpperInvariant()}");
+                if (await ConvertAsync(item, directory, staged, dump, files, settings.Storage, ct) is { } note)
+                    notes.Add(note);
+            }
+            var mode = settings.Storage switch
+            {
+                StorageFormat.Loose => FilingMode.Extract,
+                StorageFormat.Zip => FilingMode.Zip,
+                _ => FilingMode.Move,
+            };
+            // An archive is written afresh, so what's in it takes the name too.
+            if (mode == FilingMode.Move && games.Any(s => s.Container is Container.Zip or Container.SevenZip))
+                mode = FilingMode.Zip;
+            progress.Report($"Filing {name}");
+            var result = await worker.FileAsync(new FileRequest(item.StagingDirectory, OneEntryDat.For(system, dump, files), folder, mode), ct);
+            if (result.Files.Count == 0)
+                throw new FilingWorkerException($"igir filed nothing for {name}.");
+            filed = [.. result.Files];
+        }
+        logger.LogInformation("[{Item}] Filed {Game} by its name as {Paths}", item.Name, game.Name, string.Join(", ", filed));
+
+        progress.Report($"Recording {item.Name}");
+        await scanner.ScanPathsAsync(filed, ct);
+        db.Update(item);
+        await LinkAsync(editionId, filed, DumpNames.Parse(name).Regions, LinkCheck.Unchecked, ct);
+        item.FiledPaths = string.Join('|', filed);
+        DeleteStaging(directory);
+        notes.Insert(0, $"Filed {name}, named by the catalogue: no verifier knows it");
+        // What it replaces goes, unless it holds a game other than this one.
+        var own = (await (from l in db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId)
+                          join d in db.Dumps.AsNoTracking() on l.TitleId equals d.TitleId
+                          select d.Id).ToListAsync(ct)).ToHashSet();
+        if (await ReplaceAsync(item, filed, own, ct) is { } replaced)
+            notes.Add(replaced);
+        await SetAsync(item, DownloadState.Filed, Sentence(notes), ct);
+        if (await connectors.GetActiveAsync(ct) is not null)
+            appSync.Add(filed);
+        return true;
+    }
+
+    // A staged file's path, or, inside an archive, its entry's.
+    private static string PathOf(Staged s) => s.Hashes?.Entry is { Length: > 0 } entry ? entry : s.Path;
+
+    // The DAT system the platform's games are filed as: the one a verifier lists the game under, else the platform's first.
+    private async Task<string> SystemNameAsync(Guid editionId, KnownSystem? known, Platform platform, CancellationToken ct) =>
+        await (from l in db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId)
+               join t in db.Titles.AsNoTracking() on l.TitleId equals t.Id
+               join s in db.Systems.AsNoTracking() on t.SystemId equals s.Id
+               where s.BiosForId == null
+               select s.Name).FirstOrDefaultAsync(ct)
+        ?? known?.Dats.FirstOrDefault() ?? platform.Name;
+
+    /// <summary>The bracketed tags of a name, such as <c>(USA) (Rev 1)</c>, as they're written; empty for none.</summary>
+    internal static string Tags(string name) =>
+        string.Join(' ', System.Text.RegularExpressions.Regex.Matches(Path.GetFileNameWithoutExtension(name.Replace('_', ' ')), @"\([^()]*\)|\[[^\[\]]*\]").Select(m => m.Value));
+
+    /// <summary>A game's name as a file can be called: <c>Kite Story: Return</c> is <c>Kite Story - Return</c>.</summary>
+    internal static string FileName(string name)
+    {
+        var clean = name.Replace(": ", " - ").Replace(':', '-');
+        foreach (var bad in "\\/*?\"<>|")
+            clean = clean.Replace(bad.ToString(), "");
+        return string.Join(' ', clean.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim('.', ' ');
+    }
+
+    // Links filed files to the game asked for, as a retriever brought them; a link someone made stays as it is.
+    private async Task LinkAsync(Guid editionId, IReadOnlyList<string> filed, IReadOnlyList<string> regions, LinkCheck check, CancellationToken ct)
+    {
+        var coarse = string.Join(',', regions.Select(LibraryIdentifier.CatalogueRegion).OfType<string>().Distinct());
+        var fine = string.Join(',', regions.Distinct(StringComparer.OrdinalIgnoreCase));
+        var ids = await db.LibraryFiles.AsNoTracking().Where(f => filed.Contains(f.Path)).Select(f => f.Id).ToListAsync(ct);
+        foreach (var id in ids)
+        {
+            if (await identifier.KeyAsync(id, ct) is not { } key)
+                continue;
+            var link = await db.CopyLinks.FirstOrDefaultAsync(l => l.Sha1 == key, ct);
+            if (link?.Method == LinkMethod.Person)
+                continue;
+            if (link is null)
+                db.CopyLinks.Add(link = new CopyLink { Sha1 = key });
+            link.EditionId = editionId;
+            link.Regions = coarse;
+            link.DatRegions = fine;
+            link.Method = LinkMethod.Retriever;
+            link.Check = check;
+            link.CheckedAs = null;
+            link.LinkedAt = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     public string StagingDirectory(Download item) => Path.Combine(Path.GetFullPath(options.Value.StagingPath), item.StagingDirectory);

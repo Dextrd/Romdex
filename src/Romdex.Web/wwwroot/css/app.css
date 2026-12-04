@@ -2030,3 +2030,8 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
 }
 .platform-link:hover { border-color: var(--accent); }
 .platform-link.active { border-color: var(--accent); color: var(--accent); }
+
+/* A platform's "Verified dumps only", under its region tiers. */
+.region-card label.verified-only { display: flex; align-items: flex-start; gap: .5rem; margin: .9rem 0 .25rem; cursor: pointer; }
+.region-card label.verified-only input { margin-top: .2rem; }
+.region-card label.verified-only .block { display: block; margin-top: .15rem; max-width: 60ch; }

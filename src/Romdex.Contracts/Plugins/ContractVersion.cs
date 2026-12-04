@@ -32,7 +32,7 @@ public static class ContractVersions
     public static readonly ContractVersion Metadata = new(1, 0);
 
     /// <summary>Retriever plugins: how dumps arrive (HTTP contract).</summary>
-    public static readonly ContractVersion Retrieval = new(1, 0);
+    public static readonly ContractVersion Retrieval = new(1, 1);
 
     /// <summary>Connectors: where games are used.</summary>
     public static readonly ContractVersion Connector = new(1, 0);

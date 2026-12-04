@@ -4,7 +4,9 @@
 
 **Play**, on a copy you have on a game's page, opens it in the browser, in a [player](plugins.md#players): EmulatorJS
 unless you've added another. Romdex hands the emulator the
-library's own file, so a copy plays only once it's verified. Someone needs the Play permission. The link is good for
+library's own file: a verified copy as its DAT lists it, and a copy no verifier knows, such as one a retriever brought
+in by its name, as the file it is, with the game's other files in its folder, such as a disc's tracks. Someone needs
+the Play permission. The link is good for
 12 hours, and needs no sign-in, so it can be opened on a TV's browser or a phone.
 
 EmulatorJS is GPL, so it's a container of its own, `emulatorjs` in the compose file, and a plugin under **Settings →

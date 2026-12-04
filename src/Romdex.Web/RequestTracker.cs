@@ -135,6 +135,24 @@ public sealed class RequestTracker : IDisposable
         Asked(name, fetch);
     }
 
+    /// <summary>
+    /// Gets a game on a platform by its name, as the game page's Get does: each wanted region it's missing, or the one
+    /// given, or one of the verifiers' dumps of it; a notification says so, then another once they're done.
+    /// </summary>
+    public async Task GetGameAsync(string catalogueId, string platform, string? region, Guid? dumpId, string name)
+    {
+        TitleFetch fetch;
+        try
+        {
+            fetch = await api.GetCatalogueGameAsync(catalogueId, platform, region, dumpId);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            fetch = new TitleFetch(null, [$"Couldn't get it: {e.Message}"]);
+        }
+        Asked(name, fetch);
+    }
+
     public void Asked(string title, TitleFetch fetch, string? replaced = null)
     {
         var requests = fetch.Requests ?? [];
@@ -198,7 +216,7 @@ public sealed class RequestTracker : IDisposable
                 notices.Show(one.State switch
                 {
                     RequestState.Done => new Notice(key, NoticeKind.Download, title,
-                        lot.Replaced is { } replaced ? $"In your library, in place of {replaced}" : "In your library", $"titles/{one.Title.Id}", "get"),
+                        lot.Replaced is { } replaced ? $"In your library, in place of {replaced}" : "In your library", PageOf(one), "get"),
                     _ => new Notice(key, NoticeKind.Download, title, "Couldn't be fetched" + (one.Message is { } why ? $": {why}" : ""), Href(lot), "attention",
                         Failed: true),
                 });
@@ -211,6 +229,9 @@ public sealed class RequestTracker : IDisposable
                 landed == 0 ? "attention" : "get", Failed: landed == 0));
         }
     }
+
+    /// <summary>The page of what a request is for: its game on the platform, or, asked for the older way, its title.</summary>
+    public static string PageOf(RequestInfo request) => request.Edition is { } edition ? $"editions/{edition.Id}" : $"titles/{request.Title.Id}";
 
     // A request by the dump it's for, or its game.
     private static string Name(RequestInfo request) => request.Dump?.Name ?? request.Title.Name;

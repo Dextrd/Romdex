@@ -58,7 +58,12 @@ else
                         </td>
                         <td class="muted small hide-narrow" title="@item.AddedAt.ToLocalTime().ToString("f")">Added @Format.Ago(item.AddedAt)</td>
                         <td class="num actions">
-                            @if (Wishlist.CanFetch && item.TitleId is { } titleId)
+                            @if (Wishlist.CanFetch && item.CatalogueId is { } catalogueId && item.Platform is { } on)
+                            {
+                                <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
+                                            OnClick="() => Tracker.GetGameAsync(catalogueId, on, item.Region, null, item.Name)" />
+                            }
+                            else if (Wishlist.CanFetch && item.TitleId is { } titleId)
                             {
                                 <IconButton Icon="get" Requires="@UserPermissions.Download" Title="Get it: find it through the retrievers"
                                             OnClick="() => Tracker.GetAsync(titleId, item.DumpId, item.Name)" />

@@ -56,6 +56,24 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   /platforms/{key}/filing` and `GET /platforms/{key}/filing/formats`; `GET /catalogue/migration`. The wishlist takes a
   catalogue game, platform and region, and `DELETE /wishlist/{id}` takes an edition's ID too. `GET /library/editions`
   takes `starred`.
+- Getting a game asks the retrievers for it by its name on a platform, as the catalogue names it (retrieval contract
+  1.1), with the regions it came out in and the formats the platform takes. Their offers are tried in the order of the
+  platform's region tiers, by the region each says or its name does, then whether its source vouches for it, then the
+  platform's formats. Get is on every game's page, for the regions you want or one you pick, and on the wishlist.
+- What arrives for a game is filed when a verifier knows it, under the DAT's name, as before. One no verifier knows is
+  filed when its name says it's the game and it's in a format the platform takes: named as the catalogue names the
+  game, with its own name's tags such as its region, and linked to the game. Another game, or a format the platform
+  doesn't take, is turned away and the next offer is tried.
+- Formats per platform: PS3 (disc image, game folder, PKG with its licence), PS Vita (NoNpDrm folder, VPK), Switch
+  (NSP, NSZ, XCI, XCZ) and Wii U (WUA, loadiine folder, WUD/WUX); every other platform's are what its DATs list. A game
+  that's a folder is placed in the library whole.
+- **Verified dumps only**, on each platform's region tiers (off by default): only copies a verifier vouches for are
+  fetched and filed. One that isn't waits under Review → Couldn't fetch, to accept anyway.
+- A copy no DAT knows plays in the browser, or opens in the connected app, from its game's page.
+- API: `POST /editions/{id}/get` and `POST /editions/{id}/offers`; `POST /catalogue/games/{id}/platforms/{platform}/get`.
+  Requests and arrivals say the game and platform they're for (`edition`), and an arrival filed by its name where it
+  went (`filed`). `GET /play/{id}` takes a library file's ID. Hold reasons `Unverified` and `WrongFormat`. The igir
+  worker has `POST /v1/place`. Requests and downloads started before this finish the old way.
 
 ## [0.1.0] - 2026-11-18
 

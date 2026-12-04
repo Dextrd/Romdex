@@ -158,8 +158,8 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
 
         modelBuilder.Entity<GameAbout>(e =>
         {
+            // Kept by an edition's ID, or one made from the catalogue's IDs for a game not kept: nothing to point to.
             e.HasKey(a => a.TitleId);
-            e.HasOne<Title>().WithOne().HasForeignKey<GameAbout>(a => a.TitleId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Dump>(e =>
@@ -228,6 +228,7 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
         {
             e.HasOne<PluginInstance>().WithMany().HasForeignKey(i => i.PluginInstanceId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Title>().WithMany().HasForeignKey(i => i.TitleId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Edition>().WithMany().HasForeignKey(i => i.EditionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Dump>().WithMany().HasForeignKey(i => i.WantedDumpId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(i => new { i.State, i.CreatedAt });
             e.HasIndex(i => new { i.PluginInstanceId, i.CandidateId });
@@ -256,6 +257,7 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
         {
             e.HasOne<Title>().WithMany().HasForeignKey(r => r.TitleId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Dump>().WithMany().HasForeignKey(r => r.DumpId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Edition>().WithMany().HasForeignKey(r => r.EditionId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(r => new { r.State, r.UpdatedAt });
         });
 

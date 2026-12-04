@@ -19,6 +19,18 @@ else
             </p>
         }
         <RegionTiers Value="_value" ValueChanged="v => { _value = v; _saved = false; _changed = true; }" Disabled="@(!CanChange)" />
+        <label class="check verified-only">
+            <input type="checkbox" checked="@_value.VerifiedOnly" disabled="@(!CanChange)"
+                   @onchange="e => { _value = _value with { VerifiedOnly = (bool)e.Value! }; _saved = false; _changed = true; }" />
+            <span>
+                Verified dumps only
+                <span class="muted small block">
+                    Only copies a verifier vouches for, by their checksums, are fetched and filed. Off, a copy no DAT knows, such as a game
+                    no verifier lists, is taken when its name says it's the game and it's in a format the platform takes; it's filed under
+                    the catalogue's name.
+                </span>
+            </span>
+        </label>
         @if (_error is not null) { <div class="notice error small">@_error</div> }
         @if (CanChange)
         {

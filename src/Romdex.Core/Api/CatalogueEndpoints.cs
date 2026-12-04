@@ -377,6 +377,27 @@ public static class CatalogueEndpoints
                          + "answer for now.")
             .Produces<EditionMark>().Produces(StatusCodes.Status404NotFound).ProducesValidationProblem();
 
+        game.MapPost("/get", async (string id, string platform, GetEdition? body, CatalogueGames games, Downloads.RequestService requests, CancellationToken ct) =>
+            {
+                try
+                {
+                    if (await games.EditionAsync(id, platform, ct) is not { } editionId
+                        || await requests.StartEditionAsync(editionId, body?.DumpId, body?.Region, body?.Replaces, ct) is not { } started)
+                        return Results.NotFound();
+                    var infos = await requests.InfoAsync(started.Requests, ct);
+                    var problems = started.Problems.Concat(infos.Where(r => r.State == RequestState.Failed).Select(r => r.Message ?? "")).ToList();
+                    return Results.Ok(new TitleFetch(infos.SelectMany(r => r.Attempts).FirstOrDefault(), problems, infos));
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .RequireScope(Scopes.Download).WithName("GetCatalogueGame")
+            .WithSummary("Gets a game on a platform, keeping it: as POST /editions/{id}/get. 404 when there's no such game on the platform, 503 when the "
+                         + "catalogue can't answer for now.")
+            .Produces<TitleFetch>().Produces(StatusCodes.Status404NotFound);
+
         game.MapPost("/ignore", (string id, string platform, CatalogueGames games, RomdexDbContext db, CancellationToken ct) =>
                 IgnoreEditionAsync(id, platform, true, games, db, ct))
             .RequireScope(Scopes.Download).WithName("IgnoreCatalogueGame")

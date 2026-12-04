@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { convert, read } from "./discs.js";
 import { file, folderFor, layouts } from "./filing.js";
 import { move } from "./move.js";
+import { place } from "./place.js";
 import { LIBRARY, RequestError, STAGING } from "./paths.js";
 import { stage } from "./stage.js";
 import { CHDMAN, DOLPHIN_TOOL, IGIR_VERSION, Queue, ToolError, versionOf } from "./tools.js";
@@ -29,6 +30,7 @@ const routes = {
   "POST /v1/convert": (body) => queue.run(() => convert(body)),
   "POST /v1/read": (body) => read(body),
   "POST /v1/stage": (body) => queue.run(() => stage(body)),
+  "POST /v1/place": (body) => queue.run(() => place(body)),
 };
 
 export function createServer() {

@@ -275,7 +275,7 @@ else
                 <div class="card review-item" @key="request.Id">
                     <div>
                         <div class="label">Asked for</div>
-                        <a class="dump-name" href="titles/@request.Title.Id">@(request.Dump?.Name ?? request.Title.Name)</a>
+                        <a class="dump-name" href="@RequestTracker.PageOf(request)">@(request.Dump?.Name ?? request.Title.Name)</a>
                         <div class="muted small">
                             @(request.Regions.Count > 0 ? $"In {string.Join(", ", request.Regions)} · " : "")@Format.Count(request.Attempts.Count, "attempt", "attempts") · @Format.Ago(request.UpdatedAt)
                         </div>
@@ -309,7 +309,7 @@ else
                 <div class="card review-item" @key="arrival.Id">
                     <div>
                         <div class="label">Asked for</div>
-                        @if (arrival.Title is { } asked) { <a class="dump-name" href="titles/@asked.Id">@asked.Name</a> }
+                        @if (arrival.Title is { } asked) { <a class="dump-name" href="@(arrival.Edition is { } edition ? $"editions/{edition.Id}" : $"titles/{asked.Id}")">@asked.Name</a> }
                         else { <div class="dump-name">@arrival.Name</div> }
                         <div class="muted small">@arrival.Source · @arrival.Name · @Format.Ago(arrival.UpdatedAt)</div>
                     </div>
@@ -320,7 +320,7 @@ else
                     <div class="review-actions">
                         @if (MayDownload && arrival.CanAccept)
                         {
-                            <IconButton Icon="approve" Title="Accept: file what arrived as what it is" Disabled="_busy" OnClick="() => AcceptAsync(arrival)" />
+                            <IconButton Icon="approve" Title="@(arrival.Dumps.Count > 0 ? "Accept: file what arrived as what it is" : "Accept: file it as the game asked for, by its name")" Disabled="_busy" OnClick="() => AcceptAsync(arrival)" />
                         }
                         <IconButton Icon="retry" Primary="true" Requires="@UserPermissions.Download" Title="Try again: fetch the next best offer, and throw this one away" Disabled="_busy" OnClick="() => TryAgainAsync(arrival)" />
                         <IconButton Icon="cancel" Requires="@UserPermissions.Download" Title="Dismiss: throw it away" Disabled="_busy" OnClick="() => RejectAsync(arrival)" />

@@ -45,7 +45,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             sorted.Outdated.Count,
             corrupted.Count + held.Count(h => h == HoldReason.Unreadable),
             incomplete + held.Count(h => h == HoldReason.Incomplete),
-            failed + held.Count(h => h is HoldReason.NotAskedFor or HoldReason.Alternative or null),
+            failed + held.Count(h => h is HoldReason.NotAskedFor or HoldReason.Alternative or HoldReason.Unverified or HoldReason.WrongFormat or null),
             deferred,
             hidden,
             noTool.Count == 0 ? null : new ToolNotice(noTool.Count, noTool[0].Error!));
@@ -137,7 +137,8 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
 
     // Arrivals no request is for that failed, or aren't what was asked for: a request's own wait with it.
     private IQueryable<Download> Loose() => db.Downloads.AsNoTracking().Where(d => d.RequestId == null && (d.State == DownloadState.Failed
-        || d.State == DownloadState.NeedsReview && (d.HeldFor == HoldReason.NotAskedFor || d.HeldFor == HoldReason.Alternative || d.HeldFor == null)));
+        || d.State == DownloadState.NeedsReview && (d.HeldFor == HoldReason.NotAskedFor || d.HeldFor == HoldReason.Alternative || d.HeldFor == HoldReason.Unverified
+            || d.HeldFor == HoldReason.WrongFormat || d.HeldFor == null)));
 
     private static ReviewFilePage Page(List<ReviewFile> all, int skip, int take, IReadOnlyList<DownloadInfo> arrivals) =>
         new(all.Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 1000)).ToList(), all.Count, arrivals);

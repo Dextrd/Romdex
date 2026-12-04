@@ -186,7 +186,7 @@ else
                             </button>
                             <Cover Url="@request.Cover" />
                             <span class="request-title">
-                                <a href="titles/@request.Title.Id" @onclick:stopPropagation="true">@(request.Dump?.Name ?? request.Title.Name)</a>
+                                <a href="@RequestTracker.PageOf(request)" @onclick:stopPropagation="true">@(request.Dump?.Name ?? request.Title.Name)</a>
                                 @if (request.Regions.Count > 0) { <span class="request-by small muted">@string.Join(", ", request.Regions)</span> }
                             </span>
                         </div>

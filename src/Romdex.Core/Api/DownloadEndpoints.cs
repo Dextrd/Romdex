@@ -68,6 +68,13 @@ public static class DownloadEndpoints
                     return Problem("pluginId", "That isn't a retriever that's set up and enabled.");
                 if (!RetrievalPlugins.CapabilitiesOf(instance).Contains(RetrievalCapabilities.Search))
                     return Problem("pluginId", $"{instance.Name} doesn't search, so it can't fetch for a title.");
+                if (body.EditionId is { } editionId)
+                {
+                    if (await targets.ForEditionAsync(editionId, body.DumpId, ct) is not { } forEdition)
+                        return Problem("editionId", "There's no such game on that platform.");
+                    var got = await service.FetchAsync(instance, body.Candidate, forEdition, null, body.DumpId, ct, editionId: editionId);
+                    return Results.Ok((await InfoAsync(db, [got], ct))[0]);
+                }
                 if (await targets.ForAsync(body.TitleId, body.DumpId, ct) is not { } target)
                     return Problem("titleId", "There's no such title.");
                 var item = await service.FetchAsync(instance, body.Candidate, target, body.TitleId, body.DumpId, ct);
@@ -111,6 +118,24 @@ public static class DownloadEndpoints
             })
             .RequireScope(Scopes.Download).WithTags("Downloads").WithName("FetchTitle")
             .WithSummary("Gets a title, or one of its dumps: a request for each wanted region it's missing, or for the best there is, each trying the retrievers' offers in order until one is filed.");
+
+        api.MapPost("/editions/{id:guid}/offers", async (Guid id, GetEdition? body, RetrievalSearch search, CancellationToken ct) =>
+                await search.SearchEditionAsync(id, body?.DumpId, ct, body?.Region is { Length: > 0 } region ? [region] : null) is { } found
+                    ? Results.Ok(found) : Results.NotFound())
+            .RequireScope(Scopes.Download).WithTags("Downloads").WithName("SearchEditionOffers")
+            .WithSummary("Asks every retriever that searches for a game on a platform, by its name, and ranks what they offer by the platform's region tiers and formats.");
+
+        api.MapPost("/editions/{id:guid}/get", async (Guid id, GetEdition? body, RequestService requests, CancellationToken ct) =>
+            {
+                if (await requests.StartEditionAsync(id, body?.DumpId, body?.Region, body?.Replaces, ct) is not { } started)
+                    return Results.NotFound();
+                var infos = await requests.InfoAsync(started.Requests, ct);
+                var first = infos.SelectMany(r => r.Attempts).FirstOrDefault();
+                var problems = started.Problems.Concat(infos.Where(r => r.State == Client.RequestState.Failed).Select(r => r.Message ?? "")).ToList();
+                return Results.Ok(new TitleFetch(first, problems, infos));
+            })
+            .RequireScope(Scopes.Download).WithTags("Downloads").WithName("GetEdition")
+            .WithSummary("Gets a game on a platform: a request for each wanted region it came out in that you don't have, or for the best copy there is, or for the region or verified dump given; each tries the retrievers' offers in order until one is filed.");
 
         api.MapPost("/requests/{id:guid}/try-again", async (Guid id, RequestService requests, RomdexDbContext db, CancellationToken ct) =>
                 await requests.TryAgainAsync(id, ct)
@@ -201,13 +226,15 @@ public static class DownloadEndpoints
                 if (item.State is not (DownloadState.Failed or DownloadState.NeedsReview))
                     return Results.Problem("Only an arrival held for review, or that failed, can be tried again.", statusCode: StatusCodes.Status409Conflict);
                 // What arrived by itself has nothing to look for: it's identified, or fetched, again.
-                if (item.TitleId is not { } titleId)
+                if (item.TitleId is null && item.EditionId is null)
                     return await service.RetryAsync(item, ct)
                         ? Results.Ok(new TitleFetch((await InfoAsync(db, [item], ct))[0], []))
                         : Results.Problem(item.Message ?? "It couldn't be tried again.", statusCode: StatusCodes.Status409Conflict);
                 // What it was to replace, the next one replaces.
                 var replaces = item.Replaces?.Split('|').Select(Guid.Parse).ToList();
-                var result = (await search.FetchBestAsync(titleId, item.WantedDumpId, ct, replaces))!;
+                var result = item.EditionId is { } editionId
+                    ? await search.FetchBestEditionAsync(editionId, item.WantedDumpId, ct, replaces) ?? new FetchResult(null, null, ["There's no such game any more."])
+                    : (await search.FetchBestAsync(item.TitleId!.Value, item.WantedDumpId, ct, replaces))!;
                 // What it was is thrown away once something else is on its way, so it's no longer listed.
                 if (result.Item is not null)
                     await service.RejectAsync(await db.Downloads.FirstAsync(i => i.Id == id, ct), ct);
@@ -353,14 +380,19 @@ public static class DownloadEndpoints
             .ToDictionaryAsync(d => d.Id, ct);
         var titleIds = items.Where(i => i.TitleId is not null).Select(i => i.TitleId!.Value).ToList();
         var titles = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Name, ct);
+        var editionIds = items.Where(i => i.EditionId is not null).Select(i => i.EditionId!.Value).Distinct().ToList();
+        var games = await db.Editions.AsNoTracking().Where(e => editionIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.Game!.Name, e.Game.SourceId, Platform = e.Platform!.Key }).ToDictionaryAsync(e => e.Id, ct);
         return items.Select(item =>
         {
             var candidate = JsonSerializer.Deserialize<Candidate>(item.CandidateJson, RetrievalJson.Options);
             var files = item.FilesJson is null ? [] : JsonSerializer.Deserialize<List<StagedFileInfo>>(item.FilesJson, RomdexJson.Options) ?? [];
             // The game it holds, for its cover on Activity, as Melodex's downloads show their album's.
             var held = item.Dumps.Select(d => dumps.GetValueOrDefault(d.DumpId)).FirstOrDefault(d => d is not null);
+            var game = item.EditionId is { } e ? games.GetValueOrDefault(e) : null;
             return new DownloadInfo(item.Id, item.Source, item.Name, (Client.DownloadState)(int)item.State, item.Message,
-                item.TitleId is { } t && titles.TryGetValue(t, out var name) ? new DumpRef(t, name, []) : null,
+                game is not null ? new DumpRef(game.Id, game.Name, [])
+                : item.TitleId is { } t && titles.TryGetValue(t, out var name) ? new DumpRef(t, name, []) : null,
                 item.Dumps.Where(d => dumps.ContainsKey(d.DumpId)).Select(d =>
                 {
                     var dump = dumps[d.DumpId];
@@ -368,7 +400,9 @@ public static class DownloadEndpoints
                         d.Alternative, d.FiledPaths?.Split('|') ?? []);
                 }).ToList(),
                 files, candidate?.Notes, item.CreatedAt, item.UpdatedAt, item.State == DownloadState.NeedsReview ? item.HeldFor : null, item.RequestId,
-                held is null ? null : CatalogueEndpoints.CoverPath(held.TitleId));
+                game is not null ? LibraryEndpoints.EditionCoverPath(game.Id) : held is null ? null : CatalogueEndpoints.CoverPath(held.TitleId),
+                game is null ? null : new EditionRef(game.Id, game.SourceId, game.Platform),
+                item.FiledPaths?.Split('|'));
         }).ToList();
     }
 

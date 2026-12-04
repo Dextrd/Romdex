@@ -41,8 +41,10 @@ public enum DownloadState
 /// <param name="Notes">The plugin's notes on it, such as a dumper's log.</param>
 /// <param name="Cover">
 /// The cover of the game it holds, the first if it holds several, relative to the app's base; null until it's matched
-/// a dump, or when it matches none.
+/// a dump, or when it matches none, unless it was fetched for a game by its name.
 /// </param>
+/// <param name="Edition">The game on a platform it was fetched for, when asked for by the catalogue; <c>Title</c> is then that game.</param>
+/// <param name="Filed">Where it went in the library, when filed by its name rather than as a verifier's dump.</param>
 public sealed record DownloadInfo(
     Guid Id,
     string Source,
@@ -57,10 +59,16 @@ public sealed record DownloadInfo(
     DateTime UpdatedAt,
     HoldReason? HeldFor = null,
     Guid? RequestId = null,
-    string? Cover = null)
+    string? Cover = null,
+    EditionRef? Edition = null,
+    IReadOnlyList<string>? Filed = null)
 {
-    /// <summary>Whether it can be accepted: held, with dumps to file.</summary>
-    public bool CanAccept => State == DownloadState.NeedsReview && Dumps.Count > 0;
+    /// <summary>
+    /// Whether it can be accepted: held, with dumps to file, or fetched for a game by its name, to file by that, unless
+    /// it's in pieces or can't be read.
+    /// </summary>
+    public bool CanAccept => State == DownloadState.NeedsReview
+        && (Dumps.Count > 0 || Edition is not null && HeldFor is not (HoldReason.Incomplete or HoldReason.Unreadable));
 
     /// <summary>Whether it can be rejected: anything not yet in the library and not working.</summary>
     public bool CanReject => State is DownloadState.NeedsReview or DownloadState.Failed or DownloadState.Queued or DownloadState.Fetching;
@@ -87,6 +95,12 @@ public sealed record DownloadsPage(IReadOnlyList<DownloadInfo> Items, int Total,
 /// <param name="DumpId">The one dump wanted; null for any dump of the title.</param>
 /// <param name="Replaces">For <c>POST /titles/{id}/fetch</c>: library files what's fetched replaces, such as a bad dump, deleted once it's filed and verifies.</param>
 public sealed record SearchDownloads(Guid? DumpId = null, IReadOnlyList<Guid>? Replaces = null);
+
+/// <summary>Body of <c>POST /editions/{id}/get</c> and <c>POST /editions/{id}/offers</c>.</summary>
+/// <param name="DumpId">One of the verifiers' dumps of it, to get that one.</param>
+/// <param name="Region">Only of this region, as DATs name regions, such as <c>USA</c>.</param>
+/// <param name="Replaces">Library files what's fetched replaces, deleted once it's filed.</param>
+public sealed record GetEdition(Guid? DumpId = null, string? Region = null, IReadOnlyList<Guid>? Replaces = null);
 
 /// <summary>What a plugin offered for a title.</summary>
 /// <param name="PluginId">The plugin instance that offered it, for <c>POST /downloads/fetch</c>.</param>
@@ -126,11 +140,18 @@ public enum RequestState
     Dismissed,
 }
 
+/// <summary>A game on a platform, as its page is found: <c>/editions/{Id}</c>, or <c>/games/{CatalogueId}/{Platform}</c>.</summary>
+/// <param name="Id">Romdex's ID for the game on the platform.</param>
+/// <param name="CatalogueId">The catalogue's ID for the game.</param>
+/// <param name="Platform">The platform's short name, such as <c>PS2</c>.</param>
+public sealed record EditionRef(Guid Id, string CatalogueId, string Platform);
+
 /// <summary>Something someone asked for, and each attempt at it.</summary>
 /// <param name="Dump">The one dump asked for, when someone picked one.</param>
 /// <param name="Regions">The wanted regions it's for; empty for the best dump there is.</param>
 /// <param name="Attempts">Each download it tried, oldest first.</param>
-/// <param name="Cover">Its title's cover, relative to the app's base; null for a title no DAT lists any more.</param>
+/// <param name="Cover">Its game's cover, relative to the app's base; null for a title no DAT lists any more.</param>
+/// <param name="Edition">The game on a platform it's for, when asked for by the catalogue: what its page is found by. Its <c>Title</c> is then the game, by the edition's ID.</param>
 public sealed record RequestInfo(
     Guid Id,
     DumpRef Title,
@@ -143,7 +164,8 @@ public sealed record RequestInfo(
     DateTime UpdatedAt,
     bool Paused = false,
     double QueueOrder = 0,
-    string? Cover = null)
+    string? Cover = null,
+    EditionRef? Edition = null)
 {
     /// <summary>Not finished: waiting its turn, or trying the retrievers' offers.</summary>
     public bool Active => State is RequestState.Queued or RequestState.Active;
@@ -156,7 +178,8 @@ public sealed record RequestInfo(
 public sealed record CouldntFetchPage(IReadOnlyList<RequestInfo> Requests, IReadOnlyList<DownloadInfo> Arrivals, int Total);
 
 /// <summary>Body of <c>POST /downloads/fetch</c>: a candidate from <c>POST /titles/{id}/search</c>, to stage and file.</summary>
-public sealed record StartDownload(Guid TitleId, Guid PluginId, Candidate Candidate, Guid? DumpId = null);
+/// <param name="EditionId">The game on a platform it's for, from <c>POST /editions/{id}/offers</c>; <paramref name="TitleId"/> is then ignored.</param>
+public sealed record StartDownload(Guid TitleId, Guid PluginId, Candidate Candidate, Guid? DumpId = null, Guid? EditionId = null);
 
 /// <summary>
 /// How games are laid out in the library folder: each system's folder named as an app or frontend names it. A system

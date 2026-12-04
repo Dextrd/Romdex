@@ -28,14 +28,14 @@ public static class PlayEndpoints
         play.MapGet("/{id:guid}", async (Guid id, PlayService service, CancellationToken ct) =>
                 await service.GetAsync(id, ct) is { } info ? Results.Ok(info) : Results.NotFound())
             .RequireScope(Scopes.Play).WithName("GetPlay")
-            .WithSummary("How to play a dump: a signed link to the player page, good for a few hours, or why it can't play in the browser. "
+            .WithSummary("How to play a dump, or, by a library file's ID, a copy of a game no DAT knows: a signed link to the player page, good for a few hours, or why it can't play in the browser. "
                          + "Says which connected app it can open in too, if any.")
             .Produces<PlayInfo>().Produces(StatusCodes.Status404NotFound);
 
         play.MapPost("/{id:guid}/app", async (Guid id, RomdexDbContext db, AppLinks apps, CancellationToken ct) =>
             {
-                var file = await db.LibraryMatches.AsNoTracking().Where(m => m.DumpFile!.DumpId == id)
-                    .Select(m => (Guid?)m.Content!.LibraryFileId).FirstOrDefaultAsync(ct);
+                var file = await db.LibraryFiles.AnyAsync(f => f.Id == id, ct) ? id
+                    : await db.LibraryMatches.AsNoTracking().Where(m => m.DumpFile!.DumpId == id).Select(m => (Guid?)m.Content!.LibraryFileId).FirstOrDefaultAsync(ct);
                 if (file is not { } fileId)
                     return Results.NotFound();
                 return await apps.LinkAsync(fileId, ct) is { } link
@@ -44,7 +44,7 @@ public static class PlayEndpoints
                         title: "No app to open it in");
             })
             .RequireScope(Scopes.Play).WithName("OpenInApp")
-            .WithSummary("Where a dump the library has is in the connected app, such as RomM. When the app hasn't found it yet, it's asked to scan, "
+            .WithSummary("Where a dump the library has, or a library file by its ID, is in the connected app, such as RomM. When the app hasn't found it yet, it's asked to scan, "
                          + "and the answer says to try again.")
             .Produces<AppLink>().Produces(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -64,10 +64,10 @@ public static class PlayEndpoints
                 // Links are relative to the page, at api/v1/play/{id}/player, so Romdex works under a path of its own too.
                 var query = service.Query(id);
                 const string root = "../../../../";
-                var page = plan.Player.WritePage(new PlayerGame(plan.Dump.Name, plan.System,
+                var page = plan.Player.WritePage(new PlayerGame(plan.Name, plan.System,
                     $"game/{Uri.EscapeDataString(plan.Game.Name)}?{query}", plan.Game.Name,
                     plan.Bios is { } bios ? $"bios/{Uri.EscapeDataString(bios.Name)}?{query}" : null, plan.Bios?.Name,
-                    $"{root}players/{plan.Instance.Id}/", $"{root}titles/{plan.Dump.TitleId}"));
+                    $"{root}players/{plan.Instance.Id}/", $"{root}{plan.Back}"));
                 return Results.Content(page, "text/html; charset=utf-8");
             })
             .AllowAnyone().ExcludeFromDescription();
@@ -169,8 +169,7 @@ public static class PlayEndpoints
         return app;
     }
 
-    private static async Task<PlayPlan?> PlanAsync(Guid id, RomdexDbContext db, PlayService service, CancellationToken ct) =>
-        await db.Dumps.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) is { } dump ? (await service.ResolveAsync(dump, ct)).Plan : null;
+    private static Task<PlayPlan?> PlanAsync(Guid id, RomdexDbContext db, PlayService service, CancellationToken ct) => service.PlanAsync(id, ct);
 
     // The full path of a library-relative path, or null if it would leave the library.
     private static string? InLibrary(RomdexOptions options, string relative)

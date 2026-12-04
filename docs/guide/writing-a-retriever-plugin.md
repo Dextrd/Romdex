@@ -6,8 +6,10 @@ of these:
 - **search:** offer dumps of a game someone asks for, such as with **Get**;
 - **list:** hand over what arrived by itself, such as files dropped into a folder.
 
-Either way, it writes the files into a folder Romdex gives it, and Romdex works out what they are from their
-checksums. A plugin never has to identify anything, and Romdex files nothing it can't verify, whatever the plugin says.
+Either way, it writes the files into a folder Romdex gives it, and Romdex works out what they are. A plugin never has
+to identify anything. What a verifier knows by its checksums is filed as that dump. For a game asked for by its name,
+a copy no verifier knows is filed when its name says it's the game and it's in a format the platform takes, unless
+the platform takes verified dumps only. Whatever the plugin says, nothing else is filed unless someone accepts it.
 
 Romdex's own retrievers are short examples to start from, each in a repository of its own:
 
@@ -20,7 +22,7 @@ Romdex's own retrievers are short examples to start from, each in a repository o
 
 You're responsible for what your plugin fetches.
 
-## The contract (version 1.0)
+## The contract (version 1.1)
 
 Bodies are JSON, with camelCase names. Romdex sends the instance's settings with every call, so a plugin keeps no
 setup of its own; the only state it keeps is the fetches it's running.
@@ -48,7 +50,7 @@ there.
   "name": "My folder",
   "version": "0.1.0",
   "type": "retrieval",
-  "contractVersion": "1.0",
+  "contractVersion": "1.1",
   "description": "One sentence, shown when it's added.",
   "homepage": "https://…",
   "capabilities": ["search", "list", "cancel"],
@@ -66,12 +68,18 @@ run it.
 
 ### The target
 
-Search and fetch get the game Romdex wants, with every dump its DAT lists, the one the user prefers first:
+Search and fetch get the game Romdex wants, by its name on a platform, as the catalogue of games has it, and with
+every dump the verifiers' DATs list of it, the one the user prefers first:
 
 ```json
 {
   "system": "Nintendo - Game Boy",
   "title": "Pixel Pond",
+  "game": { "name": "Pixel Pond", "otherNames": ["ピクセルポンド"], "ids": { "igdb": "12345" } },
+  "platform": { "short": "GB", "name": "Game Boy" },
+  "releases": [{ "region": "USA", "date": "1990-04-01" }, { "region": "Japan" }],
+  "formats": ["gb"],
+  "verifiedOnly": false,
   "dumps": [
     {
       "name": "Pixel Pond (USA)",
@@ -84,7 +92,17 @@ Search and fetch get the game Romdex wants, with every dump its DAT lists, the o
 }
 ```
 
-Any of the dumps will do, unless `dumpName` names the one wanted. A listed candidate is fetched with no target.
+- Search by `game.name`, or one of its `otherNames`, on `platform`. `releases` are the regions it came out in, as
+  DATs name regions, the most wanted first; a request for some regions sends only those.
+- `formats` are what the platform takes, the most wanted first, such as `iso`, `folder`, `pkg+rap`, `cue+bin` or
+  `chd`; `any` for a platform that takes any game file.
+- `dumps` may be empty, when no verifier lists the game. A plugin that fetches by checksum has nothing to look for
+  then; one that searches by name does. Any of the dumps will do, unless `dumpName` names the one wanted.
+- With `verifiedOnly`, offer only what matches one of `dumps` by its checksums.
+- `game`, `platform`, `releases`, `formats` and `verifiedOnly` are new in 1.1. A 1.0 plugin ignores them; a request
+  started before Romdex had them sends none.
+
+A listed candidate is fetched with no target.
 
 ### Candidates
 
@@ -99,7 +117,9 @@ Any of the dumps will do, unless `dumpName` names the one wanted. A listed candi
   "size": 32768,
   "verified": true,
   "score": 0.9,
-  "notes": "A dumper's log, or anything else that helps whoever reviews it"
+  "notes": "A dumper's log, or anything else that helps whoever reviews it",
+  "region": "USA",
+  "formats": ["gb"]
 }
 ```
 
@@ -109,6 +129,13 @@ Only `candidateId`, `name` and `source` are needed.
 - `verified` says the source's own checksums match the target's.
 - `score` is from 0 to 1.
 - `notes` is plain text.
+- `region` (1.1) is the region it's from, as DATs name regions. Without it, Romdex reads the region from `name`, as a
+  No-Intro or Redump name gives it, such as `(USA)`: name a candidate so where you can.
+- `formats` (1.1) are which of the target's it holds.
+
+Romdex tries offers in the order of the platform's region tiers, by each one's region, then those whose `verified`
+is true, then by the platform's formats, then `score`; among equals, in each plugin's own order. It passes over one of
+a region never to be fetched, and, with `verifiedOnly`, one whose `verified` is false.
 
 Romdex stages each listed candidate once, by its ID. A plugin that keeps something in place after staging it, and
 lists it again, should give it a new ID only when it changes.
@@ -131,7 +158,12 @@ shown while it runs. `files` are relative to `stagingDirectory`.
   **Retry** fetches it again.
 
 Archives can stay archives: Romdex reads zips and 7z archives, CHDs and RVZs. A disc should keep its cue sheet with its
-tracks, in one folder.
+tracks, in one folder. A game that's a folder, such as a PS3 game's (`PS3_GAME` inside it), a Vita game's (`sce_sys`)
+or a Wii U game's (`meta`), is written unpacked, as that folder: Romdex places it in the library whole.
+
+A copy no verifier knows is filed under the catalogue's name for the game, with the tags in brackets from the name
+it came with, such as `(USA) (Rev 1)`. Its file names, or the name of the folder holding them, are what Romdex reads
+it by, so keep the game's name in them.
 
 ## Adding it
 

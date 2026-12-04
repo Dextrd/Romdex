@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Romdex.Contracts.Plugins.Retrieval;
 
-// The retrieval contract (version 1.0) as DTOs. Retriever plugins run in their own containers and answer over HTTP, as
+// The retrieval contract (version 1.1) as DTOs. Retriever plugins run in their own containers and answer over HTTP, as
 // Melodex's retrieval plugins do; settings travel with every call, so a container keeps no setup of its own. A plugin
 // finds dumps for a game the core asks about, or hands over what arrived by itself, such as an inbox folder's files.
 // Either way the core works out what the files are by hash, and files nothing it can't verify. Romdex ships no plugin
@@ -21,6 +21,11 @@ namespace Romdex.Contracts.Plugins.Retrieval;
 // Search and list both answer with candidates, and either kind is staged the same way, through /v1/fetch: a listed one
 // has no target. The core stages a listed candidate once, by its ID, so one that's kept in place and listed again
 // should get a new ID only when it changes.
+//
+// 1.1 adds, without changing anything 1.0 sends: the game and platform a target is for, as the catalogue of games
+// names them, its releases, the formats the platform takes and whether only verified dumps will do; and a candidate's
+// region and formats. Retrievers search by the game's name; a target's Dumps may be empty when no verifier lists the
+// game, and such a target goes only to plugins that search by name.
 
 /// <summary>Body of <c>POST /v1/health</c> and <c>POST /v1/checks/{id}</c>.</summary>
 /// <param name="Settings">The instance's settings.</param>
@@ -29,12 +34,48 @@ public sealed record HealthRequest(JsonElement Settings);
 /// <summary>What a check found.</summary>
 public sealed record CheckResult(bool Passed, string Message);
 
-/// <summary>The game the core wants dumps of, with every dump the DAT lists for it, most wanted first.</summary>
-/// <param name="System">The system, as its DAT names it, such as <c>Nintendo - Game Boy</c>.</param>
+/// <summary>
+/// The game the core wants a copy of: by its name on a platform (1.1), and with every dump the verifiers' DATs list for
+/// it, most wanted first, for plugins that fetch by checksum.
+/// </summary>
+/// <param name="System">The system, as a DAT names it, such as <c>Nintendo - Game Boy</c>.</param>
 /// <param name="Title">The game's name without regions or versions.</param>
-/// <param name="Dumps">Its dumps, the one the user prefers first. Any of them will do unless <paramref name="DumpName"/> says otherwise.</param>
+/// <param name="Dumps">
+/// Its dumps, the one the user prefers first. Any of them will do unless <paramref name="DumpName"/> says otherwise.
+/// Empty when no verifier lists the game: search by its name.
+/// </param>
 /// <param name="DumpName">The one dump wanted, when the user picked one.</param>
-public sealed record RetrievalTarget(string System, string Title, IReadOnlyList<TargetDump> Dumps, string? DumpName = null);
+/// <param name="Game">The game, as the catalogue of games has it (1.1).</param>
+/// <param name="Platform">The platform wanted (1.1).</param>
+/// <param name="Releases">The regions it came out in, the most wanted first, as DATs name regions, such as <c>USA</c> (1.1).</param>
+/// <param name="Formats">What the platform takes, the most wanted first, such as <c>iso</c> or <c>pkg+rap</c> (1.1).</param>
+/// <param name="VerifiedOnly">Only a copy a verifier vouches for will do: offer only those whose checksums match <paramref name="Dumps"/> (1.1).</param>
+public sealed record RetrievalTarget(
+    string System,
+    string Title,
+    IReadOnlyList<TargetDump> Dumps,
+    string? DumpName = null,
+    TargetGame? Game = null,
+    TargetPlatform? Platform = null,
+    IReadOnlyList<TargetRelease>? Releases = null,
+    IReadOnlyList<string>? Formats = null,
+    bool VerifiedOnly = false);
+
+/// <summary>A game as the catalogue of games has it.</summary>
+/// <param name="Name">Its name, such as <c>Kingdom Hearts</c>.</param>
+/// <param name="OtherNames">What else it's called, such as its Japanese title, which DATs and sources often go by.</param>
+/// <param name="Ids">Its IDs, by scheme, such as <c>igdb</c>.</param>
+public sealed record TargetGame(string Name, IReadOnlyList<string> OtherNames, IReadOnlyDictionary<string, string> Ids);
+
+/// <summary>A platform.</summary>
+/// <param name="Short">Its short name, such as <c>PS2</c>.</param>
+/// <param name="Name">Its name, such as <c>PlayStation 2</c>.</param>
+public sealed record TargetPlatform(string Short, string Name);
+
+/// <summary>A region the game came out in.</summary>
+/// <param name="Region">As DATs name regions, such as <c>USA</c>, <c>Europe</c> or <c>World</c>.</param>
+/// <param name="Date">When, as <c>yyyy-MM-dd</c>, if known.</param>
+public sealed record TargetRelease(string Region, string? Date = null);
 
 /// <summary>One dump of a target, as the DAT lists it.</summary>
 /// <param name="Name">Its full name, with regions and versions, such as <c>Game (USA) (Rev 1)</c>.</param>
@@ -77,6 +118,8 @@ public sealed record SearchResponse(IReadOnlyList<Candidate> Candidates);
 /// <param name="Notes">
 /// Anything that helps someone reviewing it, such as a dumper's log or a ripper's own hash report, as plain text.
 /// </param>
+/// <param name="Region">The region the plugin thinks it's from, as DATs name regions, such as <c>Europe</c> (1.1); else the core reads it from the name.</param>
+/// <param name="Formats">What it holds, of the target's formats, such as <c>pkg+rap</c> (1.1).</param>
 public sealed record Candidate(
     string CandidateId,
     string Name,
@@ -87,7 +130,9 @@ public sealed record Candidate(
     long? Size = null,
     bool? Verified = null,
     double? Score = null,
-    string? Notes = null);
+    string? Notes = null,
+    string? Region = null,
+    IReadOnlyList<string>? Formats = null);
 
 /// <summary>Body of <c>POST /v1/list</c>.</summary>
 /// <param name="Settings">The instance's settings.</param>

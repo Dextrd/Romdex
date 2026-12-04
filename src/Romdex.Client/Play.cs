@@ -1,6 +1,8 @@
 namespace Romdex.Client;
 
 /// <summary>How to play a dump the library has, from <c>GET /play/{dumpId}</c>.</summary>
+/// <param name="DumpId">The dump, or for a copy no DAT knows, the library file.</param>
+/// <param name="TitleId">The dump's title; empty for a library file.</param>
 /// <param name="PlayerUrl">The player page, signed so it needs no sign-in, for a few hours. Null when it can't play here.</param>
 /// <param name="Unplayable">Why it can't play here, when it can't: a system the emulator doesn't run, a missing BIOS, no emulator.</param>
 /// <param name="Bios">The BIOS it plays with, as the emulator names it, when it uses one.</param>

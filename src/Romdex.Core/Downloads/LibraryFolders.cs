@@ -58,6 +58,10 @@ public sealed class LibraryFolders(RomdexDbContext db, Filing filing, IFilingWor
         return Join(format.GamesFolder, name);
     }
 
+    /// <summary>The folder, relative to the library, that a game of a system goes in, by the system's DAT name.</summary>
+    public async Task<string> GamesFolderAsync(string systemName, IReadOnlyList<string> roms, CancellationToken ct) =>
+        Join((await FormatAsync(ct)).GamesFolder, await SystemFolderAsync(systemName, roms, ct));
+
     /// <summary>A system's own folder, inside the games folder: its custom one, or as its layout or the library's names it.</summary>
     public async Task<string> SystemFolderAsync(string systemName, IReadOnlyList<string> roms, CancellationToken ct)
     {

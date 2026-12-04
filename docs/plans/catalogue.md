@@ -314,7 +314,11 @@ each a set of file roles, for example:
 | Wii U | WUA; loadiine folder; WUD/WUX |
 | Cartridge systems | the raw ROM, as DATs list it |
 
-Filing and Play learn these formats in stage 5, not before.
+Filing and Play learn these formats in stage 5, not before. **Built** (`PlatformFormats`): PS3, PS Vita, Switch and
+Wii U have theirs set; every other platform's are what its verifiers' DATs list (a cue sheet as `cue+bin`), with CHD
+for discs and RVZ for GameCube and Wii; a platform no DAT lists takes any file but a picture, a text or a web link.
+A folder format, such as a PS3 game's, is placed in the library whole by the igir worker's `place`, under the
+catalogue's name.
 
 ## Settings
 
@@ -339,7 +343,7 @@ catalogue plugin on; what it couldn't do, and where two things became one, is li
 | `ManualMatch` with `DumpFileId` | a person's `CopyLink` to the dump's edition, in the dump's regions, confirmed |
 | `ManualMatch` with `TitleId` | a person's `CopyLink` to the title's edition, in no region |
 | `WishlistEntry.TitleId` | `EditionId`; a wished-for dump becomes the catalogue region of its first region |
-| `Request.TitleId`, `Download.TitleId` | unchanged until retrieval goes by name (stage 5); pages show them by their game |
+| `Request.TitleId`, `Download.TitleId` | unchanged: those under way finish the old way; new ones are by `EditionId` (stage 5), and the old path goes in stage 6 |
 | `Mark` (kind Game, by title ID) | the game's (`CatalogueGame`) and its edition's (`Edition`, for the per-platform setting); where two titles of one game were marked, a star from either stays and the higher rating is kept, and the owner is told |
 | Preferences and filing by DAT system name | by platform; where two DATs of one platform had different ones, the one with the most titles wins and the owner is told |
 | `GameAbout` by title | dropped: looked up again by edition, or for a game not kept, by a key made from the catalogue's IDs |
@@ -400,21 +404,28 @@ Each ends with the app working and its tests passing.
    | ✓ `SystemPage` | `PlatformPage` (4b) |
    | ✓ Library's starred filter and region dot | by edition (4d) |
    | `SystemList`, `TitleTable`, `TileGrid`, `GameTile`, `GameFilters` | unused with a catalogue on; removed in stage 6 |
-| `SystemPage`'s BIOS list (Ready, Needed, Optional) | onto `PlatformPage` before `SystemPage` goes (stage 6) |
+   | `SystemPage`'s BIOS list (Ready, Needed, Optional) | onto `PlatformPage` before `SystemPage` goes (stage 6) |
    | ✓ `TitleDetails`, `LinkDialog` | `GameOnPlatform`, for any game, owned or not; a DAT title linked to a game opens its page. `LinkDialog` is only on the old Review tabs, unreachable with a catalogue on; both removed in stage 6 (4c) |
    | ✓ Search | live catalogue search, `CatalogueSearch` (4c) |
    | ✓ Game page: what it's about, marks, wishlist, ignore | keyed by game and platform (4d) |
    | ✓ `WishlistView` | by edition and region (4d) |
-| `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition, with retrieval by name (stage 5) |
+   | ✓ `RequestDetail`, `ArrivalDetail`, Activity's fetches | by edition, linked to the game's page; what was filed by its name says so (stage 5) |
    | ✓ `RegionPreferences`, `RegionTiers`, `RegionSettings` | by platform; tiers stay in the DATs' finer regions, which catalogue regions map onto (4d) |
-| `FetchingSettings` | with retrieval by name (stage 5) |
+   | ✓ `FetchingSettings` | asked by name, ranked by tiers then formats, filed when verified or by name (stage 5) |
    | ✓ `LibraryFormatPanel`, `FoldersStep`, filing | by platform; filing on the platform page (4d) |
-| `FormatPreview` | renames as the DATs do until formats per platform (stage 5) |
+   | `FormatPreview` | renames what a DAT knows as the DATs do; what was filed by its name keeps it. Goes by edition with the old path (stage 6) |
    | ✓ Tools, About | wording (4d) |
    | ✓ Guide pages | as each part lands (4d) |
 5. **Retrieval by name**: retrieval contract 1.1; retrievers asked for a game by name, offers ranked by your tiers from
    their names, arrivals accepted by name and the platform's checks rather than a DAT match; formats per platform;
-   the verified-only setting. Filing and Play handle the new formats.
+   the verified-only setting. Filing and Play handle the new formats. **Built**, in one go:
+
+   | Part | What |
+   | --- | --- |
+   | 5a | Contract 1.1 (`Game`, `Platform`, `Releases`, `Formats`, `VerifiedOnly`; a candidate's `Region` and `Formats`); `PlatformFormats`; **Verified dumps only** on each platform's region tiers; `Request.EditionId`, `Download.EditionId` and `FiledPaths` |
+   | 5b | `RetrievalTargets.ForEditionAsync`; search and Get by edition (`POST /editions/{id}/get` and `/offers`, `POST /catalogue/games/{id}/platforms/{platform}/get`); offers ranked by the asked dump, then the region each is of by your tiers (the plugin's, else its name's), then the target's dumps, verified, format and score; requests by edition, each wanted region missing |
+   | 5c | The pipeline's by-name path: a verifier's dump that's this game files as before, under the DAT's name; else the arrival must be named as the game (held **Not asked for**), in a format the platform takes (**Wrong format**) and, with Verified dumps only, verified (**Unverified**, kept to accept). It's filed by igir from a one-entry DAT of its own checksums, as `{catalogue name} {its name's tags}`, or placed whole for a folder format, and linked to the game (`LinkMethod.Retriever`) |
+   | 5d | Get on the game page, by region; the wishlist and Get them all by edition; Activity and Review link to the game; Play takes a library file's ID, for copies no DAT knows, from the game page |
 6. **Remove the old path**: `Title`, the DAT-as-catalogue import, and the deprecated endpoints.
 
 ## Catalogue sources

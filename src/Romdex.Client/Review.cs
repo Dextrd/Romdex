@@ -49,6 +49,12 @@ public enum HoldReason
 
     /// <summary>Another dump of a game in the library, held before systems stopped holding them: under Couldn't fetch.</summary>
     Alternative,
+
+    /// <summary>No verifier vouches for it, and its platform takes only verified copies: under Couldn't fetch.</summary>
+    Unverified,
+
+    /// <summary>It's named as the game asked for, but isn't in a format its platform takes: under Couldn't fetch.</summary>
+    WrongFormat,
 }
 
 /// <summary>How much waits under each of Review's tabs. Answer to <c>GET /review</c>.</summary>
