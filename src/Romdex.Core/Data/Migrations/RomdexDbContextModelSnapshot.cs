@@ -839,6 +839,10 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Tried")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Platform", "Key");
 
                     b.ToTable("NameLookups");

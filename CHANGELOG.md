@@ -35,9 +35,13 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - Matching is one list, as Melodex's is: files with no game, and files whose hashes say they're another game, whose
   suggestion is then the game the hashes say. Under each file, a line in red says why it's there, such as *Its name
   doesn't say its region, and no verifier knows it* or *Matched as X, but its hashes say it's Y*.
-- A name that finds no game named so is searched for again as the catalogue may write it: in American spelling
-  (*Sonic Colours* finds *Sonic Colors*), with two words as one (*Club House Games* finds *Clubhouse Games*), and by its
-  first words. What only those find is suggested at a lower percentage, never matched by itself.
+- A name that finds no game named so is searched for again as the catalogue may write it: in the other English
+  spelling, either way (*Sonic Colours* finds *Sonic Colors*), with its numbers the other way (*7* as *VII*), and with
+  each two words side by side as one (*Club House Games* finds *Clubhouse Games*). What only those find is suggested at
+  a lower percentage, never matched by itself, and so is a game whose name differs only by its spaces. *Nothing was
+  found* says each way it was searched for.
+- IGDB is asked at most four times a second, and again a little later when it says it's busy. A scan or Match again
+  whose matching stops before the end fails under Activity, saying why, rather than looking done.
 - Review's File problems tab is two: **Unverified**, files of a known game whose copy no verifier knows (one named as a
   verified copy but with other contents, or one a new DAT dropped, among them), and **Corrupted**, files that can't be
   read and games missing some of their files. An unverified file can be **replaced** by a verified copy in its region,

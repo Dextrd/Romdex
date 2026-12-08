@@ -62,6 +62,9 @@ public sealed partial class GameNames
     /// <summary>Its names as <see cref="Words"/> has them.</summary>
     public IReadOnlySet<string> WordSets => _words;
 
+    /// <summary>Whether the name is one of the game's by its words, whatever their order or punctuation, but not their spaces: Club House isn't Clubhouse.</summary>
+    public bool MatchesWords(string name) => _words.Contains(Words(name));
+
     /// <summary>Whether the name is one of the game's.</summary>
     public bool Matches(string name) => _keys.Contains(Games.Key(name)) || _words.Contains(Words(name));
 

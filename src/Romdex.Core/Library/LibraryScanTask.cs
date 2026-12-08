@@ -72,6 +72,9 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
         if (games is { Error: null })
             await LibraryIdentifyTask.FollowAsync(migration, queue, ct);
         progress.Report($"{Count(scan.Files, "file")}: {scan.Hashed:N0} hashed ({LibraryScanner.Size(scan.HashedBytes)})" + string.Concat(notes.Select(n => "; " + n)));
+        // Files the catalogue wasn't asked about are left as they were: said as a failure, so it isn't missed.
+        if (games?.Error is { } stopped)
+            throw new MatchingStoppedException(stopped);
     }
 
     // Each file read this time, once matched: the game it is, with its cover, by its match or by its DAT dump's game, or

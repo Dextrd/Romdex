@@ -416,6 +416,18 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         return new Romdex.Client.GameReviewPage(page.Select(Item).ToList(), listed.Count);
     }
 
+    // The other ways a name was searched for, as the end of a sentence: ", nor as “A”, “B” or “C”".
+    private static string Tried(NameLookup lookup)
+    {
+        var tried = lookup.Tried.Split('|', StringSplitOptions.RemoveEmptyEntries).Select(t => $"\u201c{t}\u201d").ToList();
+        return tried.Count switch
+        {
+            0 => "",
+            1 => $", nor as {tried[0]}",
+            _ => $", nor as {string.Join(", ", tried[..^1])} or {tried[^1]}",
+        };
+    }
+
     /// <summary>Why a file has no game, in a sentence: what its platform, its name's lookup and its regions left undecided.</summary>
     internal static string Reason(FileFacts file, NameLookup? lookup, IReadOnlyList<NameCandidate> candidates)
     {
@@ -424,7 +436,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         if (lookup is null)
             return "It hasn't been looked for yet: Match again looks for it.";
         if (lookup.Result == NameLookupResult.Nothing)
-            return $"Nothing was found for \u201c{file.Name}\u201d.";
+            return $"Nothing was found for \u201c{file.Name}\u201d{Tried(lookup)}.";
         if (lookup.Result == NameLookupResult.Suggested)
             return $"No game is named \u201c{file.Name}\u201d, only some like it.";
         var regions = Coarse(file.Regions);
@@ -553,9 +565,11 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         // and Sonic Colours its Sonic Colors, until one is named as searched. What only those find is a suggestion,
         // never linked by itself.
         var respelled = new HashSet<string>(StringComparer.Ordinal);
+        var tried = new List<string>();
         if (!found.Any(f => GameNames.Of(f.Game).Matches(name)))
             foreach (var other in Respellings(name))
             {
+                tried.Add(other);
                 var more = (await catalogue.SearchAsync(other, platformKey, 20, ct) ?? []).Where(f => found.All(g => g.Game.Id != f.Game.Id)).ToList();
                 found.AddRange(more);
                 respelled.UnionWith(more.Select(f => f.Game.Id));
@@ -565,8 +579,10 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var sources = platform.Length == 0 ? null
             : (await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
+        // Named so only where its words are the name's, whatever their order or punctuation: Clubhouse Games isn't Club
+        // House Games, though it's likely it, so it's only suggested.
         var candidates = found.Select(f => new NameCandidate(f.Game.Id, f.Game.Name,
-                !respelled.Contains(f.Game.Id) && GameNames.Of(f.Game).Matches(name),
+                !respelled.Contains(f.Game.Id) && GameNames.Of(f.Game).MatchesWords(name),
                 f.Game.Releases.Where(r => sources is null || sources.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList()))
             .ToList();
         // Every game named so, then the few of the rest most like it.
@@ -579,75 +595,127 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         lookup.Name = name;
         lookup.Result = kept.Any(c => c.Exact) ? NameLookupResult.Found : kept.Count > 0 ? NameLookupResult.Suggested : NameLookupResult.Nothing;
         lookup.CandidatesJson = JsonSerializer.Serialize(kept, Json);
+        lookup.Tried = string.Join('|', tried);
         lookup.LookedUpAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return lookup;
     }
 
     /// <summary>
-    /// Other ways a name may be written, to search for when it finds nothing named so, likeliest first: in American
-    /// spelling; with two words as one; and its first words alone, for the catalogue to find what it calls it.
+    /// Other ways a name may be written, to search for when it finds nothing named so, likeliest first: in the other
+    /// English spelling, either way (Colours as Colors, Colors as Colours); with its numbers written the other way (7 as
+    /// VII, VII as 7); and with each two words side by side written as one (Club House as Clubhouse).
     /// </summary>
     internal static IEnumerable<string> Respellings(string name)
     {
         var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
-        var american = string.Join(' ', words.Select(American));
-        if (seen.Add(american))
-            yield return american;
-        for (var i = 0; i + 1 < words.Length && i < 3; i++)
-            if (words[i].All(char.IsLetter) && words[i + 1].All(char.IsLetter)
-                && string.Join(' ', words[..i].Append(words[i] + words[i + 1].ToLowerInvariant()).Concat(words[(i + 2)..])) is var joined && seen.Add(joined))
-                yield return joined;
-        if (words.Length >= 3 && seen.Add(string.Join(' ', words[..2])))
-            yield return string.Join(' ', words[..2]);
-        if (words.Length >= 2 && words[0].Length >= 4 && seen.Add(words[0]))
-            yield return words[0];
+        var others = new List<string>
+        {
+            string.Join(' ', words.Select(American)),
+            string.Join(' ', words.Select(British)),
+            string.Join(' ', words.Select((w, i) => OtherNumber(w, i == words.Length - 1))),
+        };
+        for (var i = 0; i + 1 < words.Length; i++)
+            if (words[i].All(char.IsLetter) && words[i + 1].All(char.IsLetter))
+                others.Add(string.Join(' ', words[..i].Append(words[i] + words[i + 1].ToLowerInvariant()).Concat(words[(i + 2)..])));
+        foreach (var other in others)
+            if (seen.Add(other))
+                yield return other;
     }
 
-    private static readonly Dictionary<string, string> AmericanWords = new(StringComparer.OrdinalIgnoreCase)
+    // Words spelt one way in Britain and another in America, as Britain spells them; endings that differ are below.
+    private static readonly Dictionary<string, string> BritishWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["centre"] = "center", ["theatre"] = "theater", ["metre"] = "meter", ["fibre"] = "fiber", ["spectre"] = "specter", ["sabre"] = "saber",
-        ["defence"] = "defense", ["offence"] = "offense", ["licence"] = "license", ["grey"] = "gray", ["programme"] = "program",
-        ["aluminium"] = "aluminum", ["tyre"] = "tire", ["tyres"] = "tires", ["pyjamas"] = "pajamas", ["mum"] = "mom", ["arse"] = "ass",
+        ["centre"] = "center", ["centres"] = "centers", ["theatre"] = "theater", ["metre"] = "meter", ["fibre"] = "fiber", ["spectre"] = "specter",
+        ["sabre"] = "saber", ["calibre"] = "caliber", ["defence"] = "defense", ["offence"] = "offense", ["licence"] = "license", ["grey"] = "gray",
+        ["programme"] = "program", ["aluminium"] = "aluminum", ["tyre"] = "tire", ["tyres"] = "tires", ["pyjamas"] = "pajamas", ["mum"] = "mom",
         ["manoeuvre"] = "maneuver", ["plough"] = "plow", ["jewellery"] = "jewelry", ["travelling"] = "traveling", ["travelled"] = "traveled",
+        ["traveller"] = "traveler", ["travellers"] = "travelers", ["catalogue"] = "catalog", ["cheque"] = "check", ["kerb"] = "curb",
+        ["sceptic"] = "skeptic", ["moustache"] = "mustache", ["axe"] = "ax", ["storey"] = "story", ["cosy"] = "cozy",
     };
 
-    // Words ending as British spellings do that aren't them, such as four and promise.
+    private static readonly Dictionary<string, string> AmericanWords =
+        BritishWords.Where(w => w.Key != "storey" && w.Value != "check" && w.Value != "ax").ToDictionary(w => w.Value, w => w.Key, StringComparer.OrdinalIgnoreCase);
+
+    // Words America spells with -or that Britain spells with -our; others, such as actor, are the same in both.
+    private static readonly HashSet<string> OurWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "color", "honor", "armor", "harbor", "flavor", "favor", "labor", "rumor", "vapor", "valor", "behavior", "neighbor", "savior",
+        "humor", "splendor", "endeavor", "odor", "rigor", "parlor", "clamor", "fervor", "vigor", "ardor", "candor", "glamor",
+    };
+
+    // Words ending as British spellings do that aren't them, such as promise; and as American ones do, such as size.
     private static readonly HashSet<string> NotBritish = new(StringComparer.OrdinalIgnoreCase)
     {
-        "contour", "detour", "devour", "troubadour", "paramour", "glamour",
         "advertise", "advise", "chastise", "comprise", "compromise", "despise", "devise", "disguise", "enterprise", "excise", "exercise",
         "expertise", "franchise", "improvise", "merchandise", "otherwise", "premise", "promise", "revise", "supervise", "surmise",
         "surprise", "televise", "paradise", "precise", "concise", "treatise", "likewise", "clockwise", "noise", "praise", "raise", "poise",
+        "capsize", "seize", "prize", "size", "baize",
     };
 
     private static readonly (string British, string American)[] Endings =
     [
-        ("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
+        ("isations", "izations"), ("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
         ("ours", "ors"), ("oured", "ored"), ("ouring", "oring"), ("our", "or"), ("yse", "yze"),
     ];
 
-    // A word in American spelling, as colour is color and realise realize; as it was where it isn't British.
-    private static string American(string word)
+    // A word as America spells it, as colour is color and realise realize; as it was where it isn't British.
+    private static string American(string word) => Respell(word, toAmerican: true);
+
+    // A word as Britain spells it, as color is colour and realize realise; as it was where it isn't American.
+    private static string British(string word) => Respell(word, toAmerican: false);
+
+    private static string Respell(string word, bool toAmerican)
     {
-        if (AmericanWords.TryGetValue(word, out var us))
-            return Cased(word, us);
+        var (bare, tail) = Bare(word);
+        if ((toAmerican ? BritishWords : AmericanWords).TryGetValue(bare, out var whole))
+            return Cased(bare, whole) + tail;
         foreach (var (british, american) in Endings)
         {
-            if (!word.EndsWith(british, StringComparison.OrdinalIgnoreCase) || word.Length - british.Length < 3)
+            var (from, to) = toAmerican ? (british, american) : (american, british);
+            if (!bare.EndsWith(from, StringComparison.OrdinalIgnoreCase) || bare.Length - from.Length < 3)
                 continue;
-            var stem = word[..^british.Length];
-            var root = british.StartsWith('i') ? stem + "ise" : british.StartsWith('o') ? stem + "our" : stem + "yse";
-            if (NotBritish.Contains(root) || british.StartsWith('i') && stem.Length < 4)
+            var stem = bare[..^from.Length];
+            if (british.StartsWith('o'))
+            {
+                // Colour and color: by the word, as -our and -or both end many words that never change.
+                if (!OurWords.Contains(stem + "or"))
+                    return word;
+            }
+            else if (NotBritish.Contains(stem + (british.StartsWith('i') ? "ise" : "yse")) || NotBritish.Contains(stem + (british.StartsWith('i') ? "ize" : "yze"))
+                     || stem.Length < 4)
                 return word;
-            return Cased(word, stem + american);
+            return Cased(bare, stem + to) + tail;
         }
         return word;
     }
 
+    private static readonly string[] Roman = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"];
+
+    // A number from 1 to 20 written the other way: 7 as VII, VII as 7. I, V and X alone are only numbers last in a name,
+    // as in Final Fantasy V; elsewhere they're as likely letters or a word.
+    private static string OtherNumber(string word, bool last)
+    {
+        var (bare, tail) = Bare(word);
+        if (int.TryParse(bare, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 20)
+            return Roman[n] + tail;
+        var at = Array.IndexOf(Roman, bare.ToUpperInvariant());
+        return at >= 1 && (bare.Length > 1 || last) && bare.All(char.IsUpper) ? at.ToString(System.Globalization.CultureInfo.InvariantCulture) + tail : word;
+    }
+
+    // A word without the punctuation after it, such as the colon before a subtitle, and that punctuation.
+    private static (string Bare, string Tail) Bare(string word)
+    {
+        var end = word.Length;
+        while (end > 0 && !char.IsLetterOrDigit(word[end - 1]))
+            end--;
+        return (word[..end], word[end..]);
+    }
+
     private static string Cased(string like, string word) =>
-        like.All(c => !char.IsLetter(c) || char.IsUpper(c)) ? word.ToUpperInvariant()
+        like.Length == 0 || word.Length == 0 ? word
+        : like.Length > 1 && like.All(c => !char.IsLetter(c) || char.IsUpper(c)) ? word.ToUpperInvariant()
         : char.IsUpper(like[0]) ? char.ToUpperInvariant(word[0]) + word[1..] : word;
 
     private async Task<Guid?> EditionAsync(Guid gameId, string platform, CancellationToken ct) =>

@@ -26,8 +26,9 @@ public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue 
         progress.Report(result.Files == 0 ? "Every file is matched to its game"
             : $"{result.Linked:N0} of {result.Files:N0} files matched to their games, {result.Asked:N0} names looked up"
               + (result.Error is { } error ? $"; stopped: {error}" : ""));
-        if (result.Error is null)
-            await FollowAsync(migration, queue, ct);
+        if (result.Error is not null)
+            throw new MatchingStoppedException(result.Error);
+        await FollowAsync(migration, queue, ct);
     }
 
     /// <summary>
@@ -41,3 +42,11 @@ public sealed class LibraryIdentifyTask(LibraryIdentifier identifier, TaskQueue 
         await queue.EnqueueAsync(Catalogue.CatalogueGamesRefreshTask.TaskKind, null, ct);
     }
 }
+
+/// <summary>
+/// Matching games stopped before the end, as when the catalogue was busy: what it got through is kept, and the rest
+/// is matched next time. The task fails, saying so, rather than looking done.
+/// </summary>
+public sealed class MatchingStoppedException(string reason)
+    : Exception($"Matching games stopped before the end: {reason} What was matched is kept; Match unmatched files again to finish.");
+

@@ -222,6 +222,9 @@ public class NameLookup
     /// <summary>What was found, as JSON: a list of <c>NameCandidate</c>, best first.</summary>
     public string CandidatesJson { get; set; } = "[]";
 
+    /// <summary>The other ways the name was searched for, '|'-separated, such as its American spelling; empty when none.</summary>
+    public string Tried { get; set; } = "";
+
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
 }
 

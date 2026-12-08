@@ -29,9 +29,13 @@ Super Mario Advance 2* is *Super Mario Advance 2: Super Mario World*). Where two
 the one released there, or else the one released much more widely. Each scan does it, after reading the files; a name
 that found nothing is asked about again a month later, or straight away with **Match again**, or **Scan → Match
 unmatched files again**. A name that finds no game named so is searched for again as the catalogue may write it: in
-American spelling (*Sonic Colours* as *Sonic Colors*), with two words as one (*Club House Games* as *Clubhouse
-Games*), and by its first words alone. What only those find is suggested, at a lower percentage, never matched by
-itself. **Scan → Match everything again** asks about every name afresh and makes every match Romdex
+the other English spelling, either way (*Sonic Colours* as *Sonic Colors*, and back); with its numbers written the
+other way (*Final Fantasy 7* as *Final Fantasy VII*); and with each two words side by side as one (*Club House Games*
+as *Clubhouse Games*). What only those find is suggested, at a lower percentage, never matched by itself; a game whose
+name differs only by its spaces, such as *Clubhouse Games* for *Club House Games*, is suggested too, however it was
+found. IGDB is asked at most four times a second, and asked again a little later when it's busy. If matching stops
+before the end all the same, the scan says so as a failure under Activity: what was matched is kept, and **Match
+unmatched files again** finishes it. **Scan → Match everything again** asks about every name afresh and makes every match Romdex
 made again, but for those you made and those a fetch brought; each stays until the catalogue has answered for its
 file.
 
@@ -50,7 +54,7 @@ why it's there:
 - *Its name doesn't say its region, and no verifier knows it*: the game is found, often at 100%, but not which region
   it is.
 - *2 games are named …*: more than one game has its name, and its regions don't say which.
-- *No game is named …, only some like it*, or *Nothing was found for …*.
+- *No game is named …, only some like it*, or *Nothing was found for …*, with the other ways it was searched for.
 - *Matched as X, but its hashes say it's Y*: its suggestion is then the game its hashes say.
 
 Each file is beside its **suggestion**: the one game it most likely is, with its cover and how sure Romdex is, as a

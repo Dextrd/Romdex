@@ -739,7 +739,8 @@ public sealed class LibraryIdentifierTests : IDisposable
 
         var reasons = (await _api.GetGameReviewAsync()).Items.ToDictionary(f => f.Path, f => f.Reason);
         Assert.Equal("Its name doesn't say its region, and no verifier knows it.", reasons["gb/Kite Story.gb"]);
-        Assert.Equal("Nothing was found for \u201cPaper Plane\u201d.", reasons["gb/Paper Plane (USA).gb"]);
+        // With the other ways it was searched for.
+        Assert.Equal("Nothing was found for \u201cPaper Plane\u201d, nor as \u201cPaperplane\u201d.", reasons["gb/Paper Plane (USA).gb"]);
         Assert.Equal("2 games are named \u201cKingdom Kites\u201d, and its name doesn't say its region.", reasons["ps2/Kingdom Kites.iso"]);
     }
 
@@ -764,14 +765,57 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_that_found_nothing_before_is_respelled_when_matched_again()
+    {
+        _dats.Put("gb/Kite Colours.gb", [2]);
+        _catalogue.Games = [Game("2", "Kite Colors", R("33", CatalogueRegions.Europe))];
+        _catalogue.WholeWords = true;
+        await ScanAsync();
+        // As an older Romdex left it: nothing found, a day ago.
+        await using (var scope = Scope(out var db))
+        {
+            db.NameLookups.Add(new NameLookup { Platform = "GB", Key = Games.Key("Kite Colours"), Name = "Kite Colours", Scheme = "igdb",
+                Result = NameLookupResult.Nothing, CandidatesJson = "[]", LookedUpAt = DateTime.UtcNow.AddDays(-1) });
+            await db.SaveChangesAsync();
+        }
+
+        await IdentifyAsync(retry: true);
+
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal("2", item.Suggestion?.CatalogueId);
+    }
+
+    [Fact]
+    public async Task A_game_whose_name_differs_only_by_its_spaces_is_suggested_not_matched()
+    {
+        // The catalogue's search finds it as it's written, as IGDB's does: a game named so by its letters, not its words.
+        _dats.Put("gb/Club House Games (USA).gb", [1]);
+        _catalogue.Games = [Game("1", "Clubhouse Games", R("33", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+
+        Assert.Equal(0, (await IdentifyAsync()).Linked);
+
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal(("1", false, 0.9), (item.Suggestion!.CatalogueId, item.Suggestion.Exact, item.Suggestion.Confidence));
+    }
+
+    [Fact]
     public void Names_are_respelled_as_a_catalogue_may_write_them()
     {
-        Assert.Equal(["Sonic Colors", "Soniccolours", "Sonic"], LibraryIdentifier.Respellings("Sonic Colours"));
-        Assert.Contains("Clubhouse Games", LibraryIdentifier.Respellings("Club House Games"));
+        // The other English spelling, either way; numbers the other way; and each two words side by side as one.
+        Assert.Equal(["Sonic Colors", "Soniccolours"], LibraryIdentifier.Respellings("Sonic Colours"));
+        Assert.Equal(["Sonic Colours", "Soniccolors"], LibraryIdentifier.Respellings("Sonic Colors"));
+        Assert.Equal(["Clubhouse Games", "Club Housegames"], LibraryIdentifier.Respellings("Club House Games"));
         Assert.Equal("Realize the Harbor", LibraryIdentifier.Respellings("Realise the Harbour").First());
         Assert.Equal("Theater of Defense", LibraryIdentifier.Respellings("Theatre of Defence").First());
-        // Words that only end as British spellings do stay as they are.
+        Assert.Equal("Theatre of Defence", LibraryIdentifier.Respellings("Theater of Defense").First());
+        Assert.Contains("Final Fantasy VII", LibraryIdentifier.Respellings("Final Fantasy 7"));
+        Assert.Contains("Kite Story 2: Windy Day", LibraryIdentifier.Respellings("Kite Story II: Windy Day"));
+        Assert.Contains("Final Fantasy 5", LibraryIdentifier.Respellings("Final Fantasy V"));
+        // Words that only end as the other spelling does stay as they are, and a letter alone isn't a number but last.
         Assert.DoesNotContain(LibraryIdentifier.Respellings("Four Hours of Promise"), n => n.Contains("Promize") || n.Contains("Hors") || n.Contains("For "));
+        Assert.DoesNotContain(LibraryIdentifier.Respellings("Doctor Actor Size"), n => n.Contains("Doctour") || n.Contains("Actour") || n.Contains("Sise"));
+        Assert.DoesNotContain(LibraryIdentifier.Respellings("I Am Kite"), n => n.StartsWith('1'));
     }
 
     [Fact]

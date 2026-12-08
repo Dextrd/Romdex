@@ -91,6 +91,13 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
         + "release_dates.release_region,release_dates.region,release_dates.status,cover.image_id;";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
+
+    // IGDB takes four requests a second from an app: each waits its turn, at least this long after the last, whichever
+    // instance of the plugin sends it. One IGDB turns away as too many is sent again, a little later, a few times.
+    private static readonly SemaphoreSlim Pace = new(1, 1);
+    private static DateTimeOffset _lastSent = DateTimeOffset.MinValue;
+    private static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(260);
+    private const int BusyRetries = 3;
     private (string Token, DateTimeOffset Until)? _token;
     private Lists? _lists;
 
@@ -334,6 +341,7 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
 
     private async Task<JsonElement> QueryAsync(string endpoint, string body, CancellationToken ct)
     {
+        var busy = 0;
         for (var attempt = 0; ; attempt++)
         {
             var token = await TokenAsync(ct);
@@ -343,11 +351,17 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
             };
             request.Headers.Add("Client-ID", clientId);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            await WaitTurnAsync(ct);
             using var response = await Send(request, ct);
             // A token Twitch took back before it ran out: ask for another, once.
             if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
             {
                 _token = null;
+                continue;
+            }
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && busy++ < BusyRetries)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(busy), ct);
                 continue;
             }
             await Check(response, "IGDB", ct);
@@ -356,6 +370,23 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
             return json.RootElement.ValueKind == JsonValueKind.Array
                 ? json.RootElement.Clone()
                 : throw new IgdbException("IGDB answered with something other than a list.");
+        }
+    }
+
+    // Waits until IGDB may be sent another request.
+    private static async Task WaitTurnAsync(CancellationToken ct)
+    {
+        await Pace.WaitAsync(ct);
+        try
+        {
+            var wait = _lastSent + Gap - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero)
+                await Task.Delay(wait, ct);
+            _lastSent = DateTimeOffset.UtcNow;
+        }
+        finally
+        {
+            Pace.Release();
         }
     }
 
