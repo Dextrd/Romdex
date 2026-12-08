@@ -15,10 +15,10 @@ public sealed class ScreenScraperFactory : IPluginFactory
     {
         Id = PluginId,
         Name = "ScreenScraper",
-        Version = "0.1.0",
+        Version = "0.2.0",
         Type = PluginType.Metadata,
         ContractVersion = ContractVersions.Metadata.ToString(),
-        Description = "Looks up games on ScreenScraper, by their hashes or the ID Hasheous links them to, for covers, what they are, their age ratings, a "
+        Description = "Looks up games on ScreenScraper, by their hashes, their names or the ID Hasheous links them to, for covers, what they are, their age ratings, a "
                       + "title screen and a screenshot. ScreenScraper answers only programs with a developer ID, which it gives out on its forum; your own "
                       + "account is optional, and allows more lookups a day. It's sent the hashes and names of what's in your library.",
         Homepage = "https://www.screenscraper.fr",
@@ -63,7 +63,7 @@ public sealed class ScreenScraperFactory : IPluginFactory
     public IPlugin Create(PluginContext context)
     {
         string? Text(string name) => context.Settings.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s.Trim() : null;
-        return new ScreenScraper(context.HttpClient, (Text("baseUrl") ?? "https://api.screenscraper.fr/api2").TrimEnd('/'),
+        return new ScreenScraper(context.HttpClient, context.DataDirectory, (Text("baseUrl") ?? "https://api.screenscraper.fr/api2").TrimEnd('/'),
             new ScreenScraperLogin(Text("devId") ?? "", Text("devPassword") ?? "", Text("username"), Text("password")));
     }
 }
@@ -74,10 +74,13 @@ public sealed record ScreenScraperLogin(string DevId, string DevPassword, string
 /// <summary>
 /// ScreenScraper, a database of games people keep, which knows most dumps in No-Intro's and Redump's DATs by their
 /// hashes. Every call carries the developer ID, and the person's account when there is one: its pictures' addresses
-/// carry them too, as it gives them.
+/// carry them too, as it gives them. Its list of systems, to find games by name on one, is kept for a month.
 /// </summary>
-public sealed class ScreenScraper(HttpClient http, string baseUrl, ScreenScraperLogin login) : IMetadataPlugin
+public sealed class ScreenScraper(HttpClient http, string folder, string baseUrl, ScreenScraperLogin login) : IMetadataPlugin
 {
+    /// <summary>How long its list of systems is kept before it's fetched again.</summary>
+    public static readonly TimeSpan SystemsKept = TimeSpan.FromDays(30);
+
     /// <summary>The scheme of its IDs, as Hasheous gives them too.</summary>
     public const string Scheme = "screenscraper";
 
@@ -138,6 +141,65 @@ public sealed class ScreenScraper(HttpClient http, string baseUrl, ScreenScraper
             return null;
         return new DumpMetadata(ByRegion(game, "noms"), Media(game, "box-2D"), new Dictionary<string, string> { [Scheme] = id },
             new Dictionary<string, string> { [Source] = Page(id) });
+    }
+
+    public async Task<DumpMetadata?> FindAsync(GameNameQuery query, CancellationToken cancellationToken)
+    {
+        if (!HasLogin || await SystemAsync(query, cancellationToken) is not { } system)
+            return null;
+        using var response = await http.GetAsync(Url("jeuRecherche.php", [("systemeid", system), ("recherche", query.Name)]), cancellationToken);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+            return null;
+        if (Problem(response.StatusCode) is { } problem)
+            throw new MetadataUnavailableException(problem);
+        response.EnsureSuccessStatusCode();
+        var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken)).RootElement;
+        var answer = root.TryGetProperty("response", out var r) ? r : default;
+        // Only a game of one of its names: a search finds others like it too. Of several, the one out that year.
+        var year = query.Year?.ToString();
+        var game = Array(answer, "jeux").Where(g => Text(g, "id") is not null && Array(g, "noms").Any(n => query.Names(Text(n, "text"))))
+            .OrderBy(g => year is not null && Array(g, "dates").Any(d => Text(d, "text")?.StartsWith(year, StringComparison.Ordinal) == true) ? 0 : 1)
+            .FirstOrDefault();
+        if (game.ValueKind != JsonValueKind.Object || Text(game, "id") is not { } id)
+            return null;
+        return new DumpMetadata(ByRegion(game, "noms"), Media(game, "box-2D"), new Dictionary<string, string> { [Scheme] = id },
+            new Dictionary<string, string> { [Source] = Page(id) });
+    }
+
+    // ScreenScraper's ID of the platform, by any of the names it gives its systems; null when it has none of that name.
+    private async Task<string?> SystemAsync(GameNameQuery query, CancellationToken ct)
+    {
+        var path = Path.Combine(folder, "systems.json");
+        Dictionary<string, List<string>>? systems = null;
+        if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > DateTime.UtcNow - SystemsKept)
+            try
+            {
+                systems = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(await File.ReadAllTextAsync(path, ct));
+            }
+            catch (JsonException)
+            {
+            }
+        if (systems is null)
+        {
+            using var response = await http.GetAsync(Url("systemesListe.php", []), ct);
+            if (Problem(response.StatusCode) is { } problem)
+                throw new MetadataUnavailableException(problem);
+            response.EnsureSuccessStatusCode();
+            var root = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)).RootElement;
+            systems = [];
+            foreach (var system in Array(root.TryGetProperty("response", out var answer) ? answer : default, "systemes"))
+            {
+                if (Text(system, "id") is not { } id || !system.TryGetProperty("noms", out var names) || names.ValueKind != JsonValueKind.Object)
+                    continue;
+                // Its names in each region and for each front end; the common ones are a list.
+                systems[id] = names.EnumerateObject().Where(n => n.Value.ValueKind == JsonValueKind.String)
+                    .SelectMany(n => n.Value.GetString()!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    .Distinct().ToList();
+            }
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(systems), ct);
+        }
+        return systems.FirstOrDefault(s => s.Value.Any(query.IsPlatform)).Key;
     }
 
     public async Task<GameDetails?> DetailsAsync(IReadOnlyDictionary<string, string> ids, CancellationToken cancellationToken)

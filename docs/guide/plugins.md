@@ -95,8 +95,12 @@ asked about games in your library, and any other game shown, and only change how
 is or what you have. A game's cover is the catalogue's; a metadata plugin's is used where the catalogue has none.
 Romdex asks them in order and puts together what each knows, the first to say each thing winning. One that fails is
 passed over. Wikipedia finds a game's article by its IGDB name where Hasheous links none, and a game no plugin knows by
-its checksums gets libretro's picture of its box as its cover, when libretro thumbnails is on. Each scan that finds new
-games looks up their covers; **Tools → Look up missing covers** does it for every game in the library without one.
+its checksums gets libretro's picture of its box as its cover, when libretro thumbnails is on. None of this needs a
+verifier: a game a verifier knows is looked up by its dumps' checksums, and any other by the checksums of your own
+copies of it, which are looked up again when you get another; a game you don't have is found at libretro by the
+catalogue's name, in the way No-Intro and Redump spell names. Where checksums find nothing, TheGamesDB and
+ScreenScraper look a game up by its name on its platform, and take only a game of exactly that name. Each scan that finds new games looks up their covers;
+**Tools → Look up missing covers** does it for every game in the library without one.
 
 - **Hasheous** (built in, off until you add it) looks games up at hasheous.org, for their names, covers, a short
   description (which Hasheous has written by AI, and says so), and links to IGDB, Wikipedia and other sites. See
@@ -111,14 +115,14 @@ games looks up their covers; **Tools → Look up missing covers** does it for ev
   from the pictures RetroArch uses. It finds them by the names No-Intro's and Redump's DATs give games, reading the
   list of what libretro has for a platform once a week, so it sends nothing about your library.
 
-- **TheGamesDB** (built in, off until you add it) looks games up at thegamesdb.net, by their checksums or the ID
-  Hasheous links them to, for their covers, what they're about, release date, developer, publisher, genres, ESRB
+- **TheGamesDB** (built in, off until you add it) looks games up at thegamesdb.net, by their checksums, their names on
+  their platform, or the ID Hasheous links them to, for their covers, what they're about, release date, developer, publisher, genres, ESRB
   rating, a title screen and up to six screenshots. It needs an API key of your own: make an account on
   [TheGamesDB's forum](https://forums.thegamesdb.net) and ask for one in its API section. A key allows so many lookups
   a month; Romdex keeps the answers, and asks again only when a game's page is opened, at most every ten minutes. The
   plugin's health on **Plugins** says how many are left.
 - **ScreenScraper** (built in, off until you add it) looks games up at screenscraper.fr, by their checksums and file
-  names or the ID Hasheous links them to, for their covers, what they're about, release dates, developer, publisher,
+  names, their names on their platform, or the ID Hasheous links them to, for their covers, what they're about, release dates, developer, publisher,
   genres, age ratings, a title screen and a screenshot. ScreenScraper only answers programs it has given a developer
   ID, on [its forum](https://www.screenscraper.fr/forumsujets.php?frub=12&numpage=0), so for now you need one of your
   own. Your screenscraper.fr account is optional: with it you get more lookups a day, and are let in when it's busy.

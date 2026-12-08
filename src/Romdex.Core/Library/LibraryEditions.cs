@@ -147,8 +147,10 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
         var all = ordered.ThenBy(h => h.Name, text).ThenBy(h => h.Platform, text).ToList();
         var page = all.Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 1000)).ToList();
         var ids = page.Select(h => h.EditionId).ToList();
-        // A cover from a metadata plugin, by a DAT title that's the game on the platform, where the catalogue has none.
+        // A cover from a metadata plugin, by a DAT title that's the game on the platform, or by your copies of it or its
+        // name, where the catalogue has none.
         var titled = (await db.DatLinks.AsNoTracking().Where(l => ids.Contains(l.EditionId)).Select(l => l.EditionId).ToListAsync(ct)).ToHashSet();
+        var looked = await db.PluginInstances.AnyAsync(p => p.Type == Contracts.Plugins.PluginType.Metadata && p.Enabled, ct);
         var released = await ReleasedAsync(ids, ct);
         var tiers = new Dictionary<string, SystemPreferences>(StringComparer.Ordinal);
         foreach (var shown in page.Select(h => h.Platform).Distinct())
@@ -158,7 +160,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
             {
                 var (fit, missing) = LibraryViewBuilder.FitOf(released[h.EditionId].ToList(), h.Copies, tiers[h.Platform]);
                 return new LibraryEdition(h.EditionId, h.GameId, h.Name, h.Platform, h.Regions, h.Files, h.Verified,
-                    h.HasCover || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId,
+                    h.HasCover || looked || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId,
                     fit, missing, stars.Contains(h.EditionId));
             }).ToList(),
             all.Count, await Plugins.IndexPlugins.AnyOnAsync(db, ct));

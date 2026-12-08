@@ -118,6 +118,38 @@ public class DumpArt
 }
 
 /// <summary>
+/// What a metadata plugin, such as Hasheous, knows of a game on a platform by the checksums of the library's own copies
+/// of it, or by its name: what a verifier's dump would say, for a game no verifier lists, or with none on. Its cover is
+/// kept in the data folder.
+/// </summary>
+public class EditionArt
+{
+    public Guid EditionId { get; set; }
+    public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>The SHA-1s of the copies it was looked up by, comma-separated: it's looked up again when there's another.</summary>
+    public string Copies { get; set; } = "";
+
+    /// <summary>The game's name as the source knows it.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>The cover's file in the data folder's <c>art</c> folder, such as <c>{editionId}.png</c>; null when there's none.</summary>
+    public string? CoverFile { get; set; }
+
+    /// <summary>The sources' IDs for the game, such as IGDB's, by scheme, as JSON.</summary>
+    public string IdsJson { get; set; } = "{}";
+
+    /// <summary>Pages about the game, such as its IGDB page, by the site's name, as JSON.</summary>
+    public string LinksJson { get; set; } = "{}";
+
+    /// <summary>What the game is, in a paragraph or so, from the source.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>Why the lookup failed, when it did: it's tried again later.</summary>
+    public string? Error { get; set; }
+}
+
+/// <summary>
 /// What a game is on a platform, from the metadata plugins, by the catalogue's IDs for it and those its dumps were found
 /// with: when it came out, who made it, its reviews, its pictures. Looked up the first time its page is shown, and again
 /// now and then.

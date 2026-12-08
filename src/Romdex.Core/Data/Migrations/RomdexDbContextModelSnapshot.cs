@@ -468,6 +468,43 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("Editions");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.EditionArt", b =>
+                {
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Copies")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CoverFile")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IdsJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LinksJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LookedUpAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("EditionId");
+
+                    b.ToTable("EditionArt");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.EditionRelease", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1449,6 +1486,15 @@ namespace Romdex.Core.Data.Migrations
                     b.Navigation("Game");
 
                     b.Navigation("Platform");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.EditionArt", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithOne()
+                        .HasForeignKey("Romdex.Core.Data.EditionArt", "EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.EditionRelease", b =>

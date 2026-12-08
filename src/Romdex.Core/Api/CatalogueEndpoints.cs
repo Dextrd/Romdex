@@ -345,7 +345,8 @@ public static class CatalogueEndpoints
     private static readonly System.Text.RegularExpressions.Regex EditionCoverUrl =
         new(@"editions/([0-9a-fA-F-]{36})/cover", System.Text.RegularExpressions.RegexOptions.Compiled);
 
-    // Whether an edition has a cover: the catalogue's, or a metadata plugin's for one of the DAT titles that are it.
+    // Whether an edition has a cover: the catalogue's, or a metadata plugin's for one of the DAT titles that are it, or
+    // for the library's copies of it or by its name.
     // The database is read before the first await, so each is read in turn though they're looked for side by side.
     private static async Task<bool> EditionCoverFoundAsync(Guid editionId, RomdexDbContext db, CoverCache covers)
     {
@@ -359,7 +360,7 @@ public static class CatalogueEndpoints
         foreach (var titleId in edition.Titles)
             if (await covers.GetAsync(titleId, CancellationToken.None) is not null)
                 return true;
-        return false;
+        return await covers.GetEditionAsync(editionId, CancellationToken.None) is not null;
     }
 
     /// <summary>Dumps with their files, hashes and library places, in the order given.</summary>

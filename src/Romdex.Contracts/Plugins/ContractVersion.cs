@@ -28,8 +28,8 @@ public static class ContractVersions
     /// <summary>Index plugins, shown as verifiers: which bytes are a good dump.</summary>
     public static readonly ContractVersion Index = new(1, 0);
 
-    /// <summary>Metadata plugins: titles and covers, by hash.</summary>
-    public static readonly ContractVersion Metadata = new(1, 0);
+    /// <summary>Metadata plugins: titles and covers, by hash. 1.1 adds finding a game by its name.</summary>
+    public static readonly ContractVersion Metadata = new(1, 1);
 
     /// <summary>Retriever plugins: how dumps arrive (HTTP contract).</summary>
     public static readonly ContractVersion Retrieval = new(1, 1);

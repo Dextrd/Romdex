@@ -15,12 +15,12 @@ public sealed class TheGamesDbFactory : IPluginFactory
     {
         Id = PluginId,
         Name = "TheGamesDB",
-        Version = "0.1.0",
+        Version = "0.2.0",
         Type = PluginType.Metadata,
         ContractVersion = ContractVersions.Metadata.ToString(),
-        Description = "Looks up games on TheGamesDB, by their hashes or the ID Hasheous links them to, for covers, what they are, their ESRB rating, a title "
-                      + "screen and screenshots. It needs an API key of your own, which TheGamesDB gives out on its forum, and sends it the hashes of "
-                      + "what's in your library. A key allows so many lookups a month.",
+        Description = "Looks up games on TheGamesDB, by their hashes, their names or the ID Hasheous links them to, for covers, what they are, their ESRB rating, a title "
+                      + "screen and screenshots. It needs an API key of your own, which TheGamesDB gives out on its forum, and sends it the hashes "
+                      + "and names of what's in your library. A key allows so many lookups a month.",
         Homepage = "https://thegamesdb.net",
         Access = new PluginAccess { Network = ["api.thegamesdb.net"] },
         MaxRequestsPerSecond = 1,
@@ -55,7 +55,8 @@ public sealed class TheGamesDbFactory : IPluginFactory
 
 /// <summary>
 /// TheGamesDB, a database of games people keep, which knows some dumps by their hashes. Each lookup counts against the
-/// key's monthly allowance, so the names of genres, developers and publishers, which it gives by ID, are kept.
+/// key's monthly allowance, so the names of genres, developers and publishers, which it gives by ID, are kept, and its
+/// platforms, to find games by name on one, for a month.
 /// </summary>
 public sealed class TheGamesDb(HttpClient http, string folder, string baseUrl, string apiKey) : IMetadataPlugin
 {
@@ -64,6 +65,9 @@ public sealed class TheGamesDb(HttpClient http, string folder, string baseUrl, s
 
     /// <summary>How many screenshots a game's page shows, at most.</summary>
     public const int MostScreenshots = 6;
+
+    /// <summary>How long its list of platforms is kept before it's fetched again.</summary>
+    public static readonly TimeSpan PlatformsKept = TimeSpan.FromDays(30);
 
     private const string Source = "TheGamesDB";
 
@@ -103,6 +107,47 @@ public sealed class TheGamesDb(HttpClient http, string folder, string baseUrl, s
             return null;
         return new DumpMetadata(Text(game, "game_title"), Boxart(root, id), new Dictionary<string, string> { [Scheme] = id },
             new Dictionary<string, string> { [Source] = Page(id) });
+    }
+
+    public async Task<DumpMetadata?> FindAsync(GameNameQuery query, CancellationToken cancellationToken)
+    {
+        if (apiKey.Length == 0 || await PlatformAsync(query, cancellationToken) is not { } platform)
+            return null;
+        var found = await GetAsync($"v1/Games/ByGameName?name={Uri.EscapeDataString(query.Name)}&filter%5Bplatform%5D={platform}&include=boxart",
+            cancellationToken);
+        // Only a game of one of its names: a search finds others like it too. Of several, the one out that year.
+        var year = query.Year?.ToString();
+        if (found is not { } root || Games(root).Where(g => g.ValueKind == JsonValueKind.Object && Id(g) is not null && query.Names(Text(g, "game_title")))
+                .OrderBy(g => year is not null && Text(g, "release_date")?.StartsWith(year, StringComparison.Ordinal) == true ? 0 : 1)
+                .FirstOrDefault() is not { ValueKind: JsonValueKind.Object } game || Id(game) is not { } id)
+            return null;
+        return new DumpMetadata(Text(game, "game_title"), Boxart(root, id), new Dictionary<string, string> { [Scheme] = id },
+            new Dictionary<string, string> { [Source] = Page(id) });
+    }
+
+    // TheGamesDB's ID of the platform, by its name or alias; null when it has none of that name.
+    private async Task<string?> PlatformAsync(GameNameQuery query, CancellationToken ct)
+    {
+        var path = Path.Combine(folder, "platforms.json");
+        Dictionary<string, List<string>>? platforms = null;
+        if (File.Exists(path) && File.GetLastWriteTimeUtc(path) > DateTime.UtcNow - PlatformsKept)
+            try
+            {
+                platforms = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(await File.ReadAllTextAsync(path, ct), Json);
+            }
+            catch (JsonException)
+            {
+            }
+        if (platforms is null)
+        {
+            if (await GetAsync("v1/Platforms", ct) is not { } root || !root.TryGetProperty("data", out var data) || !data.TryGetProperty("platforms", out var all)
+                || all.ValueKind != JsonValueKind.Object)
+                return null;
+            platforms = all.EnumerateObject().ToDictionary(p => p.Name, p => new[] { Text(p.Value, "name"), Text(p.Value, "alias") }.OfType<string>().ToList());
+            Directory.CreateDirectory(folder);
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(platforms, Json), ct);
+        }
+        return platforms.FirstOrDefault(p => p.Value.Any(query.IsPlatform)).Key;
     }
 
     public async Task<GameDetails?> DetailsAsync(IReadOnlyDictionary<string, string> ids, CancellationToken cancellationToken)

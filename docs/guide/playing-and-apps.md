@@ -42,7 +42,8 @@ A game's cover is the catalogue's, such as IGDB's. Where the catalogue has none,
 **Settings → Plugins → Metadata**) looks up games by their checksums at [hasheous.org](https://hasheous.org),
 for a cover and the name people know the game by. It needs no account, and only sends checksums, one a second.
 
-The games you have are looked up as soon as it's added, and as they arrive. Any other game, such as one in Search,
+The games you have are looked up as soon as it's added, and as they arrive, by your copies' checksums where no
+verifier knows them. Any other game, such as one in Search,
 is looked up the first time it's shown; its cover shimmers until then. Covers are kept in Romdex's data folder.
 
 A game's page shows what's kept of it at once, and looks the game up again while it's open: what the sources know of

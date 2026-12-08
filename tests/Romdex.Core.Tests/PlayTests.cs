@@ -332,6 +332,96 @@ public sealed class PlayTests : IDisposable
     }
 
     [Fact]
+    public async Task Without_a_DAT_a_game_is_looked_up_by_the_library_s_own_copy_of_it()
+    {
+        // No verifier knows it: a copy nothing lists, linked to its game by its name.
+        byte[] pond = [7, 7, 7, 1];
+        _dats.Put("gb/Pixel Pond (USA).gb", pond);
+        var edition = await EditionAsync("Pixel Pond");
+        await SetUpAsync();
+        await IdentifyAsync();
+        _services.Hasheous[Md5(pond)] = "Pixel Pond";
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.hasheous"));
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.wikipedia"));
+
+        // Its cover, by its checksums, as a dump's would be.
+        Assert.Equal(FakeServices.Png, await CoverAsync(LibraryEndpoints.EditionCoverPath(edition)));
+        Assert.Equal(1, _services.Lookups);
+        // And what Hasheous links it to: its Wikipedia article.
+        var info = await AboutAsync("Pixel Pond");
+        Assert.Equal(("Wikipedia", "https://en.wikipedia.org/wiki/Pixel_Pond"), (info.SummarySource, info.SummaryUrl));
+        // Looked up once, until there's another copy.
+        await AboutAsync("Pixel Pond");
+        Assert.Equal(1, _services.Lookups);
+    }
+
+    [Fact]
+    public async Task Without_a_DAT_TheGamesDB_finds_a_game_by_its_name_on_its_platform()
+    {
+        // A copy no source knows by its checksums.
+        _dats.Put("gb/Pixel Pond (USA).gb", [7, 7, 7, 2]);
+        var edition = await EditionAsync("Pixel Pond");
+        await SetUpAsync();
+        await IdentifyAsync();
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.thegamesdb", Settings: JsonSerializer.SerializeToElement(new { apiKey = "tgdb-test" })));
+
+        // The game of its name on the Game Boy, not another like it, nor on the Game Boy Color.
+        Assert.Equal(FakeServices.Png, await CoverAsync(LibraryEndpoints.EditionCoverPath(edition)));
+        Assert.Equal(["/images/original/boxart/front/53-1.jpg"], _services.Pictures);
+        var info = await AboutAsync("Pixel Pond");
+        Assert.Equal(("A pond of pixels.", "TheGamesDB", "https://thegamesdb.net/game.php?id=53"), (info.Summary, info.SummarySource, info.SummaryUrl));
+    }
+
+    [Fact]
+    public async Task Without_a_DAT_ScreenScraper_finds_a_game_by_its_name_on_its_platform()
+    {
+        // A game you don't have, starred.
+        await SetUpAsync();
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.screenscraper",
+            Settings: JsonSerializer.SerializeToElement(new { devId = "dev", devPassword = "devpass", username = "frog", password = "ribbit" })));
+        var edition = await EditionAsync("Pixel Pond");
+
+        Assert.Equal(FakeServices.Png, await CoverAsync(LibraryEndpoints.EditionCoverPath(edition)));
+        Assert.Equal(["box-2D us"], _services.Pictures);
+        var info = await AboutAsync("Pixel Pond");
+        Assert.Equal(("A pond of pixels.", "ScreenScraper"), (info.Summary, info.SummarySource));
+    }
+
+    [Theory]
+    [InlineData("The Legend of Kites: Return", "Legend of Kites, The - Return", true)]
+    [InlineData("Pokémon Pinball", "Pokemon Pinball", true)]
+    [InlineData("Kites & Strings", "Kites and Strings (USA)", true)]
+    [InlineData("Pixel Pond", "Pixel Pond 2", false)]
+    public void A_game_is_found_by_its_name_only_as_spelled_otherwise(string name, string title, bool same) =>
+        Assert.Equal(same, new Romdex.Contracts.Plugins.Metadata.GameNameQuery(name, [], ["Nintendo - Game Boy"]).Names(title));
+
+    [Theory]
+    [InlineData("Nintendo Game Boy", true)]
+    [InlineData("nintendo-gameboy", true)]
+    [InlineData("Game Boy", true)]
+    [InlineData("GB", true)]
+    [InlineData("Game Boy Color", false)]
+    [InlineData("Nintendo", false)]
+    public void A_platform_is_found_by_any_of_its_names(string name, bool same) =>
+        Assert.Equal(same, new Romdex.Contracts.Plugins.Metadata.GameNameQuery("Pixel Pond", [], ["Nintendo - Game Boy", "Game Boy", "GB"]).IsPlatform(name));
+
+    [Fact]
+    public async Task Without_a_DAT_libretro_s_box_is_found_by_the_catalogue_s_name()
+    {
+        await SetUpAsync();
+        _services.LibretroBoxes.Add("Paper Kite (USA)");
+        await _api.AddPluginAsync(new AddPlugin("romdex.metadata.libretro-thumbnails"));
+
+        var cover = LibraryEndpoints.EditionCoverPath(await EditionAsync("Paper Kite"));
+
+        Assert.Equal(FakeServices.Png, await CoverAsync(cover));
+        Assert.Contains("/Nintendo - Game Boy/Named_Boxarts/Paper Kite (USA).png", _services.Pictures);
+        Assert.Equal(["Legend of Kites, The - Return (USA)", "The Legend of Kites - Return (USA)"],
+            CoverCache.DumpNamesOf("The Legend of Kites: Return", [Romdex.Contracts.Plugins.Catalogue.CatalogueRegions.NorthAmerica])
+                .Where(n => n.EndsWith("(USA)", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task A_games_page_has_libretros_pictures_of_the_dump_the_library_has()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
@@ -475,6 +565,13 @@ public sealed class PlayTests : IDisposable
         using var scope = _factory.Services.CreateScope();
         await scope.ServiceProvider.GetRequiredService<EditionDumps>().LinkAsync(CancellationToken.None, [edition]);
         return edition;
+    }
+
+    // Each file linked to its game by its name, as a scan does when a catalogue plugin is on.
+    private async Task IdentifyAsync()
+    {
+        using var scope = _factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<Romdex.Core.Library.LibraryIdentifier>().IdentifyAsync(null, default);
     }
 
     // A game's page on the Game Boy: what it is, once there's no more to come.
@@ -686,6 +783,17 @@ public sealed class PlayTests : IDisposable
                                "data":{"53":[{"side":"back","filename":"boxart/back/53-1.jpg"},{"side":"front","filename":"boxart/front/53-1.jpg"}]}}}}
                             """.Replace("IMAGES", images)),
                         "/v1/Games/ByGameHash" => Json("""{"code":200,"data":{"count":0,"games":[]}}"""),
+                        "/v1/Platforms" => Json("""
+                            {"code":200,"data":{"count":2,"platforms":{"41":{"id":41,"name":"Nintendo Game Boy Color","alias":"nintendo-gameboy-color"},
+                              "4":{"id":4,"name":"Nintendo Game Boy","alias":"nintendo-gameboy"}}}}
+                            """),
+                        // A search finds others like it too.
+                        "/v1/Games/ByGameName" when query["name"] == "Pixel Pond" && query["filter[platform]"] == "4" => Json("""
+                            {"code":200,"data":{"count":2,"games":[{"id":52,"game_title":"Pixel Pond 2","release_date":"1999-01-01","platform":4},
+                              {"id":53,"game_title":"Pixel Pond","release_date":"1998-06-01","platform":4}]},
+                             "include":{"boxart":{"base_url":{"original":"IMAGES"},
+                               "data":{"53":[{"side":"front","filename":"boxart/front/53-1.jpg"}],"52":[{"side":"front","filename":"boxart/front/52-1.jpg"}]}}}}
+                            """.Replace("IMAGES", images)),
                         "/v1/Games/ByGameID" when query["id"] == "53" => Json("""
                             {"code":200,"data":{"count":1,"games":[{"id":53,"game_title":"Pixel Pond Deluxe","release_date":"1998-06-01","players":2,
                               "coop":"Yes","rating":"E10+ - Everyone 10+","overview":"A pond of pixels.","developers":[7],"publishers":[8],"genres":[5]}]}}
@@ -704,6 +812,23 @@ public sealed class PlayTests : IDisposable
                 case "cdn.thegamesdb.net":
                     Pictures.Add(path);
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Png) { Headers = { ContentType = new("image/jpeg") } } };
+                case "api.screenscraper.fr" when path == "/api2/systemesListe.php":
+                    return Json("""
+                        {"response":{"systemes":[{"id":10,"noms":{"nom_eu":"Game Boy Color","noms_commun":"GBC, Game Boy Colour"}},
+                          {"id":9,"noms":{"nom_eu":"Game Boy","nom_us":"Game Boy","noms_commun":"Game Boy, GB"}}]}}
+                        """);
+                case "api.screenscraper.fr" when path == "/api2/jeuRecherche.php":
+                {
+                    var query = System.Web.HttpUtility.ParseQueryString(url.Query);
+                    if (query["systemeid"] != "9" || query["recherche"] != "Pixel Pond")
+                        return Json("""{"response":{"jeux":[{}]}}""");
+                    // A search finds others like it too.
+                    return Json("""
+                        {"response":{"jeux":[{"id":"4","noms":[{"region":"ss","text":"Pixel Pond Party"}]},
+                          {"id":"3","noms":[{"region":"jp","text":"Pikuseru Pondo"},{"region":"us","text":"Pixel Pond"}],
+                           "medias":[{"type":"box-2D","region":"us","url":"https://neoclone.screenscraper.fr/api2/mediaJeu.php?devid=dev&jeuid=3&media=box-2D(us)","format":"png"}]}]}}
+                        """);
+                }
                 case "api.screenscraper.fr" when path == "/api2/jeuInfos.php":
                 {
                     var query = System.Web.HttpUtility.ParseQueryString(url.Query);

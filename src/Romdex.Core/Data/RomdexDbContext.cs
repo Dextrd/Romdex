@@ -81,6 +81,7 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
     public DbSet<DumpFile> DumpFiles => Set<DumpFile>();
     public DbSet<DumpArt> DumpArt => Set<DumpArt>();
     public DbSet<GameAbout> GameAbout => Set<GameAbout>();
+    public DbSet<EditionArt> EditionArt => Set<EditionArt>();
     public DbSet<SeriesTile> SeriesTiles => Set<SeriesTile>();
     public DbSet<LibraryFile> LibraryFiles => Set<LibraryFile>();
     public DbSet<LibraryContent> LibraryContents => Set<LibraryContent>();
@@ -162,6 +163,12 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
         {
             // Kept by an edition's ID, or one made from the catalogue's IDs for a game not kept: nothing to point to.
             e.HasKey(a => a.TitleId);
+        });
+
+        modelBuilder.Entity<EditionArt>(e =>
+        {
+            e.HasKey(a => a.EditionId);
+            e.HasOne<Edition>().WithOne().HasForeignKey<EditionArt>(a => a.EditionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SeriesTile>(e =>

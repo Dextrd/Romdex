@@ -163,6 +163,18 @@ public static class LibraryEndpoints
                     }
                     found = await finding;
                 }
+                // Else a metadata plugin's by the library's own copies of it, or a picture of its box found by its name,
+                // with no verifier needed.
+                if (found is null)
+                {
+                    var finding = covers.GetEditionAsync(id, ct);
+                    if (await Task.WhenAny(finding, Task.Delay(CoverPatience, ct)) != finding)
+                    {
+                        http.Response.Headers.RetryAfter = "2";
+                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    }
+                    found = await finding;
+                }
                 if (found is null)
                     return Results.NotFound();
                 http.Response.Headers.CacheControl = "private, max-age=0, stale-while-revalidate=604800";
@@ -171,7 +183,7 @@ public static class LibraryEndpoints
             })
             .WithTags("Library").WithName("GetEditionCover")
             .WithSummary("A game's cover on a platform: the catalogue's, such as IGDB's, or else a metadata plugin's, such as Hasheous's, for a DAT "
-                         + "title that's the game. Fetched the first time it's asked for, then kept. 404 when there's none; 503 with Retry-After "
+                         + "title that's the game or by the library's copies of it, or a picture of its box found by its name. Fetched the first time it's asked for, then kept. 404 when there's none; 503 with Retry-After "
                          + "while a metadata plugin's is still being looked up.")
             .Produces(StatusCodes.Status200OK, contentType: "image/jpeg").Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status503ServiceUnavailable);

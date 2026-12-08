@@ -21,7 +21,7 @@ public sealed record CachedCover(string Path, string ContentType, DateTime Updat
 /// whether the library has it or not, and kept in the data folder's <c>art</c> folder. Pages only ever load covers
 /// from the core, so the browser never contacts the sources. Each dump is looked up once, however many ask at once.
 /// </summary>
-public sealed class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory clients, IOptions<RomdexOptions> options, ILogger<CoverCache> logger)
+public sealed partial class CoverCache(IServiceScopeFactory scopes, IHttpClientFactory clients, IOptions<RomdexOptions> options, ILogger<CoverCache> logger)
     : IDisposable
 {
     public const string HttpClientName = "art";
@@ -394,6 +394,12 @@ public sealed class ArtLookupTask(RomdexDbContext db, CoverCache covers, Library
             owned.AddRange(view.Titles.SelectMany(t => t.Dumps).Where(d => d.Status == DumpStatus.Good).Select(d => d.Id));
         var done = await db.DumpArt.AsNoTracking().Where(CoverCache.Fresh(DateTime.UtcNow)).Select(a => a.DumpId).ToListAsync(ct);
         var todo = owned.Except(done).ToList();
+        // Then the games the library has copies of that no verifier's dump is, by those copies.
+        var editions = new List<Guid>();
+        foreach (var edition in await db.CopyLinks.AsNoTracking()
+                     .Where(l => !db.LibraryContents.Any(c => c.Sha1 == l.Sha1 && c.Matches.Any())).Select(l => l.EditionId).Distinct().ToListAsync(ct))
+            if (await CoverCache.EditionDueAsync(db, edition, ct))
+                editions.Add(edition);
 
         // Each game on Activity, by its dump's name.
         var rows = feed.Start(task);
@@ -410,7 +416,11 @@ public sealed class ArtLookupTask(RomdexDbContext db, CoverCache covers, Library
                 rows.Put(id.ToString(), state, dump.Name, null, detail, dump.EditionId is { } edition ? $"editions/{edition}" : null,
                     state == TaskRowState.Done && dump.EditionId is { } shown ? Api.LibraryEndpoints.EditionCoverPath(shown) : null);
         }
+        foreach (var edition in await db.Editions.AsNoTracking().Where(e => editions.Contains(e.Id)).Select(e => new { e.Id, e.Game!.Name }).ToListAsync(ct))
+            names[edition.Id] = (edition.Name, edition.Id);
         foreach (var id in todo)
+            Row(id, TaskRowState.Waiting);
+        foreach (var id in editions)
             Row(id, TaskRowState.Waiting);
 
         var found = 0;
@@ -434,9 +444,35 @@ public sealed class ArtLookupTask(RomdexDbContext db, CoverCache covers, Library
                 logger.LogInformation("Stopped looking up covers for now: {Message}", e.Message);
                 for (var rest = i; rest < todo.Count; rest++)
                     Row(todo[rest], TaskRowState.Skipped, "Left for the next lookup: the metadata source is busy");
+                foreach (var edition in editions)
+                    Row(edition, TaskRowState.Skipped, "Left for the next lookup: the metadata source is busy");
+                editions.Clear();
                 break;
             }
         }
-        progress.Report(todo.Count == 0 ? "Every game has been looked up" : $"Found {found:N0} cover{(found == 1 ? "" : "s")} for {todo.Count:N0} game{(todo.Count == 1 ? "" : "s")}");
+        for (var i = 0; i < editions.Count; i++)
+        {
+            progress.Report($"Looking up {todo.Count + i + 1:N0} of {todo.Count + editions.Count:N0}");
+            Row(editions[i], TaskRowState.Working, "Looking up");
+            try
+            {
+                if (await covers.LookUpEditionAsync(editions[i], ct))
+                {
+                    found++;
+                    Row(editions[i], TaskRowState.Done, "Found a cover");
+                }
+                else
+                    Row(editions[i], TaskRowState.Skipped, "No cover found");
+            }
+            catch (MetadataUnavailableException e)
+            {
+                logger.LogInformation("Stopped looking up covers for now: {Message}", e.Message);
+                for (var rest = i; rest < editions.Count; rest++)
+                    Row(editions[rest], TaskRowState.Skipped, "Left for the next lookup: the metadata source is busy");
+                break;
+            }
+        }
+        var looked = todo.Count + editions.Count;
+        progress.Report(looked == 0 ? "Every game has been looked up" : $"Found {found:N0} cover{(found == 1 ? "" : "s")} for {looked:N0} game{(looked == 1 ? "" : "s")}");
     }
 }

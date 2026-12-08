@@ -109,7 +109,9 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var otherNames = System.Text.Json.JsonSerializer.Serialize(found.Game.OtherNames ?? [], new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         var titles = await dumps.FindTitlesAsync(key, found.Game.Name, otherNames, ids.GetValueOrDefault("igdb"), ct);
         var made = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"{scheme}:{catalogueId}:{key}")));
-        return new GameDetailsCache.EditionAbout(made, key, ids, titles);
+        var platformId = found.PlatformOf?.FirstOrDefault(p => p.Value == key).Key;
+        return new GameDetailsCache.EditionAbout(made, key, ids, titles, Name: found.Game.Name,
+            Regions: found.Game.Releases.Where(r => r.PlatformId == platformId && r.Region is not null).Select(r => r.Region!).Distinct().ToList());
     }
 
     /// <summary>The page as one person sees it: their star and rating, and whether it's on their wishlist.</summary>

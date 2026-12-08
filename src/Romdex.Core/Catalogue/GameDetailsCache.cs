@@ -58,8 +58,10 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
     /// The DAT titles that are the game on its other platforms: their dumps' IDs to look it up by, such as its Wikipedia
     /// article, are borrowed where its own have none.
     /// </param>
+    /// <param name="Name">The catalogue's name for a game Romdex doesn't keep, to find pictures of by; a kept one's is read.</param>
+    /// <param name="Regions">The catalogue's regions a game Romdex doesn't keep came out in on the platform.</param>
     public sealed record EditionAbout(Guid Key, string Platform, IReadOnlyDictionary<string, string> Ids, IReadOnlyList<Guid> TitleIds,
-        IReadOnlyList<Guid>? OtherTitleIds = null);
+        IReadOnlyList<Guid>? OtherTitleIds = null, string? Name = null, IReadOnlyList<string>? Regions = null);
 
     // What's looked up about one game: its platform's names, the IDs, links and description it's found by, what to ask
     // for its pictures by, and where its pictures are served.
@@ -68,9 +70,10 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
         Func<CancellationToken, Task<(Dictionary<string, string> Ids, Dictionary<string, string> Links, string? Description)>> Art,
         Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<GameImageQuery?>> Images,
         string ImagePath,
-        IReadOnlySet<string> Self);
+        IReadOnlySet<string> Self,
+        Func<CoverCache, CancellationToken, Task>? LookUp = null);
 
-    private static Func<RomdexDbContext, CancellationToken, Task<Subject?>> EditionSubject(EditionAbout edition) => (db, ct) =>
+    private Func<RomdexDbContext, CancellationToken, Task<Subject?>> EditionSubject(EditionAbout edition) => (db, ct) =>
     {
         var dat = KnownSystems.All.FirstOrDefault(s => s.Short == edition.Platform)?.Dats.FirstOrDefault();
         return Task.FromResult<Subject?>(new Subject(SystemNames.Names(dat ?? edition.Platform),
@@ -89,6 +92,13 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                         links.TryAdd(key, value);
                     description ??= art.Description;
                 }
+                // Then what they found by the library's own copies of it, with no verifier needed.
+                var own = await CoverCache.EditionArtAsync(db, edition.Key, c);
+                foreach (var (key, value) in own.Ids)
+                    ids.TryAdd(key, value);
+                foreach (var (key, value) in own.Links)
+                    links.TryAdd(key, value);
+                description ??= own.Description;
                 // The game on its other platforms is the same game: what it's looked up by there does here too.
                 foreach (var titleId in edition.OtherTitleIds ?? [])
                 {
@@ -100,11 +110,35 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                 }
                 return (ids, links, description);
             },
-            async (ids, c) => dat is null ? null : new GameImageQuery(dat,
-                await db.Dumps.AsNoTracking().Where(d => edition.TitleIds.Contains(d.TitleId))
-                    .OrderByDescending(d => db.LibraryMatches.Any(m => m.DumpFile!.DumpId == d.Id)).ThenBy(d => d.Name).Select(d => d.Name).ToListAsync(c),
-                ids),
-            $"api/v1/about/{edition.Key}/images", edition.Ids.Values.ToHashSet(StringComparer.Ordinal)));
+            async (ids, c) =>
+            {
+                if (dat is null)
+                    return null;
+                // The DAT's dumps of it, the library's first; then the names its dumps would have, by the library's copies
+                // and the catalogue's name, for a plugin that finds pictures by them, such as libretro's.
+                var names = await db.Dumps.AsNoTracking().Where(d => edition.TitleIds.Contains(d.TitleId))
+                    .OrderByDescending(d => db.LibraryMatches.Any(m => m.DumpFile!.DumpId == d.Id)).ThenBy(d => d.Name).Select(d => d.Name).ToListAsync(c);
+                if (await CoverCache.EditionImageQueryAsync(db, edition.Key, c, ids) is { } kept)
+                    return kept with { System = dat, DumpNames = names.Concat(kept.DumpNames).Distinct(StringComparer.Ordinal).ToList() };
+                if (edition.Name is { } name)
+                    names.AddRange(CoverCache.DumpNamesOf(name, edition.Regions ?? []));
+                return new GameImageQuery(dat, names.Distinct(StringComparer.Ordinal).ToList(), ids);
+            },
+            $"api/v1/about/{edition.Key}/images", edition.Ids.Values.ToHashSet(StringComparer.Ordinal),
+            // Each DAT title's dumps, and the library's copies of it, looked up by their checksums unless they were lately.
+            async (covers, c) =>
+            {
+                foreach (var titleId in edition.TitleIds)
+                    await covers.LookUpTitleAsync(titleId, c);
+                try
+                {
+                    await covers.LookUpEditionAsync(edition.Key, c);
+                }
+                catch (MetadataUnavailableException e)
+                {
+                    logger.LogInformation("Couldn't look up a game for now: {Message}", e.Message);
+                }
+            }));
     };
 
     private async Task<GameInfo> FindOnceAsync(Guid key, Func<RomdexDbContext, CancellationToken, Task<Subject?>> find)
@@ -128,6 +162,11 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
             var keptImages = Read<List<GameImage>>(kept?.ImagesJson) ?? [];
             var series = new Series(scope.ServiceProvider, subject.Self);
             _soFar[key] = Info(subject.ImagePath, keptDetails, keptImages, links, description, system) with { InSeries = await series.OfAsync(keptDetails, ct) };
+
+            // What the game's copies and dumps are found as, looked up first where they're due, for the IDs its details
+            // are found by.
+            if (subject.LookUp is { } lookUp)
+                await lookUp(scope.ServiceProvider.GetRequiredService<CoverCache>(), ct);
 
             // Each plugin's details as they come, where nothing was kept; what was kept stays until they're all in.
             var (details, images) = await DetailsAsync(db, key, (await subject.Art(ct)).Ids, plugins, subject.Images, soFar =>

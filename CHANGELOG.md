@@ -129,6 +129,13 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - The BIOS a game plays with in the browser is found by its checksum among all the library's files, whatever it's
   called, without a verifier. A platform's page lists the BIOS files emulators look for there, and which the library
   has; the API's `GET /platforms/{key}/bios` has `named`.
+- Metadata plugins no longer need a verifier. A game no verifier knows is looked up by the checksums of the library's
+  own copies of it, as a dump would be, for its cover, its links and what it's about, and again when another copy
+  arrives; a game you don't have gets libretro's box by the catalogue's name, spelled as No-Intro and Redump spell
+  names in each of its regions. A game's page looks it up too, and **Look up missing covers** includes these games.
+- Metadata plugins can find a game by its name on its platform (metadata contract 1.1), for a game no checksum finds.
+  TheGamesDB and ScreenScraper do, matching the platform against their own lists of platforms and taking only a game
+  of exactly one of its names, the one out that year where there are several.
 - API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
   A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 

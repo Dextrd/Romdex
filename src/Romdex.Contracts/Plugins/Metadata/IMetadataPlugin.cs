@@ -3,9 +3,10 @@ using Romdex.Contracts.Plugins.Index;
 namespace Romdex.Contracts.Plugins.Metadata;
 
 /// <summary>
-/// Metadata plugin contract (version 1.0): what a game the catalogue has is known as. By a dump's hashes, the name
+/// Metadata plugin contract (version 1.1): what a game the catalogue has is known as. By a dump's hashes, the name
 /// people know the game by, its cover and its IDs elsewhere, such as IGDB's; by those IDs, what it is: when it came
-/// out, who made it, its genres, reviews, age ratings and the other games in its series; and by the names its DAT gives it, pictures of it. Romdex
+/// out, who made it, its genres, reviews, age ratings and the other games in its series; and by the names its DAT gives it, pictures of it.
+/// Version 1.1 adds <see cref="FindAsync"/>: a game by its name on a platform, for one no hash finds. Romdex
 /// keeps what it's told, so implementations should look up their source directly and not keep answers on their own;
 /// a list of what the source has, to look in, is fine.
 /// </summary>
@@ -23,6 +24,16 @@ public interface IMetadataPlugin : IPlugin
     /// <param name="file">The dump's file, as the catalogue lists it: for a disc, its first track.</param>
     /// <param name="cancellationToken">Stops the lookup.</param>
     Task<DumpMetadata?> LookUpAsync(IndexDumpFile file, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// (1.1) What the source knows about a game on a platform by its name, as <see cref="LookUpAsync"/> answers: for a
+    /// game no hash finds, such as one of your own copies no source has seen. Null unless the source has a game of
+    /// exactly one of its names on the platform; <see cref="GameNameQuery.Names"/> and
+    /// <see cref="GameNameQuery.IsPlatform"/> say which match.
+    /// </summary>
+    /// <param name="game">The game's names, when it came out and the platform's names.</param>
+    /// <param name="cancellationToken">Stops the lookup.</param>
+    Task<DumpMetadata?> FindAsync(GameNameQuery game, CancellationToken cancellationToken) => Task.FromResult<DumpMetadata?>(null);
 
     /// <summary>What the source knows about a game, by the IDs every metadata plugin found for it. Null when it knows nothing.</summary>
     /// <param name="ids">The game's IDs, by scheme, such as <c>igdb</c> or <c>wikipedia</c>, whichever plugin found them.</param>
@@ -110,6 +121,45 @@ public sealed record GameScore(string Reviewer, string Score);
 /// <c>g</c>, <c>pg</c>, <c>m</c>, <c>ma15</c> or <c>r18</c>.</param>
 /// <param name="Name">As people read it, such as <c>Everyone 10+</c> or <c>PEGI 12</c>.</param>
 public sealed record GameRating(string Board, string Rating, string Name);
+
+/// <summary>A game on one platform, to find by its name.</summary>
+/// <param name="Name">Its name, as the catalogue has it, such as <c>The Legend of Kites: Return</c>.</param>
+/// <param name="OtherNames">What else it's called, such as its Japanese title.</param>
+/// <param name="Platform">The platform's names: as DATs name it first, such as <c>Nintendo - Game Boy</c>, then
+/// others, such as <c>Game Boy</c> and <c>GB</c>.</param>
+/// <param name="Year">The year it first came out on the platform, when known: of several of the same name, the likeliest.</param>
+public sealed record GameNameQuery(string Name, IReadOnlyList<string> OtherNames, IReadOnlyList<string> Platform, int? Year = null)
+{
+    /// <summary>Whether a source's name of a game is one of this game's: the same letters and digits, ignoring case,
+    /// accents, punctuation, <c>&amp;</c> for <c>and</c>, the word <c>The</c> and a trailing bracket.</summary>
+    public bool Names(string? title) =>
+        title is not null && Key(title) is { Length: > 0 } key && OtherNames.Prepend(Name).Any(n => Key(n) == key);
+
+    /// <summary>Whether a source's name of a platform is this one, such as <c>Nintendo Game Boy</c> for
+    /// <c>Nintendo - Game Boy</c>, or <c>Game Boy</c>; not <c>Game Boy Color</c>.</summary>
+    public bool IsPlatform(string? name)
+    {
+        if (name is null || Key(name) is not { Length: > 0 } key)
+            return false;
+        // A DAT's name is its maker's, then the platform's: either is how sources name it.
+        return Platform.SelectMany(p => p.Split(" - ", 2) is [_, var rest] ? new[] { p, rest } : [p]).Any(p => Key(p) == key);
+    }
+
+    /// <summary>A name to compare: its letters and digits, lowercased, without accents, the word <c>The</c> or a
+    /// trailing bracket.</summary>
+    public static string Key(string name)
+    {
+        var text = name.Trim();
+        if (text.EndsWith(')') && text.LastIndexOf(" (", StringComparison.Ordinal) is > 0 and var bracket)
+            text = text[..bracket];
+        text = text.Replace("&", " and ").Normalize(System.Text.NormalizationForm.FormD);
+        var words = new string(text.Where(c => char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c == ',' || c == '-' || c == ':')
+                .Select(c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        // "The" wherever it is, as DATs move it, such as "Legend of Kites, The - Return".
+        return string.Concat(words.Where(w => w != "the"));
+    }
+}
 
 /// <summary>A game on one system, to find pictures of.</summary>
 /// <param name="System">The system, as its DAT names it, such as <c>Sony - PlayStation 2</c>.</param>
