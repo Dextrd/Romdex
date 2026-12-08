@@ -178,7 +178,7 @@ public sealed class DownloadPipeline(
     }
 
     /// <summary>
-    /// Deletes the library files a download fetched from Review replaces, such as a bad dump, now that what replaces
+    /// Deletes the library files a download fetched from Review replaces, such as an unverified copy, now that what replaces
     /// them is filed and verifies. A file it was filed over stays, and so does one that holds another game too.
     /// Returns a note for the item's message, if any went.
     /// </summary>
@@ -341,7 +341,9 @@ public sealed class DownloadPipeline(
             return true;
         }
         var prefs = (await preferences.GetPlatformAsync(platform.Key, ct)).Preferences;
-        if (prefs.VerifiedOnly && !accepted)
+        // Hashes someone vouched for as this game count as verified, as a verifier's would.
+        var shas = games.Select(g => g.Hashes!.Sha1).ToList();
+        if (prefs.VerifiedOnly && !accepted && !await db.VerifiedCopies.AnyAsync(v => v.EditionId == editionId && shas.Contains(v.Sha1), ct))
         {
             await SetAsync(item, DownloadState.NeedsReview, $"No verifier knows its checksums, and {platform.Name} takes verified dumps only.", ct, HoldReason.Unverified);
             return true;
@@ -480,7 +482,7 @@ public sealed class DownloadPipeline(
             link.Regions = coarse;
             link.DatRegions = fine;
             link.Method = LinkMethod.Retriever;
-            link.Check = check;
+            link.Check = check == LinkCheck.Unchecked && await db.VerifiedCopies.AnyAsync(v => v.Sha1 == key && v.EditionId == editionId, ct) ? LinkCheck.Confirmed : check;
             link.CheckedAs = null;
             link.LinkedAt = DateTime.UtcNow;
         }

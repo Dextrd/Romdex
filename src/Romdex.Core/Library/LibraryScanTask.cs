@@ -64,7 +64,7 @@ public sealed class LibraryScanTask(LibraryScanner scanner, LibraryMatcher match
             notes.Add($"matching games stopped: {error}");
         // What's left to review, as Melodex's scan says, for its notification to go there.
         var waiting = await review.SummarizeAsync(ct);
-        var toReview = waiting.BadDumps + waiting.Matching + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
+        var toReview = waiting.Matching + waiting.Unverified + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
         if (toReview > 0)
             notes.Add($"{toReview:N0} to review");
         if (scan.Hashed > 0)

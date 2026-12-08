@@ -15,7 +15,7 @@ public static class Scopes
     /// <summary>Play games from the library in the browser.</summary>
     public const string Play = "play";
 
-    /// <summary>Look over unknown files and bad dumps, and keep or delete them.</summary>
+    /// <summary>Match files to their games, and replace, mark as verified or delete copies.</summary>
     public const string Review = "review";
 
     /// <summary>Rename, move and convert files in the library.</summary>

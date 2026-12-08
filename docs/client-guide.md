@@ -109,7 +109,10 @@ that will do, and those never to fetch. They decide which regions Get asks for a
 | `GET /library/editions` | The games you have, on each platform: filter by `platform`, `q` or `starred`, page with `skip` and `take` |
 | `GET /library/files/{id}/game` | The game a file is linked to, how, and whether the verifiers agree; `PUT` links it by hand (`review`) |
 | `POST /library/scan` | Read and hash what's new or changed, check it against the verifiers and match its games (`scan`). Body `{ "rematch": "unmatched" }` matches files no game was found for again too, `"all"` every file but those matched by hand or by a fetch. Asking while the same scan is queued returns that one |
-| `GET /review/games` | Files with no game, or whose hashes disagree (`contradicted=true`): each with its one suggestion, with its cover and `confidence` from 0 to 1, and the regions its name says |
+| `GET /review/games` | Review's Matching list: files with no game, and files whose hashes say they're another game, each with its one suggestion (for the second, the game the hashes say), with its cover and `confidence` from 0 to 1, the regions its name or hashes say, and a `reason` in a sentence |
+| `GET /review/unverified` | Files linked to a game whose hashes no verifier knows: each with the DAT match it had if a new DAT dropped it (`was`), and a verifier's dump of the game in its regions to fetch in its place (`replacement`); with every copy someone marked as verified (`verified`) |
+| `POST /review/files/{id}/verify` | Mark a linked file no verifier knows as verified: its hashes count as its game's, in its link's regions, everywhere (`review`) |
+| `DELETE /review/verified/{sha1}` | Take back marking a copy as verified (`review`) |
 | `POST /catalogue/update` | Look every kept game up again in the catalogue (`scan`); each is by itself every 30 days |
 
 Each scan, after reading, matches each file to its game in the catalogue by its name, on its platform, and the

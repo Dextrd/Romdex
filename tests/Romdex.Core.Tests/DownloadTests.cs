@@ -505,25 +505,29 @@ public sealed class DownloadTests : IDisposable
     }
 
     [Fact]
-    public async Task Replacing_a_bad_dump_deletes_it_once_the_good_copy_is_filed()
+    public async Task Replacing_an_unverified_copy_deletes_it_once_the_verified_one_is_filed()
     {
         var pond = _dats.Dump(Handheld, "Pixel Pond (USA)", [".gb"]);
         _dats.WriteDats();
         _dats.Put("gb/Pixel Pond (USA).gb", [.. pond[0].Data[..^1], 0]);
         await SetUpAsync();
         var edition = await KeepAsync("Pixel Pond");
+        var file = Assert.Single((await _api.GetGameReviewAsync()).Items).FileId;
+        await _api.LinkFileGameAsync(file, new LinkFileRequest("Pixel Pond", "GB", "USA"));
 
-        var bad = Assert.Single((await _api.ListBadDumpsAsync()).Items);
-        Assert.Equal(edition, bad.LooksLike!.EditionId);
+        // Its game is known, but no verifier knows the copy: Replace fetches the verifier's dump of it in its region.
+        var bad = Assert.Single((await _api.ListUnverifiedAsync()).Items);
+        Assert.Equal((edition, (Guid?)edition), (bad.Game.EditionId, bad.Replacement!.EditionId));
+        Assert.Equal("Pixel Pond (USA)", bad.Replacement.Name);
         _plugin.Drop("good pond", ("p.gb", pond[0].Data));
-        var fetch = await _api.GetEditionAsync(bad.LooksLike.EditionId!.Value, dumpId: bad.LooksLike.Id, replaces: [bad.FileId]);
+        var fetch = await _api.GetEditionAsync(edition, dumpId: bad.Replacement.Id, replaces: [bad.FileId]);
         var item = await WaitAsync(fetch.Download!.Id);
         Assert.Equal(DownloadState.Filed, item.State);
         Assert.Contains("replacing gb/Pixel Pond (USA).gb, now deleted", item.Message);
 
         Assert.NotEqual("gb/Pixel Pond (USA).gb", Assert.Single(item.Dumps[0].Filed));
         Assert.False(File.Exists(Path.Combine(_dats.Roms, "gb", "Pixel Pond (USA).gb")));
-        Assert.Empty((await _api.ListBadDumpsAsync()).Items);
+        Assert.Empty((await _api.ListUnverifiedAsync()).Items);
         Assert.Equal(TitleStatus.Owned, (await _factory.TitleAsync("Pixel Pond")).Status);
         // The bad copy is noted on Downloads as replaced.
         Assert.Contains((await _api.ListDownloadsAsync()).Items, d => d.State == DownloadState.Rejected && d.Message == "Replaced by good pond, and deleted.");

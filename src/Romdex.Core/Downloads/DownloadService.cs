@@ -76,7 +76,7 @@ public sealed class DownloadService(
     }
 
     /// <summary>
-    /// Deletes a file from the library, such as a bad dump or a damaged archive, from Review. The worker takes it out
+    /// Deletes a file from the library, such as an unverified copy or a damaged archive, from Review. The worker takes it out
     /// and it's thrown away; it's left on the Downloads page as rejected, so there's a record of it.
     /// </summary>
     public async Task<Download> DeleteFromLibraryAsync(LibraryFile file, CancellationToken ct, string why = "Deleted from the library under Review; its files are gone.")

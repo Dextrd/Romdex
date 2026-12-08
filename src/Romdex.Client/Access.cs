@@ -71,7 +71,7 @@ public static class UserPermissions
         new(Read, "Browse", "See the systems, what's owned and missing, what's arriving and what's running"),
         new(Download, "Download", "Get games through the retrievers, accept, reject and retry downloads, set what each system prefers, and ignore titles"),
         new(Play, "Play", "Play games from the library in the browser"),
-        new(Review, "Review", "Look over unknown files and bad dumps, and keep or delete them"),
+        new(Review, "Review", "Match files to their games, and replace, mark as verified or delete copies"),
         new(Files, "Tidy files", "Rename, move and convert files in the library"),
         new(Scan, "Scan", "Scan the library, and pause, cancel and reorder tasks"),
         new(Settings, "Settings and plugins", "Change settings and plugins, and read the log"),

@@ -119,13 +119,16 @@ public sealed class LibraryIdentifierTests : IDisposable
         var file = await FileAsync("gb/Paper Plane (USA).gb");
         var linked = await _api.GetFileGameAsync(file);
         Assert.Equal(("Paper Plane", "Contradicted", "Kite Story (USA)"), (linked!.Name, linked.Check, linked.CheckedAs));
-        var review = await _api.GetGameReviewAsync(contradicted: true);
-        Assert.Equal(file, Assert.Single(review.Items).FileId);
-        Assert.Empty((await _api.GetGameReviewAsync()).Items);
+        // In Matching, saying why, with the game its hashes say as the suggestion, in their dump's region.
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal(file, item.FileId);
+        Assert.Equal("Matched as Paper Plane (USA), but its hashes say it's Kite Story (USA).", item.Reason);
+        Assert.Equal(("1", "Kite Story"), (item.Suggestion!.CatalogueId, item.Suggestion.Name));
+        Assert.Equal(["USA"], item.Regions);
 
         // Kept as it is by someone: they've decided, so it leaves Review.
         await _api.LinkFileGameAsync(file, new LinkFileRequest("2", "GB"));
-        Assert.Empty((await _api.GetGameReviewAsync(contradicted: true)).Items);
+        Assert.Empty((await _api.GetGameReviewAsync()).Items);
         Assert.Equal(0, (await _api.GetLibraryGamesAsync()).Contradicted);
     }
 
@@ -328,7 +331,11 @@ public sealed class LibraryIdentifierTests : IDisposable
         var linked = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (Europe).gb")))!;
         Assert.Equal(("Name", "Contradicted", "Kite Story (USA)"), (linked.Method, linked.Check, linked.CheckedAs));
         Assert.Equal([CatalogueRegions.Europe], linked.Regions);
-        Assert.Single((await _api.GetGameReviewAsync(contradicted: true)).Items);
+        // The game its hashes say is the same one, in their region.
+        var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
+        Assert.Equal("Matched as Kite Story (Europe), but its hashes say it's Kite Story (USA).", item.Reason);
+        Assert.Equal(("1", 0.95), (item.Suggestion!.CatalogueId, item.Suggestion.Confidence));
+        Assert.Equal(["USA"], item.Regions);
     }
 
     [Fact]
@@ -714,6 +721,97 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal(1, (await IdentifyAsync()).Linked);
     }
 
+    [Fact]
+    public async Task Each_file_in_Matching_says_why_it_wasn_t_matched()
+    {
+        _dats.Put("gb/Kite Story.gb", [1]);
+        _dats.Put("gb/Paper Plane (USA).gb", [2]);
+        _dats.Put("ps2/Kingdom Kites.iso", [3]);
+        _catalogue.Games =
+        [
+            Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica)),
+            Game("10", "Kingdom Kites", R("8", CatalogueRegions.NorthAmerica)),
+            Game("11", "Kingdom Kites", R("8", CatalogueRegions.Japan)),
+        ];
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var reasons = (await _api.GetGameReviewAsync()).Items.ToDictionary(f => f.Path, f => f.Reason);
+        Assert.Equal("Its name doesn't say its region, and no verifier knows it.", reasons["gb/Kite Story.gb"]);
+        Assert.Equal("Nothing was found for \u201cPaper Plane\u201d.", reasons["gb/Paper Plane (USA).gb"]);
+        Assert.Equal("2 games are named \u201cKingdom Kites\u201d, and its name doesn't say its region.", reasons["ps2/Kingdom Kites.iso"]);
+    }
+
+    [Fact]
+    public async Task A_name_the_catalogue_writes_otherwise_is_found_as_it_writes_it_but_only_suggested()
+    {
+        _dats.Put("gb/Club House Games (USA).gb", [1]);
+        _dats.Put("gb/Kite Colours (Europe).gb", [2]);
+        _catalogue.Games = [Game("1", "Clubhouse Games", R("33", CatalogueRegions.NorthAmerica)), Game("2", "Kite Colors", R("33", CatalogueRegions.Europe))];
+        _catalogue.WholeWords = true;
+        await ScanAsync();
+
+        Assert.Equal(0, (await IdentifyAsync()).Linked);
+
+        var items = (await _api.GetGameReviewAsync()).Items.ToDictionary(f => f.Name);
+        var club = items["Club House Games"];
+        Assert.Equal(("1", false, 0.9), (club.Suggestion!.CatalogueId, club.Suggestion.Exact, club.Suggestion.Confidence));
+        Assert.Equal("No game is named \u201cClub House Games\u201d, only some like it.", club.Reason);
+        var kite = items["Kite Colours"];
+        Assert.Equal(("2", false), (kite.Suggestion!.CatalogueId, kite.Suggestion.Exact));
+        Assert.InRange(kite.Suggestion.Confidence, 0.75, 0.89);
+    }
+
+    [Fact]
+    public void Names_are_respelled_as_a_catalogue_may_write_them()
+    {
+        Assert.Equal(["Sonic Colors", "Soniccolours", "Sonic"], LibraryIdentifier.Respellings("Sonic Colours"));
+        Assert.Contains("Clubhouse Games", LibraryIdentifier.Respellings("Club House Games"));
+        Assert.Equal("Realize the Harbor", LibraryIdentifier.Respellings("Realise the Harbour").First());
+        Assert.Equal("Theater of Defense", LibraryIdentifier.Respellings("Theatre of Defence").First());
+        // Words that only end as British spellings do stay as they are.
+        Assert.DoesNotContain(LibraryIdentifier.Respellings("Four Hours of Promise"), n => n.Contains("Promize") || n.Contains("Hors") || n.Contains("For "));
+    }
+
+    [Fact]
+    public async Task A_copy_marked_as_verified_counts_as_verified_until_that_s_undone()
+    {
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+        await IdentifyAsync();
+        var file = await FileAsync("gb/Kite Story (USA).gb");
+
+        // Its game is known; no verifier knows its copy, and none has a dump of it to fetch instead.
+        Assert.Equal("Unchecked", (await _api.GetFileGameAsync(file))!.Check);
+        var item = Assert.Single((await _api.ListUnverifiedAsync()).Items);
+        Assert.Equal((file, "Kite Story", null), (item.FileId, item.Game.Name, item.Replacement));
+        Assert.Equal(1, (await _api.GetReviewSummaryAsync()).Unverified);
+
+        await _api.VerifyFileAsync(file);
+
+        var linked = (await _api.GetFileGameAsync(file))!;
+        Assert.Equal(("Confirmed", "Person"), (linked.Check, linked.Method));
+        Assert.False(string.IsNullOrEmpty(linked.VerifiedBy));
+        var page = await _api.ListUnverifiedAsync();
+        Assert.Empty(page.Items);
+        var copy = Assert.Single(page.Verified);
+        Assert.Equal(["gb/Kite Story (USA).gb"], copy.Paths);
+        Assert.Equal(["USA"], copy.Regions);
+        Assert.Equal(("Kite Story", "GB", linked.VerifiedBy!), (copy.Game, copy.Platform, copy.VerifiedBy));
+        Assert.Equal((1, 0), ((await _api.GetLibraryGamesAsync()).Confirmed, (await _api.GetReviewSummaryAsync()).Unverified));
+        // Matching everything again leaves it as it is, and it can't be vouched for twice.
+        await IdentifyAsync(everything: true);
+        Assert.Equal("Confirmed", (await _api.GetFileGameAsync(file))!.Check);
+        Assert.Contains("verified already", (await Assert.ThrowsAsync<RomdexApiException>(() => _api.VerifyFileAsync(file))).Message);
+
+        await _api.UnverifyAsync(copy.Sha1);
+        Assert.Equal("Unchecked", (await _api.GetFileGameAsync(file))!.Check);
+        Assert.Single((await _api.ListUnverifiedAsync()).Items);
+        await Assert.ThrowsAsync<RomdexApiException>(() => _api.UnverifyAsync(copy.Sha1));
+    }
+
     private async Task<LibraryIdentifier.Result> IdentifyAsync(bool retry = false, bool everything = false)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -789,6 +887,9 @@ public sealed class LibraryIdentifierTests : IDisposable
         /// </summary>
         public bool ByWholeName { get; set; }
 
+        /// <summary>Whether a search's words must be whole words of the name, as IGDB's are: club doesn't find Clubhouse.</summary>
+        public bool WholeWords { get; set; }
+
         public string Scheme => "igdb";
 
         public Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken) => Task.FromResult(HealthReport.Healthy());
@@ -813,7 +914,9 @@ public sealed class LibraryIdentifierTests : IDisposable
             var words = text.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             return Task.FromResult<IReadOnlyList<CatalogueGame>>(Games
                 .Where(g => new[] { g.Name }.Concat(ByWholeName && words.Length <= 4 ? (g.OtherNames ?? []).Select(n => n.Name) : []).Any(name =>
-                    Loose ? words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase)) : words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+                    Loose ? words.Any(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))
+                    : WholeWords ? words.All(w => name.ToLowerInvariant().Split(' ', ':').Contains(w))
+                    : words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase))))
                 .Where(g => platformIds is null || g.Releases.Any(r => platformIds.Contains(r.PlatformId)))
                 .Take(limit).ToList());
         }

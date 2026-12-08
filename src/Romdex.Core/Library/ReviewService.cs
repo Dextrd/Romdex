@@ -13,25 +13,18 @@ public sealed class ReviewException(string message, bool notFound = false) : Exc
 }
 
 /// <summary>
-/// Review: what the DATs don't explain, sorted by what can be done about it, and the decisions people make there. A
-/// library file, or a file inside one, that matches nothing is outdated if a DAT matched its bytes before, a bad dump if
-/// a dump file has its name, and otherwise waits under Matching. Files someone hid or deferred are under none of them.
+/// Review: what needs a person, sorted by what can be done about it, and the decisions people make there. A file with no
+/// game, or whose hashes say it's another, waits under Matching; one linked to a game whose hashes no verifier knows,
+/// under Unverified; one that can't be read, or a dump missing some of its files, under Corrupted. Files someone hid or
+/// deferred are under none of them.
 /// </summary>
 public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, LibraryViews cache, LibraryViewBuilder views, DownloadService downloads,
     RequestService requests, LibraryIdentifier identifier)
 {
-    private sealed record Content(Guid Id, Guid FileId, string Path, string? Entry, long Size, string Crc32, string Sha1, string? HeaderlessSha1, DateTime ModifiedAt)
-    {
-        public string Name => System.IO.Path.GetFileName(Entry ?? Path);
-    }
-
-    private sealed record Sorted(List<ReviewFile> BadDumps, List<ReviewFile> Outdated);
-
     // ---- What's under each tab ----
 
     public async Task<ReviewSummary> SummarizeAsync(CancellationToken ct)
     {
-        var sorted = await SortAsync(ct);
         var (corrupted, noTool) = await UnreadableAsync(ct);
         var held = await db.Downloads.AsNoTracking().Where(d => d.State == DownloadState.NeedsReview && d.RequestId == null).Select(d => d.HeldFor).ToListAsync(ct);
         var failed = await db.Downloads.CountAsync(d => d.State == DownloadState.Failed && d.RequestId == null, ct)
@@ -42,9 +35,8 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         // Matching, as its tab lists it: files with no game, or whose hashes disagree with it, and arrivals nothing knows.
         var games = await identifier.SummarizeAsync(ct);
         return new ReviewSummary(
-            sorted.BadDumps.Count,
             games.Unknown + games.Contradicted + held.Count(h => h == HoldReason.Unmatched),
-            sorted.Outdated.Count,
+            (await UnverifiedFilesAsync(ct)).Count,
             corrupted.Count + held.Count(h => h == HoldReason.Unreadable),
             incomplete + held.Count(h => h == HoldReason.Incomplete),
             failed + held.Count(h => h is HoldReason.NotAskedFor or HoldReason.Alternative or HoldReason.Unverified or HoldReason.WrongFormat or null),
@@ -56,11 +48,73 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     // Each tab's list sorts by: for files, path (the default), name, size or when it last changed; for dumps, name
     // (the default), system or how many files are missing; for fetches, when (newest first by default) or name.
 
-    public async Task<ReviewFilePage> BadDumpsAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
-        Page(Sort((await SortAsync(ct)).BadDumps, sort, descending), skip, take, []);
+    /// <summary>
+    /// Files linked to a game whose hashes no verifier knows, by path, each with what a DAT knew it as before, if one
+    /// did, and a verifier's dump of the game in its regions to fetch in its place; with every copy someone vouched for.
+    /// </summary>
+    public async Task<UnverifiedPage> UnverifiedAsync(int skip, int take, CancellationToken ct)
+    {
+        var all = await UnverifiedFilesAsync(ct);
+        var page = all.Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 1000)).ToList();
+        var keys = page.Select(f => f.Key).Distinct().ToList();
+        var linked = await identifier.LinkedAsync(keys, ct);
+        var sizes = await db.LibraryFiles.AsNoTracking().Where(f => page.Select(p => p.Id).Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Size, ct);
+        var past = (await db.PastMatches.AsNoTracking().Where(p => keys.Contains(p.Sha1)).ToListAsync(ct))
+            .GroupBy(p => p.Sha1).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.LastMatchedAt).First());
+        var still = await StillListedAsync(past.Values, ct);
 
-    public async Task<ReviewFilePage> OutdatedAsync(int skip, int take, CancellationToken ct, string? sort = null, bool descending = false) =>
-        Page(Sort((await SortAsync(ct)).Outdated, sort, descending), skip, take, []);
+        // A verifier's dump of each game in its regions: the one in the most of them, else any.
+        var editionIds = linked.Values.Select(l => l.EditionId).Distinct().ToList();
+        var dumps = (await (from l in db.DatLinks.AsNoTracking().Where(l => editionIds.Contains(l.EditionId))
+                            join d in db.Dumps.AsNoTracking() on l.TitleId equals d.TitleId
+                            where (d.Kinds & Catalogue.DumpKinds.Bios) == 0
+                            select new { l.EditionId, d.Id, d.Name, d.Regions }).ToListAsync(ct))
+            .ToLookup(d => d.EditionId);
+        DumpRef? Replacement(Romdex.Client.LinkedGame game)
+        {
+            var wanted = game.DatRegions.Count > 0 ? game.DatRegions : game.Regions;
+            var best = dumps[game.EditionId]
+                .Select(d => (Dump: d, Regions: d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)))
+                .Select(d => (d.Dump, Fit: d.Regions.Count(r => wanted.Contains(r, StringComparer.OrdinalIgnoreCase)
+                    || LibraryIdentifier.CatalogueRegion(r) is { } of && wanted.Contains(of, StringComparer.Ordinal))))
+                .Where(d => wanted.Count == 0 || d.Fit > 0)
+                .OrderByDescending(d => d.Fit).ThenBy(d => d.Dump.Name, StringComparer.Ordinal).Select(d => d.Dump).FirstOrDefault();
+            return best is null ? null : Ref(best.Id, best.Name, best.Regions, new Catalogue.LinkedEdition(game.EditionId, game.Name));
+        }
+
+        var items = page.Where(f => linked.ContainsKey(f.Key)).Select(f =>
+        {
+            var game = linked[f.Key];
+            var was = past.GetValueOrDefault(f.Key);
+            return new UnverifiedFile(f.Id, f.Path, sizes.GetValueOrDefault(f.Id), game, Api.CatalogueEndpoints.CatalogueCoverPath(game.CatalogueId),
+                was is null ? null : new PastMatchInfo(was.SystemName, was.DumpName, was.FileName, was.DatVersion, was.LastMatchedAt, still.GetValueOrDefault((was.SystemName, was.DumpName))),
+                Replacement(game));
+        }).ToList();
+        return new UnverifiedPage(items, all.Count, await VerifiedCopiesAsync(ct));
+    }
+
+    // Files linked to a game whose hashes no verifier knows and no one vouched for, not deferred: by path.
+    private async Task<List<LibraryIdentifier.FileFacts>> UnverifiedFilesAsync(CancellationToken ct)
+    {
+        var unchecked_ = (await db.CopyLinks.AsNoTracking().Where(l => l.Check == LinkCheck.Unchecked).Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        if (unchecked_.Count == 0)
+            return [];
+        var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
+        return (await identifier.FactsAsync(ct)).Where(f => unchecked_.Contains(f.Key) && !deferred.Contains(f.Id))
+            .OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
+    }
+
+    // Every copy someone vouched for, newest first, with the files that have its hashes now.
+    private async Task<List<VerifiedCopyInfo>> VerifiedCopiesAsync(CancellationToken ct)
+    {
+        var copies = await db.VerifiedCopies.AsNoTracking().OrderByDescending(v => v.VerifiedAt)
+            .Select(v => new { v.Sha1, v.EditionId, Game = v.Edition!.Game!.Name, Platform = v.Edition.Platform!.Key, v.Regions, v.DatRegions, v.VerifiedBy, v.VerifiedAt })
+            .ToListAsync(ct);
+        var keys = copies.Select(c => c.Sha1).ToList();
+        var paths = (await identifier.FactsAsync(ct)).Where(f => keys.Contains(f.Key)).ToLookup(f => f.Key, f => f.Path, StringComparer.Ordinal);
+        return copies.Select(c => new VerifiedCopyInfo(c.Sha1, paths[c.Sha1].Order(StringComparer.Ordinal).ToList(), c.Game, c.Platform, c.EditionId,
+            (c.DatRegions.Length > 0 ? c.DatRegions : c.Regions).Split(',', StringSplitOptions.RemoveEmptyEntries), c.VerifiedBy, c.VerifiedAt)).ToList();
+    }
 
     /// <summary>Arrivals no request is for whose files match nothing, held for a look: newest first.</summary>
     public Task<List<DownloadInfo>> UnmatchedArrivalsAsync(CancellationToken ct) => HeldAsync(d => d.HeldFor == HoldReason.Unmatched, ct);
@@ -143,40 +197,6 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         return await Api.DownloadEndpoints.InfoAsync(db, items, ct);
     }
 
-    private async Task<List<Content>> UnmatchedAsync(CancellationToken ct) =>
-        await db.LibraryContents.AsNoTracking()
-            .Where(c => !c.Matches.Any() && c.File!.HiddenAt == null && c.File.DeferredAt == null)
-            // Versions of a game someone linked, which have no match of their own.
-            .Where(c => !db.ManualMatches.Any(m => m.TitleId != null && (m.Sha1 == c.Sha1 || m.Sha1 == c.HeaderlessSha1)))
-            .OrderBy(c => c.File!.Path).ThenBy(c => c.Entry)
-            .Select(c => new Content(c.Id, c.LibraryFileId, c.File!.Path, c.Entry, c.Size, c.Crc32, c.Sha1, c.HeaderlessSha1, c.File.ModifiedAt))
-            .ToListAsync(ct);
-
-    private async Task<Sorted> SortAsync(CancellationToken ct)
-    {
-        var contents = await UnmatchedAsync(ct);
-        var shas = contents.Select(c => c.Sha1).Concat(contents.Where(c => c.HeaderlessSha1 is not null).Select(c => c.HeaderlessSha1!)).Distinct().ToList();
-        var past = (await db.PastMatches.AsNoTracking().Where(p => shas.Contains(p.Sha1)).ToListAsync(ct))
-            .GroupBy(p => p.Sha1).ToDictionary(g => g.Key, g => g.OrderByDescending(p => p.LastMatchedAt).First());
-        var still = await StillListedAsync(past.Values, ct);
-        var lookalikes = await LookalikesAsync(contents.Select(c => c.Name), ct);
-
-        var sorted = new Sorted([], []);
-        foreach (var c in contents)
-        {
-            var was = past.GetValueOrDefault(c.Sha1) ?? (c.HeaderlessSha1 is { } headerless ? past.GetValueOrDefault(headerless) : null);
-            var looks = lookalikes.GetValueOrDefault(c.Name);
-            var file = new ReviewFile(c.FileId, c.Path, c.Entry, c.Size, c.Crc32, c.Sha1, c.ModifiedAt, looks,
-                was is null ? null : new PastMatchInfo(was.SystemName, was.DumpName, was.FileName, was.DatVersion, was.LastMatchedAt, still.GetValueOrDefault((was.SystemName, was.DumpName))),
-                null, null, null, null);
-            if (was is not null)
-                sorted.Outdated.Add(file);
-            else if (looks is not null)
-                sorted.BadDumps.Add(file);
-        }
-        return sorted;
-    }
-
     // The dumps past matches named that the DATs still list, by system and name.
     private async Task<Dictionary<(string, string), DumpRef>> StillListedAsync(IEnumerable<PastMatch> past, CancellationToken ct)
     {
@@ -189,7 +209,7 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         return dumps.GroupBy(d => (d.System, d.Name)).ToDictionary(g => g.Key, g => Ref(g.First().Id, g.First().Name, g.First().Regions, editions.GetValueOrDefault(g.First().TitleId)));
     }
 
-    // Dumps with a file of each name, which a file of that name but other hashes likely is a bad copy of.
+    // Dumps with a file of each name, which a file of that name likely is a copy of.
     private async Task<Dictionary<string, DumpRef>> LookalikesAsync(IEnumerable<string> fileNames, CancellationToken ct)
     {
         var names = fileNames.Distinct().ToList();
@@ -285,10 +305,13 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             await matcher.MatchAsync(ct);
     }
 
-    /// <summary>Deletes a file under Review from the library, such as a bad dump or a damaged archive.</summary>
+    /// <summary>Deletes a file under Review from the library, such as an unverified copy or a damaged archive.</summary>
     public async Task<Download> DeleteFileAsync(Guid fileId, CancellationToken ct)
     {
         var file = await UnderReviewAsync(fileId, ct);
+        // A good copy a verifier knows is never deleted from here, whatever game it's matched to.
+        if (file.Error is null && await db.LibraryContents.AnyAsync(c => c.LibraryFileId == fileId && c.Matches.Any(m => m.ManualMatchId == null), ct))
+            throw new ReviewException("It matches a DAT, so it isn't Review's to delete: it's a verified copy.");
         var item = await downloads.DeleteFromLibraryAsync(file, ct);
         await matcher.MatchAsync(ct);
         return item;
@@ -335,12 +358,14 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         return deleted;
     }
 
-    // A file Review deals with: one that couldn't be read, or holds something the DATs match to nothing.
+    // A file Review deals with: one that couldn't be read, holds something the DATs match to nothing, or has no game
+    // a verifier confirms.
     private async Task<LibraryFile> UnderReviewAsync(Guid fileId, CancellationToken ct)
     {
         var file = await db.LibraryFiles.FindAsync([fileId], ct) ?? throw new ReviewException("There's no such library file.", notFound: true);
-        if (file.Error is null && await db.LibraryContents.AnyAsync(c => c.LibraryFileId == fileId && c.Matches.Any(m => m.ManualMatchId == null), ct))
-            throw new ReviewException("It matches a DAT, so there's nothing to review. Only files that match nothing, or can't be read, can be.");
+        if (file.Error is null && !await db.LibraryContents.AnyAsync(c => c.LibraryFileId == fileId && !c.Matches.Any(m => m.ManualMatchId == null), ct)
+            && await identifier.KeyAsync(fileId, ct) is { } key && await db.CopyLinks.AnyAsync(l => l.Sha1 == key && l.Check == LinkCheck.Confirmed, ct))
+            throw new ReviewException("A verifier confirms its game, so there's nothing to review.");
         return file;
     }
 

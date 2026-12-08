@@ -176,6 +176,22 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         }
         await db.SaveChangesAsync(ct);
         await CheckAsync(ct);
+        // What the hashes of each file they contradict say it is, looked up too, for Review to suggest.
+        if (error is null)
+            try
+            {
+                var contradicted = (await db.CopyLinks.AsNoTracking().Where(l => l.Check == LinkCheck.Contradicted && l.Method != LinkMethod.Person)
+                    .Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+                if (contradicted.Count > 0)
+                    foreach (var (platform, title) in (await FactsAsync(ct)).Where(f => f.Platform is not null && contradicted.Contains(f.Key))
+                                 .SelectMany(f => f.Dats.Where(d => !datLinks.ContainsKey(d.TitleId)).Select(d => (f.Platform!, d.Title))).Distinct())
+                        await LookupAsync(platform, title);
+            }
+            catch (Exception e) when (e is CatalogueUnavailableException or HttpRequestException)
+            {
+                logger.LogWarning(e, "Couldn't look up what contradicted links' hashes say in {Scheme}", plugin.Scheme);
+                error = e.Message;
+            }
         return new Result(files.Count, linkedNow, asked, error);
     }
 
@@ -242,7 +258,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     /// Says of each link, or of the one given, whether the file's hashes confirm it, contradict it or say nothing. A
     /// DAT's dump of the hashes that's the linked game (linked to it, named as it is, or given its IGDB ID by a metadata
     /// plugin) in a region the link has, confirms it; one of the game in another region, or of another game,
-    /// contradicts it. A link with no region is confirmed by any dump of its game.
+    /// contradicts it. A link with no region is confirmed by any dump of its game. One no DAT knows the hashes of is
+    /// confirmed when someone vouched for them as that game.
     /// </summary>
     public async Task CheckAsync(CancellationToken ct, string? only = null)
     {
@@ -265,6 +282,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var dumpIds = dumps.SelectMany(d => d.Select(x => x.DumpId)).Distinct().ToList();
         var titleIds = dumps.SelectMany(d => d.Select(x => x.TitleId)).Distinct().ToList();
         var datLinks = await db.DatLinks.AsNoTracking().Where(l => titleIds.Contains(l.TitleId)).ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);
+        var vouched = await db.VerifiedCopies.AsNoTracking().Where(v => keys.Contains(v.Sha1)).ToDictionaryAsync(v => v.Sha1, v => v.EditionId, ct);
         var igdbOf = (await db.DumpArt.AsNoTracking().Where(a => dumpIds.Contains(a.DumpId) && a.IdsJson.Contains("\"igdb\"")).ToListAsync(ct))
             .Select(a => (a.DumpId, Igdb: Igdb(a.IdsJson))).Where(a => a.Igdb is not null).ToDictionary(a => a.DumpId, a => a.Igdb!);
 
@@ -278,7 +296,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
                 .ToList();
             var regions = link.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries);
             if (known.Count == 0)
-                (link.Check, link.CheckedAs) = (LinkCheck.Unchecked, null);
+                (link.Check, link.CheckedAs) = (vouched.TryGetValue(link.Sha1, out var edition) && edition == link.EditionId ? LinkCheck.Confirmed : LinkCheck.Unchecked, null);
             else if (same.Count == 0)
                 (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, known[0].Name);
             else if (regions.Length == 0 || same.Any(d => Overlap(regions, Coarse(d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)))))
@@ -308,35 +326,114 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     public async Task<Romdex.Client.LinkedGame?> LinkedAsync(Guid fileId, CancellationToken ct) =>
         await KeyAsync(fileId, ct) is { } key ? (await LinkedAsync([key], ct)).GetValueOrDefault(key) : null;
 
-    private async Task<Dictionary<string, Romdex.Client.LinkedGame>> LinkedAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
+    internal async Task<Dictionary<string, Romdex.Client.LinkedGame>> LinkedAsync(IReadOnlyCollection<string> keys, CancellationToken ct) =>
         (await db.CopyLinks.AsNoTracking().Where(l => keys.Contains(l.Sha1))
-            .Select(l => new { l.Sha1, l.EditionId, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs, l.Regions, l.DatRegions })
+            .Select(l => new
+            {
+                l.Sha1, l.EditionId, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Platform!.Key, l.Method, l.Check, l.CheckedAs, l.Regions, l.DatRegions,
+                VerifiedBy = db.VerifiedCopies.Where(v => v.Sha1 == l.Sha1 && v.EditionId == l.EditionId).Select(v => v.VerifiedBy).FirstOrDefault(),
+            })
             .ToListAsync(ct))
         .ToDictionary(l => l.Sha1, l => new Romdex.Client.LinkedGame(l.GameId, l.SourceId, l.Name, l.Key, l.Method.ToString(), l.Check.ToString(), l.CheckedAs, l.EditionId,
-                l.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries), l.DatRegions.Split(',', StringSplitOptions.RemoveEmptyEntries)),
+                l.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries), l.DatRegions.Split(',', StringSplitOptions.RemoveEmptyEntries), l.VerifiedBy),
             StringComparer.Ordinal);
 
     /// <summary>
-    /// The files Review lists for their game, by path: with <paramref name="contradicted"/>, those whose hashes say
-    /// they're another game; else those with no game, with the suggestions their names found.
+    /// Vouches for a linked file no verifier knows: its hashes are its game's, in the link's regions, as a DAT's dump's
+    /// would be. The link becomes the person's, so matching again never changes it.
     /// </summary>
-    public async Task<Romdex.Client.GameReviewPage> ReviewAsync(bool contradicted, int skip, int take, CancellationToken ct)
+    /// <exception cref="InvalidOperationException">The file isn't linked, or a verifier knows its hashes.</exception>
+    public async Task VerifyAsync(Guid fileId, string by, CancellationToken ct)
+    {
+        var key = await KeyAsync(fileId, ct) ?? throw new InvalidOperationException("That file isn't in the library, or hasn't been read yet.");
+        var link = await db.CopyLinks.FindAsync([key], ct) ?? throw new InvalidOperationException("It isn't linked to a game yet: match it first.");
+        if (link.Check != LinkCheck.Unchecked)
+            throw new InvalidOperationException(link.Check == LinkCheck.Confirmed ? "It's verified already." : "A verifier says it's another game: see Matching.");
+        await db.VerifiedCopies.Where(v => v.Sha1 == key).ExecuteDeleteAsync(ct);
+        db.VerifiedCopies.Add(new VerifiedCopy { Sha1 = key, EditionId = link.EditionId, Regions = link.Regions, DatRegions = link.DatRegions, VerifiedBy = by });
+        link.Method = LinkMethod.Person;
+        await db.SaveChangesAsync(ct);
+        await CheckAsync(ct, key);
+    }
+
+    /// <summary>Takes back vouching for a copy: it's unverified again, unless a verifier knows it by now.</summary>
+    /// <returns>Whether anyone had vouched for it.</returns>
+    public async Task<bool> UnverifyAsync(string sha1, CancellationToken ct)
+    {
+        if (await db.VerifiedCopies.Where(v => v.Sha1 == sha1).ExecuteDeleteAsync(ct) == 0)
+            return false;
+        await CheckAsync(ct, sha1);
+        return true;
+    }
+
+    /// <summary>
+    /// Review's Matching list, by path: files with no game, each with the game its name found most like it, and files whose
+    /// hashes say they're another game than their link, each with the game they say. Each says why, in a sentence.
+    /// </summary>
+    public async Task<Romdex.Client.GameReviewPage> ReviewAsync(int skip, int take, CancellationToken ct)
     {
         var facts = await FactsAsync(ct);
         var checks = await ChecksAsync(ct);
         var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
         var listed = facts.Where(f => !deferred.Contains(f.Id))
-            .Where(f => contradicted ? checks.GetValueOrDefault(f.Key, LinkCheck.Unchecked) == LinkCheck.Contradicted && checks.ContainsKey(f.Key) : !checks.ContainsKey(f.Key))
+            .Where(f => !checks.TryGetValue(f.Key, out var check) || check == LinkCheck.Contradicted)
             .OrderBy(f => f.Path, StringComparer.Ordinal).ToList();
-        var page = listed.Skip(skip).Take(take).ToList();
+        var page = listed.Skip(Math.Max(0, skip)).Take(Math.Clamp(take, 1, 1000)).ToList();
         var linked = await LinkedAsync(page.Select(f => f.Key).ToList(), ct);
         var scheme = (await catalogue.PluginAsync(ct))?.Scheme;
         var lookups = scheme is null ? [] : await db.NameLookups.AsNoTracking().Where(l => l.Scheme == scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
-        var items = page.Select(f => new Romdex.Client.GameReviewFile(f.Id, f.Path, f.Platform, f.Name, linked.GetValueOrDefault(f.Key),
-                Suggest(f, lookups.GetValueOrDefault((f.Platform ?? "", Games.Key(f.Name))) is { } lookup ? Candidates(lookup) : []),
-                f.Regions.Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
-            .ToList();
-        return new Romdex.Client.GameReviewPage(items, listed.Count);
+        IReadOnlyList<NameCandidate> CandidatesOf(string? platform, string name) =>
+            lookups.GetValueOrDefault((platform ?? "", Games.Key(name))) is { } lookup ? Candidates(lookup) : [];
+
+        // What the hashes of each contradicted file say it is: the DATs' dump they match, and the game it's linked to.
+        var said = page.Where(f => linked.GetValueOrDefault(f.Key)?.Check == nameof(LinkCheck.Contradicted))
+            .ToDictionary(f => f.Id, f => f.Dats.FirstOrDefault(d => d.Name == linked[f.Key].CheckedAs) ?? f.Dats.FirstOrDefault());
+        var titleIds = said.Values.OfType<DatDump>().Select(d => d.TitleId).Distinct().ToList();
+        var datGames = await db.DatLinks.AsNoTracking().Where(l => titleIds.Contains(l.TitleId))
+            .Select(l => new { l.TitleId, l.Edition!.Game!.SourceId, l.Edition.Game.Name }).ToDictionaryAsync(l => l.TitleId, ct);
+
+        Romdex.Client.GameReviewFile Item(FileFacts f)
+        {
+            var link = linked.GetValueOrDefault(f.Key);
+            if (link is not null && said.TryGetValue(f.Id, out var dump))
+            {
+                // Its DAT's dump's game: linked to it, or else what the dump's title found in the catalogue.
+                var suggestion = dump is null ? null
+                    : datGames.TryGetValue(dump.TitleId, out var game)
+                        ? new Romdex.Client.GameSuggestion(game.SourceId, game.Name, true, Coarse(dump.Regions), 0.95, Api.CatalogueEndpoints.CatalogueCoverPath(game.SourceId))
+                        : Suggest(f with { Name = dump.Title, Regions = dump.Regions }, CandidatesOf(f.Platform, dump.Title));
+                var was = link.DatRegions.Count > 0 ? $" ({string.Join(", ", link.DatRegions)})" : "";
+                return new Romdex.Client.GameReviewFile(f.Id, f.Path, f.Platform, f.Name, link, suggestion,
+                    (dump?.Regions ?? []).Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                    $"Matched as {link.Name}{was}, but its hashes say it's {link.CheckedAs ?? dump?.Name ?? "another game"}.");
+            }
+            var lookup = lookups.GetValueOrDefault((f.Platform ?? "", Games.Key(f.Name)));
+            var candidates = lookup is null ? [] : Candidates(lookup);
+            return new Romdex.Client.GameReviewFile(f.Id, f.Path, f.Platform, f.Name, link, Suggest(f, candidates),
+                f.Regions.Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), Reason(f, lookup, candidates));
+        }
+
+        return new Romdex.Client.GameReviewPage(page.Select(Item).ToList(), listed.Count);
+    }
+
+    /// <summary>Why a file has no game, in a sentence: what its platform, its name's lookup and its regions left undecided.</summary>
+    internal static string Reason(FileFacts file, NameLookup? lookup, IReadOnlyList<NameCandidate> candidates)
+    {
+        if (file.Platform is null)
+            return "Nothing says which platform it's for: not its folders, the files beside it, or a verifier.";
+        if (lookup is null)
+            return "It hasn't been looked for yet: Match again looks for it.";
+        if (lookup.Result == NameLookupResult.Nothing)
+            return $"Nothing was found for \u201c{file.Name}\u201d.";
+        if (lookup.Result == NameLookupResult.Suggested)
+            return $"No game is named \u201c{file.Name}\u201d, only some like it.";
+        var regions = Coarse(file.Regions);
+        if (Pick(candidates, file.Regions) is not { } game)
+            return $"{candidates.Count(c => c.Exact)} games are named \u201c{file.Name}\u201d, and "
+                   + (regions.Count == 0 ? "its name doesn't say its region." : "none came out in its region alone.");
+        if (regions.Count == 0)
+            return file.Dats.Count == 0 ? "Its name doesn't say its region, and no verifier knows it." : "Neither its name nor its verifier says its region.";
+        return $"The catalogue doesn't list {game.Name} on {file.Platform}.";
     }
 
     // The game a file most likely is, of those its name found, with how sure that is; null when it found none.
@@ -452,15 +549,28 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         // is IGDB's Brain Age, with the whole as one of its other names: found by its main title.
         if (!found.Any(f => GameNames.Of(f.Game).Matches(name)) && name.IndexOf(':') is var colon and > 2)
             found.AddRange((await catalogue.SearchAsync(name[..colon].Trim(), platformKey, 20, ct) ?? []).Where(f => found.All(g => g.Game.Id != f.Game.Id)));
+        // Still no game named so: searched as the catalogue may write it, as Club House Games is IGDB's Clubhouse Games
+        // and Sonic Colours its Sonic Colors, until one is named as searched. What only those find is a suggestion,
+        // never linked by itself.
+        var respelled = new HashSet<string>(StringComparer.Ordinal);
+        if (!found.Any(f => GameNames.Of(f.Game).Matches(name)))
+            foreach (var other in Respellings(name))
+            {
+                var more = (await catalogue.SearchAsync(other, platformKey, 20, ct) ?? []).Where(f => found.All(g => g.Game.Id != f.Game.Id)).ToList();
+                found.AddRange(more);
+                respelled.UnionWith(more.Select(f => f.Game.Id));
+                if (more.Any(f => GameNames.Of(f.Game).Matches(other)))
+                    break;
+            }
         var sources = platform.Length == 0 ? null
             : (await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme && s.Platform!.Key == platform).Select(s => s.SourceId).ToListAsync(ct))
             .ToHashSet(StringComparer.Ordinal);
         var candidates = found.Select(f => new NameCandidate(f.Game.Id, f.Game.Name,
-                GameNames.Of(f.Game).Matches(name),
+                !respelled.Contains(f.Game.Id) && GameNames.Of(f.Game).Matches(name),
                 f.Game.Releases.Where(r => sources is null || sources.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList()))
             .ToList();
-        // Every game named so, then the catalogue's best few of the rest.
-        var kept = candidates.Where(c => c.Exact).Concat(candidates.Where(c => !c.Exact).Take(Suggestions)).ToList();
+        // Every game named so, then the few of the rest most like it.
+        var kept = candidates.Where(c => c.Exact).Concat(candidates.Where(c => !c.Exact).OrderByDescending(c => Likeness(name, c.Name)).Take(Suggestions)).ToList();
         if (lookup is null)
         {
             lookup = new NameLookup { Platform = platform, Key = key, Name = name, Scheme = scheme };
@@ -473,6 +583,72 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         await db.SaveChangesAsync(ct);
         return lookup;
     }
+
+    /// <summary>
+    /// Other ways a name may be written, to search for when it finds nothing named so, likeliest first: in American
+    /// spelling; with two words as one; and its first words alone, for the catalogue to find what it calls it.
+    /// </summary>
+    internal static IEnumerable<string> Respellings(string name)
+    {
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        var american = string.Join(' ', words.Select(American));
+        if (seen.Add(american))
+            yield return american;
+        for (var i = 0; i + 1 < words.Length && i < 3; i++)
+            if (words[i].All(char.IsLetter) && words[i + 1].All(char.IsLetter)
+                && string.Join(' ', words[..i].Append(words[i] + words[i + 1].ToLowerInvariant()).Concat(words[(i + 2)..])) is var joined && seen.Add(joined))
+                yield return joined;
+        if (words.Length >= 3 && seen.Add(string.Join(' ', words[..2])))
+            yield return string.Join(' ', words[..2]);
+        if (words.Length >= 2 && words[0].Length >= 4 && seen.Add(words[0]))
+            yield return words[0];
+    }
+
+    private static readonly Dictionary<string, string> AmericanWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["centre"] = "center", ["theatre"] = "theater", ["metre"] = "meter", ["fibre"] = "fiber", ["spectre"] = "specter", ["sabre"] = "saber",
+        ["defence"] = "defense", ["offence"] = "offense", ["licence"] = "license", ["grey"] = "gray", ["programme"] = "program",
+        ["aluminium"] = "aluminum", ["tyre"] = "tire", ["tyres"] = "tires", ["pyjamas"] = "pajamas", ["mum"] = "mom", ["arse"] = "ass",
+        ["manoeuvre"] = "maneuver", ["plough"] = "plow", ["jewellery"] = "jewelry", ["travelling"] = "traveling", ["travelled"] = "traveled",
+    };
+
+    // Words ending as British spellings do that aren't them, such as four and promise.
+    private static readonly HashSet<string> NotBritish = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "contour", "detour", "devour", "troubadour", "paramour", "glamour",
+        "advertise", "advise", "chastise", "comprise", "compromise", "despise", "devise", "disguise", "enterprise", "excise", "exercise",
+        "expertise", "franchise", "improvise", "merchandise", "otherwise", "premise", "promise", "revise", "supervise", "surmise",
+        "surprise", "televise", "paradise", "precise", "concise", "treatise", "likewise", "clockwise", "noise", "praise", "raise", "poise",
+    };
+
+    private static readonly (string British, string American)[] Endings =
+    [
+        ("isation", "ization"), ("ising", "izing"), ("ised", "ized"), ("ises", "izes"), ("ise", "ize"),
+        ("ours", "ors"), ("oured", "ored"), ("ouring", "oring"), ("our", "or"), ("yse", "yze"),
+    ];
+
+    // A word in American spelling, as colour is color and realise realize; as it was where it isn't British.
+    private static string American(string word)
+    {
+        if (AmericanWords.TryGetValue(word, out var us))
+            return Cased(word, us);
+        foreach (var (british, american) in Endings)
+        {
+            if (!word.EndsWith(british, StringComparison.OrdinalIgnoreCase) || word.Length - british.Length < 3)
+                continue;
+            var stem = word[..^british.Length];
+            var root = british.StartsWith('i') ? stem + "ise" : british.StartsWith('o') ? stem + "our" : stem + "yse";
+            if (NotBritish.Contains(root) || british.StartsWith('i') && stem.Length < 4)
+                return word;
+            return Cased(word, stem + american);
+        }
+        return word;
+    }
+
+    private static string Cased(string like, string word) =>
+        like.All(c => !char.IsLetter(c) || char.IsUpper(c)) ? word.ToUpperInvariant()
+        : char.IsUpper(like[0]) ? char.ToUpperInvariant(word[0]) + word[1..] : word;
 
     private async Task<Guid?> EditionAsync(Guid gameId, string platform, CancellationToken ct) =>
         await db.Editions.Where(e => e.GameId == gameId && e.Platform!.Key == platform).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);

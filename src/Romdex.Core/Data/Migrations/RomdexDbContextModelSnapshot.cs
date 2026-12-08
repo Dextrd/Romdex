@@ -1117,6 +1117,36 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.VerifiedCopy", b =>
+                {
+                    b.Property<string>("Sha1")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DatRegions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Regions")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("VerifiedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VerifiedBy")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Sha1");
+
+                    b.HasIndex("EditionId");
+
+                    b.ToTable("VerifiedCopies");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.Webhook", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1529,6 +1559,17 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("System");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.VerifiedCopy", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", "Edition")
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Edition");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.WebhookDelivery", b =>

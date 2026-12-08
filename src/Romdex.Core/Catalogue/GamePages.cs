@@ -56,9 +56,11 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString(), edition.Key)).ToList();
         var files = (await identifier.FactsAsync(ct)).GroupBy(f => f.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+        var vouched = await db.VerifiedCopies.AsNoTracking().Where(v => v.EditionId == editionId).ToDictionaryAsync(v => v.Sha1, v => v.VerifiedBy, ct);
         var copies = (await db.CopyLinks.AsNoTracking().Where(l => l.EditionId == editionId).ToListAsync(ct))
             .SelectMany(l => files.GetValueOrDefault(l.Sha1) is { } held
-                ? held.Select(f => new GameCopy(f.Id, f.Path, Split(l.Regions), Split(l.DatRegions), l.Method.ToString(), l.Check.ToString(), l.CheckedAs))
+                ? held.Select(f => new GameCopy(f.Id, f.Path, Split(l.Regions), Split(l.DatRegions), l.Method.ToString(), l.Check.ToString(), l.CheckedAs,
+                    vouched.GetValueOrDefault(l.Sha1)))
                 : [])
             .OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
         return new CatalogueGamePage(edition.SourceId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,

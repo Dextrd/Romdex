@@ -163,6 +163,31 @@ public class CopyLink
     public DateTime LinkedAt { get; set; } = DateTime.UtcNow;
 }
 
+/// <summary>
+/// A copy someone vouched for, though no verifier knows its hashes: they're that game, in those regions, as a DAT's dump
+/// would say. A link to it is confirmed by them, as by a DAT, so it counts as verified everywhere. Keyed as a link is, on
+/// the file's largest content's SHA-1: Romdex's own DAT, in a way.
+/// </summary>
+public class VerifiedCopy
+{
+    /// <summary>Lower-case hex, as the library's hashes are.</summary>
+    public required string Sha1 { get; set; }
+
+    public Guid EditionId { get; set; }
+    public Edition? Edition { get; set; }
+
+    /// <summary>The catalogue's regions, comma-separated, as the link had them when it was vouched for.</summary>
+    public string Regions { get; set; } = "";
+
+    /// <summary>The DATs' finer regions, comma-separated, as the link had them.</summary>
+    public string DatRegions { get; set; } = "";
+
+    /// <summary>Who vouched for it: a user's name.</summary>
+    public required string VerifiedBy { get; set; }
+
+    public DateTime VerifiedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>What looking a name up in the catalogue found.</summary>
 public enum NameLookupResult
 {

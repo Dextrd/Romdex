@@ -265,8 +265,9 @@ public sealed class RomdexClient(HttpClient http)
     }
 
     /// <summary>Files Review lists for their game: with no game, or, with <paramref name="contradicted"/>, linked to one their hashes deny.</summary>
-    public async Task<GameReviewPage> GetGameReviewAsync(bool contradicted = false, int skip = 0, int take = 100, CancellationToken ct = default) =>
-        (await http.GetFromJsonAsync<GameReviewPage>($"{Api}/review/games?contradicted={(contradicted ? "true" : "false")}&skip={skip}&take={take}", RomdexJson.Options, ct))!;
+    /// <summary>Review's Matching list: files with no game, and files whose hashes say they're another, by path.</summary>
+    public async Task<GameReviewPage> GetGameReviewAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<GameReviewPage>($"{Api}/review/games?skip={skip}&take={take}", RomdexJson.Options, ct))!;
 
     /// <summary>The catalogue of games in use, and how many games Romdex keeps from it.</summary>
     public async Task<CatalogueOfGames> GetCatalogueOfGamesAsync(CancellationToken ct = default) =>
@@ -453,11 +454,22 @@ public sealed class RomdexClient(HttpClient http)
     public async Task<IReadOnlyList<DownloadInfo>> ListUnmatchedArrivalsAsync(CancellationToken ct = default) =>
         (await http.GetFromJsonAsync<IReadOnlyList<DownloadInfo>>($"{Api}/review/arrivals/unmatched", RomdexJson.Options, ct))!;
 
-    public Task<ReviewFilePage> ListBadDumpsAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
-        ReviewFilesAsync("bad-dumps", skip, take, sort, descending, ct);
+    /// <summary>Files linked to a game whose hashes no verifier knows, by path, with every copy someone vouched for.</summary>
+    public async Task<UnverifiedPage> ListUnverifiedAsync(int skip = 0, int take = 100, CancellationToken ct = default) =>
+        (await http.GetFromJsonAsync<UnverifiedPage>($"{Api}/review/unverified?skip={skip}&take={take}", RomdexJson.Options, ct))!;
 
-    public Task<ReviewFilePage> ListOutdatedAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
-        ReviewFilesAsync("outdated", skip, take, sort, descending, ct);
+    /// <summary>
+    /// Vouches for a file no verifier knows: its hashes count as its linked game's, in the link's regions, as a
+    /// verifier's would, everywhere.
+    /// </summary>
+    public Task VerifyFileAsync(Guid fileId, CancellationToken ct = default) => PostAsync($"{Api}/review/files/{fileId}/verify", null, ct);
+
+    /// <summary>Takes back vouching for a copy, by its SHA-1: unverified again, unless a verifier knows it.</summary>
+    public async Task UnverifyAsync(string sha1, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"{Api}/review/verified/{Uri.EscapeDataString(sha1)}", ct);
+        await EnsureAsync(response, ct);
+    }
 
     public Task<ReviewFilePage> ListCorruptedAsync(int skip = 0, int take = 100, string? sort = null, bool descending = false, CancellationToken ct = default) =>
         ReviewFilesAsync("corrupted", skip, take, sort, descending, ct);

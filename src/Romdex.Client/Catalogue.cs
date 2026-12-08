@@ -375,7 +375,9 @@ public sealed record MarkSettings(bool PerPlatform);
 /// <param name="Method">How it was linked: <c>Name</c>, <c>Dat</c>, <c>Retriever</c> or <c>Person</c>.</param>
 /// <param name="Check">What its hashes say: <c>Confirmed</c>, <c>Contradicted</c> or <c>Unchecked</c>.</param>
 /// <param name="CheckedAs">For a contradicted link, what the hashes say it is.</param>
-public sealed record GameCopy(Guid FileId, string Path, IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions, string Method, string Check, string? CheckedAs);
+/// <param name="VerifiedBy">Who vouched for its hashes, no verifier knowing them; null when no one did.</param>
+public sealed record GameCopy(Guid FileId, string Path, IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions, string Method, string Check, string? CheckedAs,
+    string? VerifiedBy = null);
 
 /// <summary>A game coming out on one platform, in one region.</summary>
 /// <param name="PlatformId">The catalogue's ID for the platform.</param>
@@ -405,8 +407,9 @@ public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, 
 /// <param name="EditionId">Romdex's ID for the game on the platform: what its dumps and releases are listed by.</param>
 /// <param name="Regions">The catalogue's regions it's from, such as <c>europe</c>; empty when no one knows.</param>
 /// <param name="DatRegions">The DATs' finer regions it's from, such as <c>France</c>; empty when nothing said.</param>
+/// <param name="VerifiedBy">Who vouched for its hashes as the game's, no verifier knowing them; null when no one did.</param>
 public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs, Guid EditionId,
-    IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions);
+    IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions, string? VerifiedBy = null);
 
 /// <summary>The game a file most likely is, by its name.</summary>
 /// <param name="CatalogueId">The catalogue's ID for it.</param>
@@ -423,10 +426,17 @@ public sealed record GameSuggestion(string CatalogueId, string Name, bool Exact,
 /// <param name="Platform">Its platform's short name, by its DAT, the files around it or its folders; null when nothing says.</param>
 /// <param name="Name">The name it was searched for by.</param>
 /// <param name="Linked">The game it's linked to, for a contradicted link.</param>
-/// <param name="Suggestion">The game it most likely is; null when its name found nothing like it.</param>
-/// <param name="Regions">The regions its name's tags say, such as <c>Europe</c> or <c>France</c>, as the DATs write them; empty when none.</param>
+/// <param name="Suggestion">
+/// The game it most likely is: for a contradicted link, the one its hashes say; else the one its name found most like
+/// it. Null when there's none.
+/// </param>
+/// <param name="Regions">
+/// The regions it's likely of, such as <c>Europe</c> or <c>France</c>, as the DATs write them: its hashes' dump's, for a
+/// contradicted link; else its name's tags. Empty when none.
+/// </param>
+/// <param name="Reason">Why it wasn't matched, or why its match is in doubt, in a sentence.</param>
 public sealed record GameReviewFile(Guid FileId, string Path, string? Platform, string Name, LinkedGame? Linked, GameSuggestion? Suggestion,
-    IReadOnlyList<string> Regions);
+    IReadOnlyList<string> Regions, string? Reason = null);
 
 /// <summary>A page of files Review lists for their game.</summary>
 public sealed record GameReviewPage(IReadOnlyList<GameReviewFile> Items, int Total);

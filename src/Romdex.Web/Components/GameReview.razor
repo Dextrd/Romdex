@@ -3,14 +3,13 @@
 @inject Notices Notices
 
 @*
-    Review's Matching tab, as Melodex's is: each file the catalogue gave no game by its name, beside the game it most
-    likely is, with its cover and how sure that is, and files whose hashes say they're another game than the one their
-    name matched. Accept the suggestion, or search the catalogue; either asks which region it is, the one the file's
-    name says first. A match made here is never changed by Romdex.
+    Review's Matching tab, as Melodex's is: one list of files whose game is in doubt, each beside the game it most likely
+    is, with its cover and how sure that is, and a line saying why it wasn't matched. A file the catalogue gave no game
+    by its name is shown the game its name found most like it; one whose hashes say it's another game than its match,
+    the game they say. Accept the suggestion, or search the catalogue; either asks which region it is, the one the file's
+    name or hashes say first. A match made here is never changed by Romdex.
 *@
 <div class="toolbar">
-    <button class="@(_contradicted ? null : "primary")" @onclick="() => ShowAsync(false)"><span>No game</span>@if (UnknownCount > 0) { <span class="tab-count">@UnknownCount.ToString("N0")</span> }</button>
-    <button class="@(_contradicted ? "primary" : null)" @onclick="() => ShowAsync(true)"><span>Hashes disagree</span>@if (ContradictedCount > 0) { <span class="tab-count">@ContradictedCount.ToString("N0")</span> }</button>
     <span class="spacer"></span>
     @if (Auth.May(UserPermissions.Scan))
     {
@@ -22,7 +21,7 @@
 {
     <p class="muted small">
         @summary.Linked.ToString("N0") of @summary.Files.ToString("N0") files are linked to their games:
-        @summary.Confirmed.ToString("N0") confirmed by their hashes, @summary.Unchecked.ToString("N0") that nothing knows the hashes of.
+        @summary.Confirmed.ToString("N0") verified by their hashes, @summary.Unchecked.ToString("N0") that nothing knows the hashes of.
     </p>
 }
 
@@ -32,7 +31,7 @@
 }
 else if (_page.Items.Count == 0)
 {
-    <div class="empty card">@(_contradicted ? "No file's hashes say it's another game." : "Every file is linked to its game.")</div>
+    <div class="empty card">Every file is matched to its game, and no file's hashes say it's another.</div>
 }
 else
 {
@@ -43,29 +42,14 @@ else
                 <div class="label">File</div>
                 <div class="dump-name">@System.IO.Path.GetFileName(file.Path)</div>
                 <div class="muted small path">@file.Path · @(file.Platform ?? "Platform unknown")</div>
-                @if (file.Linked is { } linked)
+                @if (file.Reason is { } reason)
                 {
-                    <div class="muted small">Its hashes say it's @linked.CheckedAs</div>
-                }
-                else if (file.Suggestion is null)
-                {
-                    <div class="muted small">Nothing was found for “@file.Name”</div>
+                    <div class="review-reason">@reason</div>
                 }
             </div>
             <div>
                 <div class="label">Suggestion</div>
-                @if (file.Linked is { } matched)
-                {
-                    @* Its name matched this game, which its hashes dispute: keep it, or say which it is. *@
-                    <div class="suggestion-row">
-                        <a href="editions/@matched.EditionId" tabindex="-1"><Cover Url="@($"api/v1/editions/{matched.EditionId}/cover")" /></a>
-                        <div class="suggestion-text">
-                            <div class="suggestion"><a class="suggestion-title" href="editions/@matched.EditionId" title="@matched.Name">@matched.Name</a></div>
-                            <div class="muted small">@matched.Platform@(matched.Regions.Count > 0 ? $" · {Regions.Long(matched.Regions)}" : "") · as its name says</div>
-                        </div>
-                    </div>
-                }
-                else if (file.Suggestion is { } suggestion)
+                @if (file.Suggestion is { } suggestion)
                 {
                     <div class="suggestion-row">
                         <Cover Url="@suggestion.Cover" />
@@ -76,7 +60,11 @@ else
                             </div>
                             @if (suggestion.Regions.Count > 0)
                             {
-                                <div class="muted small">@(file.Platform is { } on ? $"{on} · " : "")@Regions.Long(suggestion.Regions)</div>
+                                <div class="muted small">@(PlatformOf(file) is { } on ? $"{on} · " : "")@Regions.Long(suggestion.Regions)</div>
+                            }
+                            @if (file.Linked is not null)
+                            {
+                                <div class="muted small">As its hashes say</div>
                             }
                         </div>
                     </div>
@@ -87,14 +75,10 @@ else
                 }
             </div>
             <div class="review-actions">
-                @if (file.Linked is { } kept && MayReview)
+                @if (MayReview && file.Suggestion is { } accept)
                 {
-                    <IconButton Icon="approve" Primary="true" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform, Kept(kept))" />
-                }
-                else if (MayReview && file.Suggestion is { } accept)
-                {
-                    <IconButton Icon="approve" Primary="true" Title="@(file.Platform is null ? "Search to say its platform" : $"Accept: it's {accept.Name}")" Disabled="@(_busy || file.Platform is null)"
-                                OnClick="() => Choose(file, accept.CatalogueId, accept.Name, [file.Platform!], accept.Regions)" />
+                    <IconButton Icon="approve" Primary="true" Title="@(PlatformOf(file) is null ? "Search to say its platform" : $"Accept: it's {accept.Name}")" Disabled="@(_busy || PlatformOf(file) is null)"
+                                OnClick="() => Choose(file, accept.CatalogueId, accept.Name, [PlatformOf(file)!], accept.Regions)" />
                 }
                 <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
                 <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => DeferAsync(file)" />
@@ -118,7 +102,7 @@ else
         <input type="search" placeholder="Search the catalogue" aria-label="Search the catalogue" @bind="_query" @bind:event="oninput" @bind:after="SearchAsync" />
         @if (_found is { Count: 0 } && _query.Trim().Length > 0)
         {
-            <p class="muted small">The catalogue has nothing called that@(linking.Platform is null ? "" : $" on {linking.Platform}").</p>
+            <p class="muted small">The catalogue has nothing called that@(PlatformOf(linking) is { } on ? $" on {on}" : "").</p>
         }
         else if (_found is not null)
         {
@@ -126,7 +110,7 @@ else
             <div class="link-results">
                 @foreach (var game in _found)
                 {
-                    var platforms = linking.Platform is { } p ? [p] : game.Platforms;
+                    var platforms = PlatformOf(linking) is { } p ? [p] : game.Platforms;
                     <button class="link-result with-cover" disabled="@(_busy || platforms.Count == 0)" @onclick="() => Choose(linking, game.Id, game.Name, platforms, RegionsOn(game, platforms))">
                         <Cover Url="@game.Cover" />
                         <span class="link-game">
@@ -220,7 +204,6 @@ else
 
     private LibraryGamesSummary? _summary;
     private GameReviewPage? _page;
-    private bool _contradicted;
     private bool _busy;
     private GameReviewFile? _linking;
     private Choice? _choosing;
@@ -233,8 +216,9 @@ else
     private GameReviewFile? _searchedFor;
 
     private bool MayReview => Auth.May(UserPermissions.Review);
-    private int UnknownCount => _summary?.Unknown ?? 0;
-    private int ContradictedCount => _summary?.Contradicted ?? 0;
+
+    // The file's platform: as its folders or DAT say, else its match's.
+    private static string? PlatformOf(GameReviewFile file) => file.Platform ?? file.Linked?.Platform;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -257,19 +241,12 @@ else
         try
         {
             _summary = await Api.GetLibraryGamesAsync();
-            _page = await Api.GetGameReviewAsync(_contradicted);
+            _page = await Api.GetGameReviewAsync();
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
-            Say($"Couldn't load the files without a game: {e.Message}", error: true);
+            Say($"Couldn't load what's to match: {e.Message}", error: true);
         }
-    }
-
-    private async Task ShowAsync(bool contradicted)
-    {
-        _contradicted = contradicted;
-        _page = null;
-        await LoadAsync();
     }
 
     private async Task SearchAsync()
@@ -283,7 +260,7 @@ else
         }
         try
         {
-            var found = await Api.SearchCatalogueOfGamesAsync(query, _linking?.Platform);
+            var found = await Api.SearchCatalogueOfGamesAsync(query, _linking is null ? null : PlatformOf(_linking));
             // A later search may have started meanwhile.
             if (mine == _search)
                 _found = found;
@@ -311,10 +288,6 @@ else
         platforms.ToDictionary(p => p, p => (IReadOnlyList<string>)game.Releases.Where(r => r.Region is not null && r.Platform == p).Select(r => r.Region!).Distinct().ToList());
 
     private static string ConfidenceClass(double confidence) => confidence >= 0.8 ? "high" : confidence >= 0.6 ? "medium" : "low";
-
-    // Keeping a link keeps its regions, the DATs' finer ones where it has them.
-    private static string? Kept(LinkedGame linked) =>
-        (linked.DatRegions.Count > 0 ? linked.DatRegions : linked.Regions) is { Count: > 0 } regions ? string.Join(',', regions) : null;
 
     private async Task LinkAsync(GameReviewFile file, string catalogueId, string platform, string? region)
     {

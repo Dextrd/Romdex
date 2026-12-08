@@ -5,10 +5,9 @@
 @inject Notices Notices
 
 @*
-    Review's File problems tab: files whose bytes aren't right, whatever game they are. Failed verification (named as a
-    verified copy, with other contents), no longer verified (a verifier's list changed under it), missing files (a game
-    with some of its files), and unreadable. Each is still linked to its game by its name: these are about the copy,
-    not which game it is. Replace fetches a good copy; Defer takes one off the list, as it is.
+    Review's Corrupted tab: copies that are broken, whatever game they are. Missing files (a game with some of its files,
+    such as a disc missing a track) and unreadable (damaged, or waiting for a tool such as chdman). Replace fetches a
+    whole copy; Keep as it is counts an incomplete one as whole.
 *@
 <div class="library-bar review-bar">
     <div class="toolbar one-line">
@@ -16,19 +15,16 @@
     </div>
 </div>
 
-@if (_bad is null || _outdated is null || _missing is null || _unreadable is null)
+@if (_missing is null || _unreadable is null)
 {
     <Loading />
 }
 else if (Total == 0)
 {
-    <div class="empty card">No problems: every file could be read, and none differs from the verified copy it's named as.</div>
+    <div class="empty card">Nothing is corrupted: every file could be read, and every game has all its files.</div>
 }
 else
 {
-    @Files(_bad, "Failed verification", "Named as a verified copy, but with other contents: most likely damaged or modified, or a hack under its name.", Kind.Bad)
-    @Files(_outdated, "No longer verified", "Verified before, until a verifier's list changed, such as after a redump.", Kind.Outdated)
-
     @if (_missing.Total + _missing.Arrivals.Count > 0)
     {
         <h2 class="section">Missing files <span class="muted small">@((_missing.Total + _missing.Arrivals.Count).ToString("N0")) · Some of a game's files are here, but not all, such as a disc missing a track.</span></h2>
@@ -92,10 +88,8 @@ else
     /// <summary>Called when something here changes, so Review's counts can follow.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
-    private enum Kind { Bad, Outdated, Missing, Unreadable }
+    private enum Kind { Missing, Unreadable }
 
-    private ReviewFilePage? _bad;
-    private ReviewFilePage? _outdated;
     private ReviewDumpPage? _missing;
     private ReviewFilePage? _unreadable;
     private string _filter = "";
@@ -103,8 +97,7 @@ else
     private ReviewFile? _deleting;
     private readonly HashSet<Guid> _fetching = [];
 
-    private int Total => (_bad?.Total ?? 0) + (_bad?.Arrivals.Count ?? 0) + (_outdated?.Total ?? 0) + (_missing?.Total ?? 0) + (_missing?.Arrivals.Count ?? 0)
-                         + (_unreadable?.Total ?? 0) + (_unreadable?.Arrivals.Count ?? 0);
+    private int Total => (_missing?.Total ?? 0) + (_missing?.Arrivals.Count ?? 0) + (_unreadable?.Total ?? 0) + (_unreadable?.Arrivals.Count ?? 0);
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -112,14 +105,12 @@ else
     {
         try
         {
-            _bad = await Api.ListBadDumpsAsync();
-            _outdated = await Api.ListOutdatedAsync();
             _missing = await Api.ListIncompleteAsync();
             _unreadable = await Api.ListCorruptedAsync();
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
-            Say($"Couldn't load the file problems: {e.Message}", error: true);
+            Say($"Couldn't load what's corrupted: {e.Message}", error: true);
         }
     }
 
@@ -129,14 +120,6 @@ else
         {
             switch (kind)
             {
-                case Kind.Bad when _bad is not null:
-                    var bad = await Api.ListBadDumpsAsync(_bad.Items.Count);
-                    _bad = _bad with { Items = [.. _bad.Items, .. bad.Items], Total = bad.Total };
-                    break;
-                case Kind.Outdated when _outdated is not null:
-                    var outdated = await Api.ListOutdatedAsync(_outdated.Items.Count);
-                    _outdated = _outdated with { Items = [.. _outdated.Items, .. outdated.Items], Total = outdated.Total };
-                    break;
                 case Kind.Missing when _missing is not null:
                     var missing = await Api.ListIncompleteAsync(_missing.Items.Count);
                     _missing = _missing with { Items = [.. _missing.Items, .. missing.Items], Total = missing.Total };
@@ -166,7 +149,7 @@ else
         {
             @Arrival(arrival)
         }
-        @foreach (var file in page.Items.Where(f => Matches(f.Path, f.Entry, f.LooksLike?.Name, f.Was?.Dump)))
+        @foreach (var file in page.Items.Where(f => Matches(f.Path, f.Entry, f.LooksLike?.Name)))
         {
             <div class="card review-item" @key="(kind, file.FileId, file.Entry)">
                 <div>
@@ -175,36 +158,15 @@ else
                     <div class="muted small path">@file.Path@(file.Entry is null ? "" : $" → {file.Entry}") · @Format.Size(file.Size)</div>
                 </div>
                 <div>
-                    @switch (kind)
-                    {
-                        case Kind.Bad:
-                            <div class="label">Named as</div>
-                            @DumpLink(file.LooksLike!)
-                            <div class="muted small">Its contents differ from the verified copy's.</div>
-                            break;
-                        case Kind.Outdated:
-                            var was = file.Was!;
-                            <div class="label">Was</div>
-                            @DumpLink(was.Now ?? new DumpRef(Guid.Empty, was.Dump, []), was.Dump)
-                            <div class="muted small">@(was.Now is null ? "No verifier lists it now." : "The verified copy has changed.")</div>
-                            break;
-                        default:
-                            <div class="label">What's wrong</div>
-                            <div class="small error full">@file.Error</div>
-                            @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was @(looks.EditionId is { } of ? (MarkupString)$"<a href=\"editions/{of}\">{System.Net.WebUtility.HtmlEncode(looks.Name)}</a>" : (MarkupString)System.Net.WebUtility.HtmlEncode(looks.Name)).</div> }
-                            break;
-                    }
+                    <div class="label">What's wrong</div>
+                    <div class="small error full">@file.Error</div>
+                    @if (file.LooksLike is { } looks) { <div class="muted small">Its name says it was @(looks.EditionId is { } of ? (MarkupString)$"<a href=\"editions/{of}\">{System.Net.WebUtility.HtmlEncode(looks.Name)}</a>" : (MarkupString)System.Net.WebUtility.HtmlEncode(looks.Name)).</div> }
                 </div>
                 <div class="review-actions">
-                    @if ((kind == Kind.Bad ? file.LooksLike : kind == Kind.Outdated ? file.Was?.Now : file.LooksLike) is { EditionId: { } editionId } good)
+                    @if (file.LooksLike is { EditionId: { } editionId } good)
                     {
                         <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Title="Replace: fetch a verified copy, and delete this one once it's in"
                                     Disabled="@(_busy || _fetching.Contains(good.Id))" OnClick="() => FetchAsync(good.Id, editionId, [file.FileId], good.Name, System.IO.Path.GetFileName(file.Path))" />
-                    }
-                    @if (kind != Kind.Unreadable)
-                    {
-                        <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: keep it as it is, off this list" Disabled="_busy"
-                                    OnClick="@(() => DoAsync(() => Api.DeferFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is kept as it is."))" />
                     }
                     @if (file.Entry is null)
                     {
@@ -312,5 +274,5 @@ else
     };
 
     private void Say(string message, bool error = false) =>
-        Notices.Show(new Notice($"problems:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
+        Notices.Show(new Notice($"corrupted:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
 }

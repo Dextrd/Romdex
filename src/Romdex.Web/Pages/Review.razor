@@ -6,6 +6,7 @@
 @page "/review/couldnt-fetch"
 @page "/review/games"
 @page "/review/problems"
+@page "/review/unverified"
 @implements IDisposable
 @inject RomdexClient Api
 @inject AuthState Auth
@@ -17,8 +18,9 @@
 <PageTitle>Review · Romdex</PageTitle>
 
 <h1>Review</h1>
-@* What needs a person, a tab for each thing that can be done about it: Matching, for files no game could be found for;
-   File problems, for files whose bytes aren't right; and Couldn't fetch. Each old tab's address opens the one it's in now. *@
+@* What needs a person, a tab for each thing that can be done about it: Matching, for files whose game is in doubt;
+   Unverified, for files of a known game that no verifier knows the copy of; Corrupted, for files that are broken or
+   incomplete; and Couldn't fetch. Each old tab's address opens the one it's in now. *@
 <nav class="page-tabs review-tabs" aria-label="Review">
     @foreach (var (tab, label, count) in Tabs)
     {
@@ -37,8 +39,10 @@
 {
     <p class="muted">
         Files Romdex couldn't say the game and region of by their names, and files whose contents say they're another game or
-        region than their names do. <strong>Accept</strong> the game suggested beside each, or search for the one it is; either asks which region it is. <strong>Defer</strong> takes one off the list; <strong>Hide</strong> files that aren't games, such
-        as system software or homebrew. Every file stays in your library folder until you delete it.
+        region than they were matched as; each says why in red. <strong>Accept</strong> the game suggested beside each, or
+        search for the one it is; either asks which region it is. <strong>Defer</strong> takes one off the list;
+        <strong>Hide</strong> files that aren't games, such as system software or homebrew. Every file stays in your library
+        folder until you delete it.
     </p>
     @NoTool()
     @foreach (var arrival in _heldUnmatched)
@@ -66,14 +70,24 @@
     }
     @DeferredAndHidden()
 }
-else if (Tab == Problems)
+else if (Tab == Unverified)
 {
     <p class="muted">
-        Files whose contents aren't right, whatever game they are: each is still linked to its game. <strong>Replace</strong>
-        fetches a verified copy, and deletes this one once it's in. <strong>Defer</strong> takes one off this list, as it is.
+        Files of a known game whose copy no verifier knows: a hack, a translation, a trimmed or damaged copy, or one a new DAT
+        no longer lists. <strong>Replace</strong> fetches a verified copy of the game in the same region, and deletes this one
+        once it's in. <strong>Mark as verified</strong> if you're sure it's right as it is: it then counts as verified
+        everywhere, as your own verifier would say. <strong>Defer</strong> takes one off this list, as it is.
+    </p>
+    <UnverifiedFiles OnChanged="LoadAsync" />
+}
+else if (Tab == Corrupted)
+{
+    <p class="muted">
+        Copies that are broken, whatever game they are: files that can't be read, and games missing some of their files, such
+        as a disc missing a track. <strong>Replace</strong> fetches a whole copy, and deletes this one once it's in.
     </p>
     @NoTool()
-    <FileProblems OnChanged="LoadAsync" />
+    <CorruptedFiles OnChanged="LoadAsync" />
 }
 else
 {
@@ -210,7 +224,8 @@ else
 
 @code {
     private const string Matching = "matching";
-    private const string Problems = "problems";
+    private const string Unverified = "unverified";
+    private const string Corrupted = "corrupted";
     private const string CouldntFetch = "couldnt-fetch";
 
     // Whether a catalogue plugin is on: files can only be matched to games with one.
@@ -276,14 +291,16 @@ else
     private string Tab => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last() switch
     {
         CouldntFetch => CouldntFetch,
-        "bad-dumps" or "outdated" or "incomplete" or "corrupted" or Problems => Problems,
+        "bad-dumps" or "outdated" or Unverified => Unverified,
+        "incomplete" or Corrupted or "problems" => Corrupted,
         _ => Matching,
     };
 
     private IEnumerable<(string Tab, string Label, int Count)> Tabs =>
     [
         (Matching, "Matching", (_games?.Unknown ?? 0) + (_games?.Contradicted ?? 0) + _heldUnmatched.Count),
-        (Problems, "File problems", (_summary?.BadDumps ?? 0) + (_summary?.Outdated ?? 0) + (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
+        (Unverified, "Unverified", _summary?.Unverified ?? 0),
+        (Corrupted, "Corrupted", (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
         (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
     ];
 

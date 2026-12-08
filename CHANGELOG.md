@@ -32,6 +32,21 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   Romdex is, as a percentage. Accepting it, or a game found by searching the catalogue (one entry a game, with its
   cover), asks which region it is: the one the file's name says first, then where the game came out, then any other
   region, or none.
+- Matching is one list, as Melodex's is: files with no game, and files whose hashes say they're another game, whose
+  suggestion is then the game the hashes say. Under each file, a line in red says why it's there, such as *Its name
+  doesn't say its region, and no verifier knows it* or *Matched as X, but its hashes say it's Y*.
+- A name that finds no game named so is searched for again as the catalogue may write it: in American spelling
+  (*Sonic Colours* finds *Sonic Colors*), with two words as one (*Club House Games* finds *Clubhouse Games*), and by its
+  first words. What only those find is suggested at a lower percentage, never matched by itself.
+- Review's File problems tab is two: **Unverified**, files of a known game whose copy no verifier knows (one named as a
+  verified copy but with other contents, or one a new DAT dropped, among them), and **Corrupted**, files that can't be
+  read and games missing some of their files. An unverified file can be **replaced** by a verified copy in its region,
+  or **marked as verified**: its hashes then count as its game's everywhere, shown as *Verified by you*, and it's
+  listed to undo.
+- API: `GET /review/bad-dumps` and `GET /review/outdated` are gone for `GET /review/unverified`; `GET /review/games`
+  lists both kinds in one, without `contradicted`, with a `reason` for each; `POST /review/files/{id}/verify` and
+  `DELETE /review/verified/{sha1}` mark a copy as verified and take it back. `GET /review` has `unverified` in place
+  of `badDumps` and `outdated`.
 - Moving what was kept by DAT title onto the catalogue's games only runs on a library from before the catalogue: a
   fresh install never runs it.
 - The Library is what you have as the catalogue sees it: **Platforms** (each opening its games) and **Games**, one

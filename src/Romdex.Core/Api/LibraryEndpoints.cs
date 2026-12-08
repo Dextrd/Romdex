@@ -25,7 +25,7 @@ public static class LibraryEndpoints
                     .MaxAsync(t => t.FinishedAt, ct);
                 var updated = await db.Systems.MaxAsync(s => (DateTime?)s.ImportedAt, ct);
                 var waiting = await review.SummarizeAsync(ct);
-                var toReview = waiting.BadDumps + waiting.Matching + waiting.Outdated + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
+                var toReview = waiting.Matching + waiting.Unverified + waiting.Corrupted + waiting.Incomplete + waiting.CouldntFetch;
                 return new LibraryStatus(files, bytes, unknown, unreadable, scanned, updated, toReview);
             })
             .WithName("GetLibraryStatus").WithSummary("What the library holds, and when it was last scanned and the catalogue last updated.");

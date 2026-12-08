@@ -20,14 +20,13 @@ public static class ReviewEndpoints
         review.MapGet("", (ReviewService service, CancellationToken ct) => service.SummarizeAsync(ct))
             .WithName("GetReviewSummary").WithSummary("How much waits under each of Review's tabs, and how many files wait for a tool to read them.");
 
-        review.MapGet("/bad-dumps", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.BadDumpsAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
-            .WithName("ListBadDumps").WithSummary("Files, and files inside archives, named as a dump's file is but with other hashes: likely bad or modified copies of it.");
-
         review.MapGet("/arrivals/unmatched", (ReviewService service, CancellationToken ct) => service.UnmatchedArrivalsAsync(ct))
             .WithName("ListUnmatchedArrivals").WithSummary("Arrivals no request is for whose files match nothing, held for a look, newest first.");
 
-        review.MapGet("/outdated", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.OutdatedAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
-            .WithName("ListOutdated").WithSummary("Files that matched a dump until a new DAT changed it, with the match they had.");
+        review.MapGet("/unverified", (ReviewService service, int? skip, int? take, CancellationToken ct) => service.UnverifiedAsync(skip ?? 0, take ?? 100, ct))
+            .WithName("ListUnverified")
+            .WithSummary("Files linked to a game whose hashes no verifier knows, by path: each with the DAT match it had, if a new DAT dropped it, and "
+                         + "a verifier's dump of the game in its regions to fetch in its place. With every copy someone vouched for.");
 
         review.MapGet("/corrupted", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.CorruptedAsync(skip ?? 0, take ?? 100, ct, sort, descending ?? false))
             .WithName("ListCorrupted").WithSummary("Files that couldn't be read, other than for want of a tool, with the dump each one's name suggests, and arrivals none of whose files could be.");
@@ -38,11 +37,30 @@ public static class ReviewEndpoints
         review.MapGet("/couldnt-fetch", (ReviewService service, int? skip, int? take, string? sort, bool? descending, CancellationToken ct) => service.CouldntFetchAsync(skip ?? 0, take ?? 50, ct, sort, descending ?? sort != "name"))
             .WithName("ListCouldntFetch").WithSummary("Arrivals that aren't what was asked for, and fetches that failed, newest first.");
 
-        review.MapGet("/games", (LibraryIdentifier identifier, bool? contradicted, int? skip, int? take, CancellationToken ct) =>
-                identifier.ReviewAsync(contradicted ?? false, skip ?? 0, take ?? 100, ct))
+        review.MapGet("/games", (LibraryIdentifier identifier, int? skip, int? take, CancellationToken ct) => identifier.ReviewAsync(skip ?? 0, take ?? 100, ct))
             .WithName("ListGameReview")
-            .WithSummary("Files with no game from the catalogue, with the games their names suggest; or, with contradicted=true, files "
-                         + "whose hashes say they're another game than the one they're linked to.");
+            .WithSummary("Review's Matching list, by path: files with no game from the catalogue, each with the game its name suggests, and files "
+                         + "whose hashes say they're another game than their link, each with that game. Each says why.");
+
+        review.MapPost("/files/{id:guid}/verify", async (Guid id, HttpContext http, LibraryIdentifier identifier, CancellationToken ct) =>
+            {
+                try
+                {
+                    await identifier.VerifyAsync(id, Caller.Of(http).Name, ct);
+                    return Results.NoContent();
+                }
+                catch (InvalidOperationException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status409Conflict);
+                }
+            })
+            .RequireScope(Scopes.Review).WithName("VerifyFile")
+            .WithSummary("Vouches for a linked file no verifier knows: its hashes count as its game's, in its link's regions, as a verifier's "
+                         + "would, everywhere. 409 when it isn't linked, or a verifier knows it.");
+
+        review.MapDelete("/verified/{sha1}", async (string sha1, LibraryIdentifier identifier, CancellationToken ct) =>
+                await identifier.UnverifyAsync(sha1.ToLowerInvariant(), ct) ? Results.NoContent() : Results.NotFound())
+            .RequireScope(Scopes.Review).WithName("UnverifyCopy").WithSummary("Takes back vouching for a copy, by its SHA-1: it's unverified again, unless a verifier knows it.");
 
         review.MapGet("/deferred", (ReviewService service, int? skip, int? take, CancellationToken ct) =>
                 service.DeferredAsync(false, skip ?? 0, take ?? 100, ct))

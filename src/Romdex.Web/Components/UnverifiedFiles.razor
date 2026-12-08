@@ -1,0 +1,222 @@
+@inject RomdexClient Api
+@inject AuthState Auth
+@inject RequestTracker Tracker
+@inject Notices Notices
+
+@*
+    Review's Unverified tab: files matched to their game whose hashes no verifier knows, such as a hack, a translation, a
+    trimmed or damaged copy, or one a new DAT no longer lists. Their game isn't in doubt, only the copy. Replace fetches a
+    verifier's copy of the game in the same region and deletes this one once it's in; Mark as verified vouches for it as
+    it is, so it counts as verified everywhere; Defer takes it off the list. What was marked as verified is listed below,
+    to undo.
+*@
+<div class="library-bar review-bar">
+    <div class="toolbar one-line">
+        <input class="filter" type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
+    </div>
+</div>
+
+@if (_page is null)
+{
+    <Loading />
+}
+else
+{
+    @if (_page.Total == 0)
+    {
+        <div class="empty card">Every file matched to a game is one a verifier knows, or one you marked as verified.</div>
+    }
+    @foreach (var file in _page.Items.Where(f => Matches(f.Path, f.Game.Name)))
+    {
+        var game = file.Game;
+        <div class="card review-item matching" @key="file.FileId">
+            <div>
+                <div class="label">File</div>
+                <div class="dump-name">@System.IO.Path.GetFileName(file.Path)</div>
+                <div class="muted small path">@file.Path · @Format.Size(file.Size)</div>
+                @if (file.Was is { } was)
+                {
+                    <div class="review-note">
+                        Verified as @was.Dump until @was.System's DAT changed, @Format.Ago(was.LastMatchedAt)@(was.Now is null ? ": it doesn't list it now." : ".")
+                    </div>
+                }
+            </div>
+            <div>
+                <div class="label">Game</div>
+                <div class="suggestion-row">
+                    <a href="editions/@game.EditionId" tabindex="-1"><Cover Url="@file.Cover" /></a>
+                    <div class="suggestion-text">
+                        <div class="suggestion"><a class="suggestion-title" href="editions/@game.EditionId" title="@game.Name">@game.Name</a></div>
+                        <div class="muted small">@game.Platform · @(RegionsOf(game) is { Count: > 0 } regions ? Regions.Long(regions) : "Region unknown")</div>
+                    </div>
+                </div>
+            </div>
+            <div class="review-actions">
+                <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download"
+                            Title="@(file.Replacement is { } with ? $"Replace: fetch {with.Name}, a verified copy, and delete this one once it's in" : "No verifier has a copy of it in this region to fetch")"
+                            Disabled="@(_busy || file.Replacement is null || _fetching.Contains(file.FileId))" OnClick="() => ReplaceAsync(file)" />
+                <IconButton Icon="approve" Requires="@UserPermissions.Review" Title="Mark as verified: you're sure it's this game, as it is; it counts as verified everywhere"
+                            Disabled="_busy" OnClick="() => _verifying = file" />
+                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: keep it as it is, off this list" Disabled="_busy"
+                            OnClick="@(() => DoAsync(() => Api.DeferFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is kept as it is."))" />
+            </div>
+        </div>
+    }
+    @if (_page.Items.Count < _page.Total)
+    {
+        <div class="toolbar">
+            <button @onclick="MoreAsync">Show more</button>
+            <span class="muted small">@_page.Items.Count.ToString("N0") of @_page.Total.ToString("N0")</span>
+        </div>
+    }
+
+    @if (_page.Verified.Count > 0)
+    {
+        <h2 class="section">Marked as verified <span class="muted small">@_page.Verified.Count.ToString("N0") · Counted as verified, as a verifier's copy would be.</span></h2>
+        <div class="card">
+            <table class="table">
+                <tbody>
+                    @foreach (var copy in _page.Verified.Where(v => Matches(v.Game, v.Paths.FirstOrDefault())))
+                    {
+                        <tr @key="copy.Sha1">
+                            <td>
+                                <a href="editions/@copy.EditionId">@copy.Game</a>
+                                <div class="muted small">@copy.Platform · @(copy.Regions.Count > 0 ? Regions.Long(copy.Regions) : "Region unknown")</div>
+                            </td>
+                            <td class="small path hide-narrow">
+                                @if (copy.Paths.Count == 0)
+                                {
+                                    <span class="muted">No file in the library has it now</span>
+                                }
+                                @foreach (var path in copy.Paths)
+                                {
+                                    <div><code>@path</code></div>
+                                }
+                            </td>
+                            <td class="small muted nowrap hide-narrow">@By(copy.VerifiedBy) · @Format.Ago(copy.VerifiedAt)</td>
+                            <td class="actions">
+                                <IconButton Icon="putback" Requires="@UserPermissions.Review" Title="Undo: it's unverified again, unless a verifier knows it" Disabled="_busy"
+                                            OnClick="@(() => DoAsync(() => Api.UnverifyAsync(copy.Sha1), $"{copy.Game} isn't marked as verified any more."))" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@if (_verifying is { } verifying)
+{
+    <Dialog Title="@($"Mark {System.IO.Path.GetFileName(verifying.Path)} as verified?")" OnClose="() => _verifying = null">
+        <p>
+            Only if you're sure it's @verifying.Game.Name@(RegionsOf(verifying.Game) is { Count: > 0 } regions ? $" ({Regions.Long(regions)})" : ""), as it is.
+            Its hashes then count as that game's everywhere, as a verifier's copy's would: on its page, in what's verified, and for
+            platforms that take verified copies only. It's listed under Marked as verified, to undo.
+        </p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _verifying = null">Cancel</button>
+            <button class="primary" disabled="@_busy" @onclick="() => VerifyAsync(verifying)">@if (_busy) { <span class="spinner"></span> }Mark as verified</button>
+        </div>
+    </Dialog>
+}
+
+@code {
+    /// <summary>Called when something here changes, so Review's counts can follow.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private UnverifiedPage? _page;
+    private string _filter = "";
+    private bool _busy;
+    private UnverifiedFile? _verifying;
+    private readonly HashSet<Guid> _fetching = [];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _page = await Api.ListUnverifiedAsync();
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say($"Couldn't load what's unverified: {e.Message}", error: true);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        if (_page is null)
+            return;
+        try
+        {
+            var more = await Api.ListUnverifiedAsync(_page.Items.Count);
+            _page = more with { Items = [.. _page.Items, .. more.Items] };
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+        }
+    }
+
+    private bool Matches(params string?[] texts) =>
+        _filter.Trim() is not { Length: > 0 } filter || texts.Any(t => t?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true);
+
+    // The DATs' regions where the link has them, else the catalogue's.
+    private static IReadOnlyList<string> RegionsOf(LinkedGame game) => game.DatRegions.Count > 0 ? game.DatRegions : game.Regions;
+
+    private string By(string user) => user == Auth.Status?.Username ? "By you" : $"By {user}";
+
+    private async Task VerifyAsync(UnverifiedFile file)
+    {
+        await DoAsync(() => Api.VerifyFileAsync(file.FileId), $"{System.IO.Path.GetFileName(file.Path)} is marked as verified: it counts as {file.Game.Name}.");
+        _verifying = null;
+    }
+
+    private async Task DoAsync(Func<Task> action, string? done = null)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            if (done is not null)
+                Say(done);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
+
+    // The verifier's copy replaces this file: it's deleted once that's filed and verifies.
+    private async Task ReplaceAsync(UnverifiedFile file)
+    {
+        if (file.Replacement is not { } with)
+            return;
+        _fetching.Add(file.FileId);
+        try
+        {
+            var fetch = await Api.GetEditionAsync(file.Game.EditionId, dumpId: with.Id, replaces: [file.FileId]);
+            Tracker.Asked(with.Name, fetch, System.IO.Path.GetFileName(file.Path));
+            if (fetch.Download is { } started)
+                Say($"{started.Source} is fetching {started.Name}. It's checked and filed once it arrives, and {System.IO.Path.GetFileName(file.Path)} is deleted then.");
+            else
+                Say($"Nothing could be fetched: {string.Join(" ", fetch.Problems)}", error: true);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            Say(e.Message, error: true);
+            _fetching.Remove(file.FileId);
+        }
+    }
+
+    private void Say(string message, bool error = false) =>
+        Notices.Show(new Notice($"unverified:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);
+}

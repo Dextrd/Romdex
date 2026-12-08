@@ -62,7 +62,7 @@ public class Download
     public string? FiledPaths { get; set; }
 
     /// <summary>
-    /// Library files it replaces, '|'-separated IDs, when it was fetched from Review to replace them, such as a bad dump:
+    /// Library files it replaces, '|'-separated IDs, when it was fetched from Review to replace them, such as an unverified copy:
     /// they're deleted once it's filed and verifies.
     /// </summary>
     public string? Replaces { get; set; }

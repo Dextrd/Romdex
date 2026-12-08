@@ -1,10 +1,11 @@
 # Review
 
-**Review** is what needs a person: files Romdex can't say the game of, files whose contents aren't right, and fetches
-that didn't bring what they were for. Each tab is one kind, with what can be done about it, and its count shows beside
+**Review** is what needs a person: files Romdex can't say the game of, copies no verifier knows, copies that are
+broken, and fetches that didn't bring what they were for. Each tab is one kind, with what can be done about it, and its count shows beside
 its name. The count in the top bar's menu, and on the Library page, is all of them together.
 
-Review has three tabs: [Matching](#matching), [File problems](#file-problems) and [Couldn't fetch](#couldnt-fetch).
+Review has four tabs: [Matching](#matching), [Unverified](#unverified), [Corrupted](#corrupted) and
+[Couldn't fetch](#couldnt-fetch).
 Romdex needs a [catalogue plugin](plugins.md#catalogue) for them; until one is on, Review shows its tabs from before the
 catalogue, as the DATs saw your files.
 
@@ -27,28 +28,37 @@ so, or with that as one of its other names, is the one, whatever the order of it
 Super Mario Advance 2* is *Super Mario Advance 2: Super Mario World*). Where two are, as IGDB has two PS2 *Kingdom Hearts*, the regions in the file's name pick
 the one released there, or else the one released much more widely. Each scan does it, after reading the files; a name
 that found nothing is asked about again a month later, or straight away with **Match again**, or **Scan → Match
-unmatched files again**. **Scan → Match everything again** asks about every name afresh and makes every match Romdex
+unmatched files again**. A name that finds no game named so is searched for again as the catalogue may write it: in
+American spelling (*Sonic Colours* as *Sonic Colors*), with two words as one (*Club House Games* as *Clubhouse
+Games*), and by its first words alone. What only those find is suggested, at a lower percentage, never matched by
+itself. **Scan → Match everything again** asks about every name afresh and makes every match Romdex
 made again, but for those you made and those a fetch brought; each stays until the catalogue has answered for its
 file.
 
 A file is linked to a game in a region: the one its name's tags say. Only where its name can't say which game or
 region it is does a verifier's match, by its hashes, say instead. A file nothing says the region of waits under
-**No game**.
+Matching.
 
 The verifiers then check each link by the file's hashes: a verified copy of the same hashes that's the game, in a
-region the link has, confirms it. A file no verifier knows, such as a translation, is still linked, and yours.
+region the link has, confirms it. A file no verifier knows, such as a translation, is still linked, and yours: it's
+listed under [Unverified](#unverified).
 
-Matching lists:
+Matching is one list, as on Melodex's Review: files with no game, and files whose hashes say they're another game, or
+another region, than they were matched as, such as a file renamed by hand. Under each file's path, a line in red says
+why it's there:
 
-- **No game**: files whose name found no game, or more than one. As on Melodex's Review, each file is beside its
-  **suggestion**: the one game it most likely is, with its cover and how sure Romdex is, as a percentage: how near the
-  file's name is to the game's, whether the game came out on the file's platform, and whether in a region the file's
-  name has. **Accept** it, or **Search** the catalogue, which lists each game once, with its cover. Either way you're
-  asked which region it is: the region the file's name says comes first, as a suggestion, then where the game came
-  out, then **Another region** of any Romdex knows, or **Don't know**. A file whose platform nothing says needs a
-  search, which asks the platform too.
-- **Hashes disagree**: files linked by their name whose hashes say they're another game, or another region, such as
-  a file renamed by hand. Its suggestion is the game its name matched: **Keep** it, or **Search** for the right one.
+- *Its name doesn't say its region, and no verifier knows it*: the game is found, often at 100%, but not which region
+  it is.
+- *2 games are named …*: more than one game has its name, and its regions don't say which.
+- *No game is named …, only some like it*, or *Nothing was found for …*.
+- *Matched as X, but its hashes say it's Y*: its suggestion is then the game its hashes say.
+
+Each file is beside its **suggestion**: the one game it most likely is, with its cover and how sure Romdex is, as a
+percentage: how near the file's name is to the game's, whether the game came out on the file's platform, and whether
+in a region the file's name has. **Accept** it, or **Search** the catalogue, which lists each game once, with its
+cover. Either way you're asked which region it is: the region the file's name or hashes say comes first, as a
+suggestion, then where the game came out, then **Another region** of any Romdex knows, or **Don't know**. A file whose
+platform nothing says needs a search, which asks the platform too.
 
 **Defer** takes a file off the list, as it is; each scan still matches it. **Hide** takes a file that isn't a game,
 such as system software or homebrew, out of Romdex altogether, though it stays in your library folder. Both are listed
@@ -56,21 +66,30 @@ below, to **put back**.
 
 A link you make is never changed by Romdex.
 
-## File problems
+## Unverified
 
-Files whose contents aren't right, whatever game they are: each is still linked to its game by its name, and still
-yours. One list, in four parts:
+Files of a known game whose copy no verifier knows: a hack, a translation, a trimmed or damaged copy, or one named as a
+verified copy is but with other contents. One a new DAT no longer lists, such as after a redump, says what it was
+verified as, and when. Its game isn't in doubt here, only the copy.
 
-- **Failed verification**: named as a verified copy, but with other contents: most likely damaged or modified, or a
-  hack under its name.
-- **No longer verified**: verified until a verifier's list changed, such as after a redump.
+- **Replace** fetches a verified copy of the game in the same region; once it's filed and verifies, the file it
+  replaces is deleted, unless it holds another game too. It's only offered where a verifier has such a copy.
+- **Mark as verified**, if you're sure it's right as it is: its hashes then count as that game's, in that region,
+  everywhere a verifier's would: on the game's page (*Verified by you*), in what's verified, and for platforms that
+  take verified copies only. It's your own verifier, in a way. What you marked is listed below, to **undo**.
+- **Defer** keeps a file as it is, off the list.
+
+## Corrupted
+
+Copies that are broken, whatever game they are:
+
 - **Missing files**: some of a game's files are here, but not all, such as a disc missing a track. **Keep as it is**
   if they're meant to be missing, such as audio tracks left out to save room.
 - **Unreadable**: damaged, or not what its extension says. Each scan tries every one again. A file that only needs a
   tool to be read, such as `chdman` for a CHD, isn't listed: a note says how many wait for one.
 
-**Replace** (or **Get**) fetches a verified copy; once it's filed and verifies, the file it replaces is deleted, unless
-it holds another game too. **Defer** keeps a file as it is, off the list.
+**Replace** (or **Get**) fetches a whole copy; once it's filed and verifies, the file it replaces is deleted, unless it
+holds another game too.
 
 ## Couldn't fetch
 

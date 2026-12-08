@@ -215,6 +215,9 @@ else
                             <td class="nowrap">
                                 @switch (copy.Check)
                                 {
+                                    case "Confirmed" when copy.VerifiedBy is { } by:
+                                        <a class="badge owned" href="review/unverified" title="No verifier knows its hashes, but it was marked as verified: undo it under Review → Unverified">@(by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}")</a>
+                                        break;
                                     case "Confirmed":
                                         <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
                                         break;
@@ -222,7 +225,7 @@ else
                                         <a class="badge bad" href="review" title="@($"Its hashes say it's {copy.CheckedAs}: see Review")">Disagrees</a>
                                         break;
                                     default:
-                                        <span class="badge neutral" title="No verifier knows its hashes, such as a hack's or a translation's">Unverified</span>
+                                        <a class="badge neutral" href="review/unverified" title="No verifier knows its hashes, such as a hack's or a translation's: replace it or mark it as verified under Review">Unverified</a>
                                         break;
                                 }
                             </td>
