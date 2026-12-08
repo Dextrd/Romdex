@@ -50,15 +50,17 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
     /// </summary>
     /// <returns>The requests, and why there are none, if there aren't; null for no such edition.</returns>
     public async Task<(IReadOnlyList<Request> Requests, IReadOnlyList<string> Problems)?> StartEditionAsync(Guid editionId, Guid? dumpId, string? region,
-        IReadOnlyList<Guid>? replaces, CancellationToken ct)
+        IReadOnlyList<Guid>? replaces, CancellationToken ct, bool only = false)
     {
         // The verifiers' dumps of a game kept only now, for the retrievers that fetch by checksum.
         await dats.LinkAsync(ct, [editionId]);
         if (await editions.StandingAsync(editionId, ct) is not { } standing)
             return null;
         List<IReadOnlyList<string>> plans;
-        if (dumpId is not null)
-            plans = [[]];
+        // A dump asked for is looked for by its name, then by the game's name in its regions.
+        if (dumpId is { } asked)
+            plans = [await db.Dumps.AsNoTracking().Where(d => d.Id == asked).Select(d => d.Regions).FirstOrDefaultAsync(ct) is { Length: > 0 } of
+                ? of.Split(',') : []];
         else if (region is { Length: > 0 })
             plans = [[LibraryEditions.DatRegion(region)]];
         else if (PlanEdition(standing) is { } planned)
@@ -74,6 +76,7 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
                 EditionId = editionId,
                 DumpId = dumpId,
                 Regions = string.Join(',', regions),
+                Only = only && dumpId is null && region is { Length: > 0 },
                 Replaces = replaces is { Count: > 0 } ? string.Join('|', replaces) : null,
                 State = RequestState.Queued,
                 Message = "Waiting its turn",
@@ -117,7 +120,17 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
         var result = await FetchAsync(request.DumpId, regions);
         var problems = (result?.Problems ?? ["There's no such game any more."]).ToList();
         string? inPlace = null;
-        if (result is { Item: null } && regions is not null && request.DumpId is null && await OtherRegionsAsync(request, regions, ct) is { Count: > 0 } others)
+        // A dump that couldn't be fetched by its name is looked for by the game's name in its regions.
+        if (result is { Item: null } && request.DumpId is not null)
+        {
+            var named = await FetchAsync(null, regions);
+            if (named?.Item is not null)
+                (result, inPlace) = (named, "The dump asked for couldn't be fetched by its name, so by the game's: ");
+            else
+                problems.AddRange(named?.Problems ?? []);
+        }
+        if (result is { Item: null } && regions is not null && request.DumpId is null && !request.Only
+            && await OtherRegionsAsync(request, regions, ct) is { Count: > 0 } others)
         {
             var other = await FetchAsync(null, others);
             if (other?.Item is not null)

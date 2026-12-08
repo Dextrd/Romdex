@@ -108,23 +108,31 @@ search and sort, then its **Regions**, the region preferences for its games (see
 
 ### A game's page
 
-A game's page is the game on one platform, whether you have it or not, with links to it on the other platforms it
-came out on. It has:
+A game's page is the game on one platform, whether you have it or not, with its other platforms a click away (green
+where you have it). Its cover has what's known of the game below it, and beside them its name, **Play** and **Get**,
+what it's about and what reviewers gave it. Below them:
 
-- **Your copies**: your files of it, each **Verified**, **Unverified**, or **Disagrees** where its hashes say it's
-  something else, which [Review](review.md#matching) lists.
-- **Regions**: the catalogue's, with when it came out in each, and the verified regions the verifiers list under each,
-  such as France under Europe.
-- **Verified copies**: the copies the verifiers list of it, the ones your region tiers want first, each opening to its
-  files and checksums; **You have it** marks yours, and **Get** asks for one you don't.
+- **Roms**: the game in each region it came out in on the platform, as the catalogue says, such as Japan, North
+  America, Europe, Australia and Korea. Where a verifier lists a dump of a region, the dump takes its place, such as
+  *(USA)* for North America; a dump of several regions, or of the World, takes the place of each, and one of a region
+  the catalogue doesn't list is added. Of a dump's revisions, only the latest is listed; **Show more** lists the
+  earlier ones, with demos, betas, prototypes and the like. What you have is **Owned** and comes first, each copy
+  **Verified**, **Unverified**, or **Disagrees** where its hashes say it's something else, which
+  [Review](review.md#matching) lists; a copy that's none of the listed ROMs, such as a translation, is listed on its
+  own. Each opens to its files and checksums.
+- **Get** on one of the Roms gets that one: a dump by its name, then by the game's name in its regions; a region no
+  dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
+  have, or the best there is.
+- **Updates** and **DLC**, where a verifier lists some.
+- **More of** its series: the other games of it that Romdex keeps.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
   separately** under **Settings → Appearance**, for games that differ by platform.
 - **Wishlist**, to put it on your wishlist, for any region or for one you pick. See
   [Your wishlist](downloads-and-filing.md#your-wishlist).
 - **Ignore**, for a game you never want: getting everything you wish for leaves it out.
-- What it's about, when the metadata plugins know: when it came out, who made it, its genres and series, links to it
-  on other sites, reviews and screenshots. See [Metadata](plugins.md#metadata).
+- What it's about, when the metadata plugins know: when it came out, who made it, its genres and series, its age
+  rating, links to it on other sites, reviews and screenshots. See [Metadata](plugins.md#metadata).
 
 **Play** plays a copy in the browser, and **Open in RomM** opens it there: see
 [Playing, covers and apps](playing-and-apps.md).

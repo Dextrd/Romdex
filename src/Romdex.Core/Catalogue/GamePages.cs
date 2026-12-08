@@ -10,7 +10,7 @@ namespace Romdex.Core.Catalogue;
 /// DAT titles linked to it; one it doesn't is looked up in the catalogue live, and its DAT titles found as linking would
 /// find them, without keeping anything.
 /// </summary>
-public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionDumps dumps, LibraryIdentifier identifier)
+public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionDumps dumps, LibraryIdentifier identifier, Preferences preferences)
 {
     /// <summary>The game on the platform, by the catalogue's ID for it. Null when there's no such game, or it isn't on the platform.</summary>
     /// <exception cref="Contracts.Plugins.Catalogue.CatalogueUnavailableException">The catalogue can't answer for now, for a game Romdex doesn't keep.</exception>
@@ -35,7 +35,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct);
         return new CatalogueGamePage(game.Id, game.Name, game.Kind.ToString(), (game.OtherNames ?? []).Select(n => n.Name).ToList(), key,
             await PlatformNameAsync(key, ct), found.Platforms, SafeCoverPath(game.Id, game.Cover), releases,
-            EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId);
+            EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId,
+            Roms: GameRoms.Of(game.Name, releases, list, [], (await preferences.GetPlatformAsync(key, ct)).Preferences), Have: []);
     }
 
     /// <summary>A game Romdex keeps, on a platform, by Romdex's ID for it there. Null when there's no such edition.</summary>
@@ -52,6 +53,9 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         if (edition is null)
             return null;
         var titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
+        // One kept without a file of it, such as one starred, is linked to the DAT titles that are it now.
+        if (titleIds.Count == 0 && await dumps.LinkAsync(ct, [editionId]) > 0)
+            titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
         var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct);
         var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString(), edition.Key)).ToList();
@@ -63,9 +67,13 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
                     vouched.GetValueOrDefault(l.Sha1)))
                 : [])
             .OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        // The platforms you have the game on: each with a copy in the library.
+        var have = (await db.CopyLinks.AsNoTracking().Where(l => l.Edition!.GameId == edition.GameId).Select(l => new { l.Edition!.Platform!.Key, l.Sha1 }).ToListAsync(ct))
+            .Where(l => files.ContainsKey(l.Sha1)).Select(l => l.Key).Distinct().Order(StringComparer.Ordinal).ToList();
         return new CatalogueGamePage(edition.SourceId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,
             edition.PlatformName, edition.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), Api.LibraryEndpoints.EditionCoverPath(edition.Id), releases,
-            EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id);
+            EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id,
+            Roms: GameRoms.Of(edition.Name, releases, list, copies, (await preferences.GetPlatformAsync(edition.Key, ct)).Preferences), Have: have);
     }
 
     /// <summary>
@@ -79,11 +87,17 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var scheme = (await games.PluginAsync(ct))?.Scheme;
         var kept = await db.Editions.AsNoTracking()
             .Where(e => e.Game!.SourceId == catalogueId && (scheme == null || e.Game.Scheme == scheme) && e.Platform!.Key == platform)
-            .Select(e => new { e.Id, Key = e.Platform!.Key, Ids = e.Game!.ExternalIds.Select(i => new { i.Scheme, i.Value }).ToList() })
+            .Select(e => new { e.Id, e.GameId, Key = e.Platform!.Key, Ids = e.Game!.ExternalIds.Select(i => new { i.Scheme, i.Value }).ToList() })
             .FirstOrDefaultAsync(ct);
         if (kept is not null)
-            return new GameDetailsCache.EditionAbout(kept.Id, kept.Key, kept.Ids.ToDictionary(i => i.Scheme, i => i.Value),
-                await db.DatLinks.AsNoTracking().Where(l => l.EditionId == kept.Id).Select(l => l.TitleId).ToListAsync(ct));
+        {
+            var links = await db.DatLinks.AsNoTracking().Where(l => l.Edition!.GameId == kept.GameId).Select(l => new { l.EditionId, l.TitleId }).ToListAsync(ct);
+            var keptIds = kept.Ids.ToDictionary(i => i.Scheme, i => i.Value);
+            if (scheme is not null)
+                keptIds.TryAdd(scheme, catalogueId);
+            return new GameDetailsCache.EditionAbout(kept.Id, kept.Key, keptIds,
+                links.Where(l => l.EditionId == kept.Id).Select(l => l.TitleId).ToList(), links.Where(l => l.EditionId != kept.Id).Select(l => l.TitleId).ToList());
+        }
         if (await games.LookUpAsync(catalogueId, ct) is not { } found
             || found.Platforms.FirstOrDefault(p => p.Equals(platform, StringComparison.OrdinalIgnoreCase)) is not { } key)
             return null;

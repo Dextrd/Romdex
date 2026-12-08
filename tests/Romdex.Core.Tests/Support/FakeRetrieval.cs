@@ -214,6 +214,9 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
 
     public IReadOnlyList<SearchRequest> Searches => _searches;
 
+    /// <summary>Which searches find what's dropped, such as only those by the game's name; null for every one.</summary>
+    public Func<SearchRequest, bool>? Finds { get; set; }
+
     /// <summary>
     /// Whether what's dropped is listed as arriving by itself, as an inbox's is; off, it's only found by searching, so a
     /// request's fetch of it isn't raced by the check for arrivals.
@@ -254,6 +257,8 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
     private HttpResponseMessage Search(SearchRequest search)
     {
         _searches.Add(search);
+        if (Finds?.Invoke(search) == false)
+            return Json(new SearchResponse([]));
         return Json(new SearchResponse(_items.Values.Select(i => i.Candidate with
         {
             DumpName = DumpNames.GetValueOrDefault(i.Candidate.CandidateId),

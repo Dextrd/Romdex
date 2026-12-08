@@ -204,7 +204,7 @@ public static class CatalogueEndpoints
                 try
                 {
                     if (await games.EditionAsync(id, platform, ct) is not { } editionId
-                        || await requests.StartEditionAsync(editionId, body?.DumpId, body?.Region, body?.Replaces, ct) is not { } started)
+                        || await requests.StartEditionAsync(editionId, body?.DumpId, body?.Region, body?.Replaces, ct, body?.Only == true) is not { } started)
                         return Results.NotFound();
                     var infos = await requests.InfoAsync(started.Requests, ct);
                     var problems = started.Problems.Concat(infos.Where(r => r.State == RequestState.Failed).Select(r => r.Message ?? "")).ToList();

@@ -353,14 +353,15 @@ public sealed class RomdexClient(HttpClient http)
     /// for the best copy there is; with <paramref name="region"/>, for that region; with <paramref name="dumpId"/>, for
     /// that verified dump.
     /// </summary>
+    /// <param name="only">With <paramref name="region"/>, that region alone: nothing of another is fetched in its place.</param>
     public Task<GetResult> GetEditionAsync(Guid editionId, string? region = null, Guid? dumpId = null, IReadOnlyList<Guid>? replaces = null,
-        CancellationToken ct = default) =>
-        PostForAsync<GetResult>($"{Api}/editions/{editionId}/get", new GetEdition(dumpId, region, replaces), ct);
+        CancellationToken ct = default, bool only = false) =>
+        PostForAsync<GetResult>($"{Api}/editions/{editionId}/get", new GetEdition(dumpId, region, replaces, only), ct);
 
     /// <summary>As <see cref="GetEditionAsync"/>, for a game on a platform by the catalogue's ID for it, keeping it.</summary>
     public Task<GetResult> GetCatalogueGameAsync(string catalogueId, string platform, string? region = null, Guid? dumpId = null,
-        IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default) =>
-        PostForAsync<GetResult>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces), ct);
+        IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default, bool only = false) =>
+        PostForAsync<GetResult>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces, only), ct);
 
     /// <summary>Every retriever's offers for a game on a platform, by its name, best first.</summary>
     public Task<DownloadSearchResult> SearchEditionOffersAsync(Guid editionId, string? region = null, CancellationToken ct = default) =>

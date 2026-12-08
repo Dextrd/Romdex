@@ -1728,6 +1728,8 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .dump-overrides .override { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
 .dump-overrides .override > div { min-width: 0; }
 @media (max-width: 640px) { .dump { flex-direction: column; gap: .4rem; } .dump-aside { padding-left: 1.1rem; } }
+/* Earlier revisions and other versions of a game's ROMs, shown when asked for. */
+.dumps-more { margin: .6rem 1.1rem; }
 .toolbar .search-box { flex: 1; min-width: 12rem; }
 
 /* What arrived: its dumps, files and the retriever's notes, in Activity → Fetches. */

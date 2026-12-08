@@ -103,6 +103,16 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - The DAT update is now **Updating the verifiers**, scheduled as **Update the verifiers**.
 - A platform's page lists its BIOS and firmware files, from its DATs, and the one its player in the browser needs.
 - A game's cover still being looked up from a metadata plugin now appears once it's found, rather than staying blank.
+- A game's page looks as it did before the catalogue: what's known of the game below its cover, its age rating, its
+  description shortened until shown in full, reviewers' logos, screenshots that open bigger, the platform switcher, and
+  **More of** its series, of the games Romdex keeps. Where a game's own DAT entries don't say what to look it up by,
+  such as its Wikipedia article, its other platforms' do.
+- One **Roms** section on a game's page in place of Your copies, Regions and Verified copies: each region the catalogue
+  says it came out in, a verifier's dump taking the place of each region it's of, the latest revision of each listed
+  and the rest under **Show more**, and what you have first, as **Owned**. **Get** on each gets that one: a dump by its
+  name, then by the game's name in its regions; a region no dump is of, in that region alone.
+- API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
+  A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 
 ### Removed
 

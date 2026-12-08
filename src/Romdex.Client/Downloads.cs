@@ -95,7 +95,11 @@ public sealed record DownloadsPage(IReadOnlyList<DownloadInfo> Items, int Total,
 /// <param name="DumpId">One of the verifiers' dumps of it, to get that one.</param>
 /// <param name="Region">Only of this region, as DATs name regions, such as <c>USA</c>.</param>
 /// <param name="Replaces">Library files what's fetched replaces, deleted once it's filed.</param>
-public sealed record GetEdition(Guid? DumpId = null, string? Region = null, IReadOnlyList<Guid>? Replaces = null);
+/// <param name="Only">
+/// With <paramref name="Region"/>, that region alone: nothing of another region is fetched in its place when none of it
+/// can be.
+/// </param>
+public sealed record GetEdition(Guid? DumpId = null, string? Region = null, IReadOnlyList<Guid>? Replaces = null, bool Only = false);
 
 /// <summary>What a plugin offered for a game.</summary>
 /// <param name="PluginId">The plugin instance that offered it, for <c>POST /downloads/fetch</c>.</param>

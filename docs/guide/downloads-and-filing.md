@@ -26,8 +26,9 @@ rest. The old Downloads page's links go there.
 
 1. **Staged.** The plugin puts its files in the staging volume. The inbox and dumping tools plugins hand over what
    arrives by themselves; Romdex asks them every 5 minutes, or when you press **Check now**. You can also ask for a
-   game: **Get** on its page asks for it, in the regions you want or in one you pick; **Get** on one of the verifiers'
-   copies of it asks for that copy; and **Get them all** on your wishlist asks for each game on it. A request for a
+   game: **Get** on its page asks for it in the regions you want; **Get** on one of its [Roms](getting-started.md#a-games-page)
+   asks for that one, a verifier's dump by its name and then by the game's name in its regions, or a region no dump is
+   of by the game's name in that region alone; and **Get them all** on your wishlist asks for each game on it. A request for a
    game is a request for each [wanted region](getting-started.md#regions) the game came out in that you don't have, or
    one for the best copy there is if it came out in none. Each request asks every plugin that searches, by the game's
    name, its platform, the regions it came out in and the formats the platform takes, and fetches the best offer
@@ -35,8 +36,8 @@ rest. The old Downloads page's links go there.
    does, in the order of the platform's region tiers; then one whose checksums its source vouches for; then one in the
    format the platform prefers; then the one the plugin is surest of, in your plugins' order. If what arrives is
    another game, isn't in a format the platform takes, or fails, the next offer is tried, as Melodex does; anything
-   turned away before is passed over. A request for a region that runs out of offers goes on to the game's other regions in the order you'd want
-   them, wanted then fallback, but only those better than a copy you have. One that runs out altogether says what was
+   turned away before is passed over. A request for a region that runs out of offers goes on to the game's other
+   regions in the order you'd want them, unless it was for that region alone, from one of the Roms, wanted then fallback, but only those better than a copy you have. One that runs out altogether says what was
    offered of your never regions, without fetching it: **Get** in that region fetches it all the same. **Get** asks
    straight away, with a notification in the corner, and another when it's done.
 2. **Identified.** Every file is hashed, inside zips and 7z archives too, with and without a header, and matched

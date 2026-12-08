@@ -115,12 +115,13 @@ public sealed class RequestTracker : IDisposable
     /// Gets a game on a platform by its name, as the game page's Get does: each wanted region it's missing, or the one
     /// given, or one of the verifiers' dumps of it; a notification says so, then another once they're done.
     /// </summary>
-    public async Task GetGameAsync(string catalogueId, string platform, string? region, Guid? dumpId, string name)
+    /// <param name="only">That region alone, nothing of another in its place.</param>
+    public async Task GetGameAsync(string catalogueId, string platform, string? region, Guid? dumpId, string name, bool only = false)
     {
         GetResult fetch;
         try
         {
-            fetch = await api.GetCatalogueGameAsync(catalogueId, platform, region, dumpId);
+            fetch = await api.GetCatalogueGameAsync(catalogueId, platform, region, dumpId, only: only);
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {

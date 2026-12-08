@@ -88,7 +88,7 @@ ID for them too (`catalogueId`); Romdex keeps only the games something of yours 
 | Call | What |
 | --- | --- |
 | `GET /catalogue/games/search?q=...` | Search the catalogue live, on one `platform` or any, with the platforms you have each game on |
-| `GET /catalogue/games/{id}/platforms/{platform}` | A game's page on a platform, whether you have it or not: its regions and release dates, your copies and whether a verifier vouches for each. `GET /editions/{id}` is the same by edition |
+| `GET /catalogue/games/{id}/platforms/{platform}` | A game's page on a platform, whether you have it or not: its regions and release dates, your copies and whether a verifier vouches for each, the platforms you have it on (`have`), and its `roms` as the page lists them (a verifier's dump in each region it has one, the catalogue's region where none has, and your copies that are neither, those you have first; `earlier` for earlier revisions and other versions). `GET /editions/{id}` is the same by edition |
 | `GET /editions/{id}/dumps` | The verifiers' dumps of a game on a platform, with their files and hashes and where the library has them |
 | `GET …/platforms/{platform}/about` | What the game is, from the metadata plugins: a summary, release dates, developers, credits, review scores, age ratings, pictures and links. With `partial=true`, what's found so far comes at once, marked `loading` |
 | `GET /editions/{id}/cover`, `GET /catalogue/games/{id}/cover` | A game's cover: the catalogue's, else a metadata plugin's. `503` with `Retry-After` while a metadata plugin's is still being looked up, `404` when there's none |

@@ -130,6 +130,9 @@ public class Request
     /// <summary>The wanted regions it's for, comma-separated; empty for the best dump there is, whatever its region.</summary>
     public string Regions { get; set; } = "";
 
+    /// <summary>Those regions alone: nothing of another is fetched in their place when none of them can be.</summary>
+    public bool Only { get; set; }
+
     /// <summary>Library files what it gets replaces, '|'-separated IDs, as <see cref="Download.Replaces"/>.</summary>
     public string? Replaces { get; set; }
 

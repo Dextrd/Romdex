@@ -1,19 +1,23 @@
 @page "/games/{CatalogueId}/{Platform}"
 @page "/editions/{Id:guid}"
+@using Microsoft.JSInterop
 @inject RomdexClient Api
 @inject RequestTracker Tracker
 @inject AuthState Auth
 @inject WishlistStore Wishlist
+@inject Preferences Prefs
 @inject NavigationManager Nav
+@inject IJSRuntime Js
 @implements IDisposable
 
 <PageTitle>@(_game?.Name ?? "Game") · Romdex</PageTitle>
 
 @*
-    A game on one platform, whether or not you have it, as the catalogue sees it: its cover, names and regions, the
-    verifiers' copies of it (getting one you don't have), and your copies; your star and rating, wishing for it in a
-    region, and ignoring it; and what it's about, from the metadata plugins. The same game on its other platforms is a
-    click away.
+    A game on one platform, whether or not you have it. Its cover, with what's known of it below; beside them its name,
+    what can be done with it, what it's about and what reviewers gave it, from the metadata plugins. Then its ROMs: a
+    verifier's dump in each region it has one, the catalogue's region where none has, and your copies that are neither,
+    those you have first; then its updates and DLC, and the rest of its series. The same game on its other platforms is
+    a click away.
 *@
 @if (_error is not null)
 {
@@ -29,40 +33,119 @@ else if (_game is not { } game)
 }
 else
 {
+    var info = _info;
+    // Still being looked up: what isn't known yet shows as placeholders.
+    var loading = info is null || info.Loading;
+    var have = game.Copies.Count > 0;
+    var roms = game.Roms ?? [];
+    var updates = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Update)).ToList();
+    var dlc = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Dlc) && !d.Kinds.Contains(DumpKind.Update)).ToList();
+    // What plays: the first of your copies that plays in the browser or opens in the connected app.
+    var playable = roms.SelectMany(r => r.Copies).Select(c => _play.GetValueOrDefault(c.FileId)).FirstOrDefault(p => p is { PlayerUrl: not null } or { App: not null });
+    var year = FirstYear(game) ?? info?.Released.Select(r => r.Date[..Math.Min(4, r.Date.Length)]).Order().FirstOrDefault();
     <p class="small">
-        @if (game.Copies.Count > 0)
+        @if (have)
         {
-            <a href="games">Library</a> <span> · </span><a href="platforms/@Uri.EscapeDataString(game.Platform)">@game.PlatformName</a>
+            <a href="games">Library</a> <span> / </span><a href="platforms/@Uri.EscapeDataString(game.Platform)">@game.PlatformName</a>
         }
         else
         {
-            <a href="search">Search</a>
+            <a href="search">Search</a> <span> / </span><span>@game.PlatformName</span>
         }
     </p>
-    <div class="edition-head">
-        <div class="edition-cover"><Cover Url="@game.Cover" /></div>
-        <div>
-            <h1>@game.Name</h1>
-            <p class="muted">@game.PlatformName@(FirstYear(game) is { } year ? $" · {year}" : "")@(game.Kind != "Game" ? $" · {Kind(game.Kind)}" : "")</p>
-            @if (game.OtherNames.Count > 0)
-            {
-                <p class="small muted">Also known as @string.Join(", ", game.OtherNames.Take(4))</p>
-            }
-            @if (game.Platforms.Count > 1)
-            {
-                <div class="platform-switch" role="navigation" aria-label="Platforms">
-                    @foreach (var platform in game.Platforms)
+    @* The cover with what's known of the game below it; beside them, its name, what can be done with it, what it's about
+       and what reviewers gave it. *@
+    <div class="game-page">
+        <Cover Url="@game.Cover" Keep="true" />
+        @if (info is not null && Facts(info) is { Count: > 0 } facts)
+        {
+            <dl class="game-facts">
+                @foreach (var (label, value) in facts)
+                {
+                    <dt>@label</dt>
+                    <dd>@value</dd>
+                }
+            </dl>
+        }
+        else if (loading)
+        {
+            @* Looked up the first time the page is shown, which can take a few seconds. *@
+            <dl class="game-facts" aria-busy="true">
+                @for (var i = 0; i < 4; i++)
+                {
+                    <dt><span class="placeholder short"></span></dt>
+                    <dd><span class="placeholder" style="width: @(5 + i * 2)rem"></span></dd>
+                }
+            </dl>
+        }
+        <div class="game-main">
+            @{ var rating = info is null ? null : Format.Rating(info.Ratings, Auth.Status?.Appearance?.Ratings ?? RatingBoard.Auto, _language); }
+            <div class="game-title">
+                <div class="game-title-text">
+                    <h1>@game.Name</h1>
+                    @if (game.OtherNames.Count > 0)
                     {
-                        <a class="platform-link @(platform == game.Platform ? "active" : "")" aria-current="@(platform == game.Platform ? "page" : null)"
-                           href="games/@Uri.EscapeDataString(game.CatalogueId)/@Uri.EscapeDataString(platform)">@platform</a>
+                        <p class="muted known-as">Also known as @string.Join(", ", game.OtherNames.Take(3))</p>
+                    }
+                    <div class="row small game-meta">
+                        @if (info is null)
+                        {
+                            <span class="placeholder" style="width: 9rem"></span>
+                        }
+                        else
+                        {
+                            var made = info.Developers.Concat(info.Publishers).Distinct().Take(2).ToList();
+                            @if (year is not null) { <span>@year</span> }
+                            @if (made.Count > 0) { <span class="muted">@string.Join(" · ", made)</span> }
+                            @if (info.Genres.Count > 0) { <span class="muted">@Capitalised(info.Genres[0])</span> }
+                        }
+                        @if (game.Kind != "Game") { <span class="muted">@Kind(game.Kind)</span> }
+                        <span class="badge @Format.Badge(have ? TitleStatus.Owned : TitleStatus.Missing)">@(have ? "Owned" : "Missing")</span>
+                        @if (game.Ignored) { <span class="badge ignored" title="Get on everything you wish for leaves it out">Ignored</span> }
+                    </div>
+                    @if (game.Platforms.Count > 1)
+                    {
+                        @* The game on every platform it's on, green where you have it: picking one opens its page. *@
+                        var owned = (game.Have ?? []).ToHashSet();
+                        var shown = _picked ?? game.Platform;
+                        <div class="versions">
+                            <Segmented T="string" Value="shown" Label="Platform" Class="@($"consoles {(owned.Contains(shown) ? "have" : "")}")"
+                                       Options="@game.Platforms.Select(p => (p, p, (string?)$"{p} · {(owned.Contains(p) ? "Owned" : "Missing")}")).ToList()"
+                                       OptionClass="@(p => owned.Contains(p) ? "have" : null)" OnChange="PickPlatform" />
+                        </div>
                     }
                 </div>
-            }
-            <p class="small">
-                <span class="badge @(game.Copies.Count > 0 ? "owned" : "neutral")">@(game.Copies.Count > 0 ? "In your library" : "Not in your library")</span>
-                @if (game.Ignored) { <span class="badge neutral" title="Get on everything you wish for leaves it out">Ignored</span> }
-            </p>
+                @if (rating is not null)
+                {
+                    @* Whose ratings are shown is chosen under Settings → Appearance. *@
+                    <img class="age-rating" src="@Format.RatingImage(rating)" alt="Rated @rating.Name by @rating.Board" title="@rating.Board: @rating.Name" />
+                }
+            </div>
             <div class="row album-actions game-actions">
+                @if (playable?.PlayerUrl is not null)
+                {
+                    <IconButton Icon="play" Primary="true" Large="true" Label="Play" Title="@(playable.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")"
+                                OnClick="() => Play(playable)" />
+                }
+                @if (playable?.App is { } app)
+                {
+                    <IconButton Icon="open" Large="true" Label="@($"Open in {app}")" Title="Play it there, with its saves and states" OnClick="() => OpenInAppAsync(playable)" />
+                }
+                @if (CanGet)
+                {
+                    @* As Melodex's fetch button: while it's being fetched, how that's going in place of Get. *@
+                    @if (game.EditionId is { } editionId && Tracker.Find(editionId) is { Count: > 0 } fetching)
+                    {
+                        <a class="badge @Format.RequestBadge(fetching[0])" href="activity/fetches?open=@fetching[0].Id"
+                           title="@(fetching[0].Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching[0])</a>
+                    }
+                    else
+                    {
+                        <IconButton Icon="get" Large="true" Label="Get" Disabled="_busy"
+                                    Title="Find it through the retrievers: each region you want that you don't have, or the best there is" OnClick="GetAsync" />
+                    }
+                }
+                @* Your star and rating, as Melodex's songs and albums have; and the wishlist, in a region or any. *@
                 <IconButton Icon="@(game.Starred ? "starred" : "star")" On="game.Starred" Large="true" Disabled="_busy"
                             Title="@(game.Starred ? "Take the star off" : "Star it: it's under Starred in the Library's games")" OnClick="() => MarkAsync(new SetMark(Starred: !game.Starred))" />
                 <span class="rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
@@ -81,7 +164,7 @@ else
                     <IconButton Icon="wished" On="true" Large="true" Disabled="_busy" Label="@(game.WishedRegion is { } r ? $"Wished for, {Regions.Name(r)}" : "Wished for")"
                                 Title="On your wishlist: take it off" OnClick="UnwishAsync" />
                 }
-                else
+                else if (!have)
                 {
                     @if (game.Regions.Count > 1)
                     {
@@ -95,244 +178,184 @@ else
                     }
                     <IconButton Icon="wish" Large="true" Disabled="_busy" Label="Wishlist" Title="Add to your wishlist, to get later" OnClick="WishAsync" />
                 }
-                @if (CanGet)
+                @if (!have || game.Ignored)
                 {
-                    @if (game.EditionId is { } editionId && Tracker.Find(editionId) is { Count: > 0 } fetching)
-                    {
-                        <a class="badge neutral" href="activity/fetches?open=@fetching[0].Id">Fetching</a>
-                    }
-                    else
-                    {
-                        @if (game.Regions.Count > 1)
-                        {
-                            <select aria-label="Region to get" @bind="_getRegion">
-                                <option value="">Regions you want</option>
-                                @foreach (var region in game.Regions)
-                                {
-                                    <option value="@region.Region">@Regions.Name(region.Region)</option>
-                                }
-                            </select>
-                        }
-                        <IconButton Icon="get" Large="true" Label="Get" Disabled="_busy"
-                                    Title="Find it through the retrievers, by its name: each region you want that you don't have, or the best there is"
-                                    OnClick="GetAsync" />
-                    }
+                    <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
+                                Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
                 }
-                <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
-                            Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
             </div>
-            @if (_actionError is not null) { <p class="error small">@_actionError</p> }
-        </div>
-    </div>
-
-    @if (_info is { } info && (info.Summary is not null || info.Developers.Count > 0 || info.Genres.Count > 0))
-    {
-        <section class="game-about">
-            @if (info.Summary is { } summary)
+            @if (_actionError is not null)
             {
-                <div class="game-summary">
-                    @foreach (var paragraph in summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        <p>@paragraph</p>
-                    }
-                    @if (info.SummarySource is { } source)
-                    {
-                        <p class="muted small">From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }</p>
-                    }
-                </div>
+                <p class="error small">@_actionError</p>
             }
-            <dl class="file-tags game-facts">
-                @if (info.Developers.Count > 0) { <dt>Developer</dt><dd>@string.Join(", ", info.Developers)</dd> }
-                @if (info.Publishers.Count > 0) { <dt>Publisher</dt><dd>@string.Join(", ", info.Publishers)</dd> }
-                @if (info.Genres.Count > 0) { <dt>Genre</dt><dd>@string.Join(", ", info.Genres)</dd> }
-                @if (info.Modes.Count > 0) { <dt>Modes</dt><dd>@string.Join(", ", info.Modes)</dd> }
-                @if (info.Series.Count > 0) { <dt>Series</dt><dd>@string.Join(", ", info.Series)</dd> }
-            </dl>
-            @if (info.Links.Count > 0)
+            @if (playable is not null && _opening.GetValueOrDefault(playable.DumpId) is { } opening)
+            {
+                <p class="muted small">@opening</p>
+            }
+            else if (have && playable is null && _play.Values.Select(p => p.Unplayable).FirstOrDefault(w => w is not null) is { } why)
+            {
+                <p class="muted small">@why</p>
+            }
+            @if (info?.Links is { Count: > 0 } links)
             {
                 <div class="ids game-links">
-                    @foreach (var link in info.Links)
+                    @foreach (var link in links)
                     {
                         <a href="@link.Url" target="_blank" rel="noopener noreferrer"><code>@link.Site</code></a>
                     }
                 </div>
             }
-        </section>
-    }
-    else if (_info?.Loading == true)
-    {
-        <div class="game-summary" aria-busy="true">
-            <span class="placeholder line" style="width: 100%"></span>
-            <span class="placeholder line" style="width: 88%"></span>
-        </div>
-    }
 
-    @if (_info is { Scores.Count: > 0 } scored)
-    {
-        <section class="game-reviews">
-            <h2 class="section">Reviews</h2>
-            <Carousel Label="Reviews">
-                @foreach (var score in scored.Scores)
-                {
-                    var percent = Format.Percent(score.Score);
-                    <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")">
-                        <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true">@Format.Monogram(score.Reviewer)</span>
-                        <span class="score-value">@score.Score</span>
-                        <span class="score-by small">@score.Reviewer</span>
+            @if (info?.Summary is null && loading)
+            {
+                <div class="game-summary" aria-busy="true">
+                    <span class="placeholder line" style="width: 100%"></span>
+                    <span class="placeholder line" style="width: 96%"></span>
+                    <span class="placeholder line" style="width: 88%"></span>
+                    <span class="placeholder line" style="width: 60%"></span>
+                </div>
+            }
+            else if (info?.Summary is { } summary)
+            {
+                @* Its first few lines, and the rest when asked for. *@
+                <div class="game-summary @(_summaryLong != false && !_summaryOpen ? "clamped" : "")">
+                    <div class="game-summary-text" id="game-summary-text" @ref="_summary">
+                        @foreach (var paragraph in summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            <p>@paragraph</p>
+                        }
                     </div>
-                }
-            </Carousel>
-        </section>
-    }
+                    <div class="game-summary-foot small">
+                        @if (info.SummarySource is { } source)
+                        {
+                            <span class="muted">
+                                From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }
+                            </span>
+                        }
+                        @if (_summaryLong == true)
+                        {
+                            <button type="button" class="summary-toggle" aria-expanded="@(_summaryOpen ? "true" : "false")" aria-controls="game-summary-text"
+                                    @onclick="() => _summaryOpen = !_summaryOpen">
+                                @(_summaryOpen ? "Show less" : "Show more") <span class="chevron down @(_summaryOpen ? "open" : "")"></span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            }
 
-    @if (_info is { Images.Count: > 0 } pictured)
-    {
-        <section class="game-images">
-            <h2 class="section">Screenshots</h2>
-            <Carousel TrackClass="shots" Label="Screenshots">
-                @foreach (var image in pictured.Images)
-                {
-                    <a class="shot" href="@image.Url" target="_blank" title="See it bigger">
-                        <img src="@image.Url" alt="@image.Kind" loading="lazy" onerror="this.closest('.shot').hidden = true" />
-                    </a>
-                }
-            </Carousel>
-            <p class="muted small">From @string.Join(", ", pictured.Images.Select(i => i.Source).Distinct())</p>
-        </section>
-    }
-
-    @if (game.Copies.Count > 0)
-    {
-        <h2 class="section">Your copies</h2>
-        <div class="card">
-            <table class="table">
-                <tbody>
-                    @foreach (var copy in game.Copies)
-                    {
-                        <tr @key="copy.FileId">
-                            <td class="small"><code>@copy.Path</code></td>
-                            <td class="small muted hide-narrow">@(copy.Regions.Count > 0 ? Regions.Long(copy.DatRegions.Count > 0 ? copy.DatRegions : copy.Regions) : "Region unknown")</td>
-                            <td class="nowrap">
-                                @switch (copy.Check)
+            @if (info is { Scores.Count: > 0 })
+            {
+                <section class="game-reviews">
+                    <h2 class="section">Reviews</h2>
+                    @* A row that scrolls sideways, by its arrows or a swipe, fading out where there's more. *@
+                    <Carousel Label="Reviews">
+                        @foreach (var score in info.Scores)
+                        {
+                            var percent = Format.Percent(score.Score);
+                            <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")">
+                                @if (Format.ReviewerLogo(score.Reviewer) is { } logo)
                                 {
-                                    case "Confirmed" when copy.VerifiedBy is { } by:
-                                        <a class="badge owned" href="review/unverified" title="No verifier knows its hashes, but it was marked as verified: undo it under Review → Unverified">@(by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}")</a>
-                                        break;
-                                    case "Confirmed":
-                                        <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
-                                        break;
-                                    case "Contradicted":
-                                        <a class="badge bad" href="review" title="@($"Its hashes say it's {copy.CheckedAs}: see Review")">Disagrees</a>
-                                        break;
-                                    default:
-                                        <a class="badge neutral" href="review/unverified" title="No verifier knows its hashes, such as a hack's or a translation's: replace it or mark it as verified under Review">Unverified</a>
-                                        break;
-                                }
-                            </td>
-                            <td class="num actions">
-                                @if (_play.TryGetValue(copy.FileId, out var play))
-                                {
-                                    @if (play.PlayerUrl is not null)
-                                    {
-                                        <IconButton Icon="play" Class="small" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")"
-                                                    OnClick="() => Nav.NavigateTo(play.PlayerUrl, forceLoad: true)" />
-                                    }
-                                    @if (play.App is { } app)
-                                    {
-                                        <IconButton Icon="open" Class="small" Title="@(_opening.GetValueOrDefault(copy.FileId) ?? $"Open in {app}, with its saves and states")"
-                                                    OnClick="() => OpenInAppAsync(copy.FileId, app)" />
-                                    }
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
-
-    <h2 class="section">Regions</h2>
-    @if (game.Regions.Count == 0)
-    {
-        <div class="empty card">The catalogue doesn't say where it came out.</div>
-    }
-    else
-    {
-        <div class="card">
-            <table class="table">
-                <tbody>
-                    @foreach (var region in game.Regions)
-                    {
-                        <tr @key="region.Region">
-                            <td>@Regions.Name(region.Region)</td>
-                            <td class="small muted">
-                                @if (region.DatRegions.Count > 0)
-                                {
-                                    <span title="Verified copies the verifiers list">✓ @string.Join(", ", region.DatRegions)</span>
+                                    <span class="score-logo" aria-hidden="true"><img src="@logo" alt="" /></span>
                                 }
                                 else
                                 {
-                                    <span>No verified copy listed</span>
+                                    <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true">@Format.Monogram(score.Reviewer)</span>
                                 }
-                            </td>
-                            <td class="small muted">@string.Join(", ", game.Releases.Where(r => r.Region == region.Region && r.Date is not null).Select(r => r.Date))</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
+                                <span class="score-value">@score.Score</span>
+                                <span class="score-by small">@score.Reviewer</span>
+                            </div>
+                        }
+                    </Carousel>
+                </section>
+            }
+
+            @if (info is { Images.Count: > 0 })
+            {
+                <section class="game-images">
+                    <h2 class="section">Screenshots</h2>
+                    <Carousel TrackClass="shots" Label="Screenshots">
+                        @foreach (var image in info.Images)
+                        {
+                            <button type="button" class="shot" title="See it bigger" @onclick="() => _viewing = image">
+                                @* One its source no longer has is left out, and the row with it when none are left. *@
+                                <img src="@image.Url" alt="@ImageName(image)" loading="lazy" onerror="this.closest('.shot').hidden = true" />
+                                <span class="shot-label small">@ImageName(image)</span>
+                            </button>
+                        }
+                    </Carousel>
+                    <p class="muted small">From @string.Join(", ", info.Images.Select(i => i.Source).Distinct())</p>
+                </section>
+            }
+        </div>
+    </div>
+
+    @if (_viewing is { } viewing)
+    {
+        <div class="lightbox" role="dialog" aria-label="@ImageName(viewing)" tabindex="-1" @ref="_lightbox" @onclick="() => _viewing = null"
+             @onkeydown="CloseOnEscape">
+            <img src="@viewing.Url" alt="@ImageName(viewing)" />
+            <button type="button" class="lightbox-close" aria-label="Close">×</button>
         </div>
     }
 
-    <h2 class="section">Verified copies @if (game.Dumps.Count > 0) { <span class="muted">(@game.Dumps.Count@(Have(game) is > 0 and var have ? $", {have} in your library" : ""))</span> }</h2>
-    @if (game.Dumps.Count == 0)
+    var listed = roms.Where(r => !r.Earlier).ToList();
+    var earlier = roms.Where(r => r.Earlier).ToList();
+    var owns = roms.Count(r => r.Owned);
+    <h2 class="section">
+        <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
+            Roms <span class="muted">(@listed.Count@(owns > 0 ? $", {owns} owned" : ""))</span>
+        </SectionToggle>
+    </h2>
+    <Collapsible Open="IsOpen(RomsSection)">
+        @if (roms.Count == 0)
+        {
+            <div class="empty card">The catalogue doesn't say where it came out on @game.PlatformName, and no verifier lists a dump of it.</div>
+        }
+        else
+        {
+            <div class="card dumps">
+                @foreach (var rom in listed) { @Rom(game, rom) }
+                @if (_showEarlier)
+                {
+                    @foreach (var rom in earlier) { @Rom(game, rom) }
+                }
+                @if (earlier.Count > 0)
+                {
+                    @* Earlier revisions of those listed, and demos, betas, prototypes and the like. *@
+                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showEarlier ? "true" : "false")" @onclick="() => _showEarlier = !_showEarlier"
+                            title="Earlier revisions, and demos, betas, prototypes and the like">
+                        @(_showEarlier ? "Show less" : $"Show more ({earlier.Count})") <span class="chevron down @(_showEarlier ? "open" : "")"></span>
+                    </button>
+                }
+            </div>
+        }
+    </Collapsible>
+    @AddOns(game, "Updates", updates)
+    @AddOns(game, "DLC", dlc)
+
+    @if (info is { InSeries.Count: > 0 })
     {
-        <div class="empty card">No verifier lists a copy of it on @game.PlatformName.</div>
-    }
-    else
-    {
-        <div class="card dumps">
-            @foreach (var dump in game.Dumps)
-            {
-                var owned = dump.Files.Any(f => f.Library.Count > 0);
-                <div class="dump" @key="dump.Id">
-                    <details>
-                        <summary>
-                            <span class="dump-name">@dump.Name</span>
-                            <span class="dump-line">
-                                @string.Join(", ", dump.Regions)
-                                @if (dump.Disc is not null) { <span class="muted"> · Disc @dump.Disc</span> }
-                                @if (owned) { <span class="badge owned">You have it</span> }
-                            </span>
-                            @if (dump.Languages.Count > 0)
-                            {
-                                <span class="dump-line muted">@Format.Languages(dump.Languages)</span>
-                            }
-                        </summary>
-                        <div class="dump-files">
-                            @foreach (var file in dump.Files)
-                            {
-                                <div class="file">
-                                    <span>@file.Name</span> <span class="muted">@Format.Size(file.Size)</span>
-                                    <dl class="hashes">
-                                        @if (file.Crc32 is not null) { <dt>CRC32</dt><dd><code>@file.Crc32</code></dd> }
-                                        @if (file.Md5 is not null) { <dt>MD5</dt><dd><code>@file.Md5</code></dd> }
-                                        @if (file.Sha1 is not null) { <dt>SHA-1</dt><dd><code>@file.Sha1</code></dd> }
-                                    </dl>
-                                    @foreach (var place in file.Library)
-                                    {
-                                        <div class="muted">In the library as <code>@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</code></div>
-                                    }
-                                </div>
-                            }
-                        </div>
-                    </details>
-                    @if (!owned && CanGet)
+        @* The rest of its series that Romdex keeps, on any platform. *@
+        @foreach (var series in info.InSeries)
+        {
+            <section class="game-series">
+                <h2 class="section">More of @series.Name</h2>
+                <Carousel @key="series.Name" TrackClass="series-track" Label="@($"Games in {series.Name}")">
+                    @foreach (var other in series.Games)
                     {
-                        <IconButton Icon="get" Title="@($"Get {dump.Name}")" OnClick="@(() => Tracker.GetGameAsync(game.CatalogueId, game.Platform, null, dump.Id, dump.Name))" />
+                        var owned = other.Have is { Count: > 0 };
+                        <div class="tile-wrap" @key="other.Id">
+                            <a class="tile game-tile @(owned ? "owned" : "missing")" href="@SeriesHref(other, game.Platform)"
+                               title="@($"{other.Name} · {(owned ? "In your library" : "Not in your library")}")">
+                                <Cover Url="@other.Cover" />
+                                <div class="tile-name"><span class="tile-name-text">@other.Name</span></div>
+                                <div class="small tile-sub">@string.Join(" · ", other.Platforms.Take(4))@(other.Platforms.Count > 4 ? "…" : "")</div>
+                            </a>
+                        </div>
                     }
-                </div>
-            }
-        </div>
+                </Carousel>
+            </section>
+        }
     }
 }
 
@@ -352,45 +375,74 @@ else
     private string? _actionError;
     private bool _busy;
     private string _wishRegion = "";
-    private string _getRegion = "";
+    private string? _picked;
     private Dictionary<Guid, PlayInfo> _play = [];
     private readonly Dictionary<Guid, string> _opening = [];
     private int _shown;
     private readonly CancellationTokenSource _gone = new();
+    private ElementReference _summary;
+    private ElementReference _lightbox;
+    private bool? _summaryLong;
+    private bool _summaryOpen;
+    private Screenshot? _viewing;
+    private bool _focusViewing;
+    private bool _showEarlier;
+
+    // The browser's language, for whose age ratings to show by default; the same for the whole visit.
+    private static string? _language;
 
     // Getting a game asks the retrievers that search for it.
     private bool CanGet => Auth.May(UserPermissions.Download);
 
+    protected override async Task OnInitializedAsync()
+    {
+        _sections = await Prefs.GetAsync<Dictionary<string, bool>>(SectionsKey, []);
+        Tracker.Changed += OnRequestsChanged;
+        _ = Tracker.EnsureLoadedAsync();
+    }
+
     protected override async Task OnParametersSetAsync()
     {
-        (_game, _info, _notFound, _error, _actionError, _wishRegion, _getRegion) = (null, null, false, null, null, "", "");
+        // The same game on another platform is mostly the same page: what's known of it stays until this one's is in.
+        var sameGame = _game is { } before && CatalogueId == before.CatalogueId;
+        (_game, _notFound, _error, _actionError, _wishRegion, _showEarlier) = (null, false, null, null, "", false);
+        if (!sameGame)
+        {
+            (_info, _summaryLong, _summaryOpen) = (null, null, false);
+        }
+        _viewing = null;
+        _opening.Clear();
         var shown = ++_shown;
         try
         {
-            _game = Id is { } id ? await Api.GetEditionPageAsync(id)
+            var game = Id is { } id ? await Api.GetEditionPageAsync(id)
                 : CatalogueId is not null && Platform is not null ? await Api.GetCatalogueGamePageAsync(CatalogueId, Platform)
                 : null;
-            _notFound = _game is null;
+            if (shown != _shown)
+                return;
+            _game = game;
+            _notFound = game is null;
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
             _error = $"Couldn't look the game up: {e.Message}";
         }
-        if (_game is { } game)
+        _picked = null;
+        if (_game is { } found)
         {
-            _ = AboutAsync(game, shown);
-            _ = PlayableAsync(game, shown);
+            _ = AboutAsync(found, shown, sameGame);
+            _ = PlayableAsync(found, shown);
         }
     }
 
-    // How each copy plays, in the browser or the connected app: the first few, as a page shows only so many.
+    // How each of your copies plays, in the browser or the connected app: the first few, as a page shows only so many.
     private async Task PlayableAsync(CatalogueGamePage game, int shown)
     {
         _play = [];
         if (!Auth.May(UserPermissions.Play))
             return;
         var play = new Dictionary<Guid, PlayInfo>();
-        foreach (var copy in game.Copies.Take(10))
+        foreach (var copy in (game.Roms ?? []).SelectMany(r => r.Copies).Take(10))
         {
             try
             {
@@ -408,28 +460,9 @@ else
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task OpenInAppAsync(Guid fileId, string app)
-    {
-        _opening[fileId] = $"Finding it in {app}…";
-        try
-        {
-            var link = await Api.OpenInAppAsync(fileId);
-            if (link.Url is { } url)
-            {
-                _opening.Remove(fileId);
-                Nav.NavigateTo(url, forceLoad: true);
-            }
-            else
-                _opening[fileId] = link.Waiting ?? $"{link.App} hasn't found it yet.";
-        }
-        catch (RomdexApiException e)
-        {
-            _opening[fileId] = e.Message;
-        }
-    }
-
-    // What it's about, asked for again while it's still being looked up, as the DAT title's page does.
-    private async Task AboutAsync(CatalogueGamePage game, int shown)
+    // What it's about, shown as it's found: each answer is what's been found so far, until there's no more. The same
+    // game's on the platform before stays until this one's are all in, rather than giving way to a few at a time.
+    private async Task AboutAsync(CatalogueGamePage game, int shown, bool keepBefore)
     {
         try
         {
@@ -438,8 +471,13 @@ else
                 var info = await Api.GetCatalogueGameInfoSoFarAsync(game.CatalogueId, game.Platform, _gone.Token);
                 if (shown != _shown)
                     return;
-                _info = info;
-                await InvokeAsync(StateHasChanged);
+                if (!(keepBefore && _info is not null && info is { Loading: true }))
+                {
+                    if (info?.Summary != _info?.Summary)
+                        _summaryLong = null;
+                    _info = info;
+                    await InvokeAsync(StateHasChanged);
+                }
                 if (info is null || !info.Loading)
                     return;
                 await Task.Delay(1000, _gone.Token);
@@ -448,6 +486,80 @@ else
         catch (Exception e) when (e is RomdexApiException or HttpRequestException or OperationCanceledException)
         {
             // Shown without it.
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && _language is null)
+        {
+            _language = await Js.InvokeAsync<string>("romdexGame.language");
+            StateHasChanged();
+        }
+        // An opened picture takes the keyboard, so Escape closes it.
+        if (_viewing is not null && !_focusViewing)
+        {
+            _focusViewing = true;
+            await _lightbox.FocusAsync();
+        }
+        else if (_viewing is null)
+            _focusViewing = false;
+        // Only a summary longer than its first few lines can be shown in full.
+        if (_info?.Summary is not null && _summaryLong is null)
+        {
+            _summaryLong = await Js.InvokeAsync<bool>("romdexGame.overflows", _summary);
+            if (_summaryLong == true)
+                StateHasChanged();
+        }
+    }
+
+    // Requests for this game that finish change what you have: the page is read again.
+    private bool _wasFetching;
+
+    private void OnRequestsChanged() => InvokeAsync(async () =>
+    {
+        var fetching = _game?.EditionId is { } editionId && Tracker.Find(editionId).Count > 0;
+        if (_wasFetching && !fetching && _game is { } game && await ReloadAsync(game) is { } again && again.CatalogueId == _game?.CatalogueId)
+            _game = again with { Starred = game.Starred, Rating = game.Rating, Wished = game.Wished, WishedRegion = game.WishedRegion };
+        _wasFetching = fetching;
+        StateHasChanged();
+    });
+
+    private void CloseOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _viewing = null;
+    }
+
+    // The switch moves at once, while the platform's page loads.
+    private void PickPlatform(string platform)
+    {
+        if (_game is not { } game || platform == game.Platform)
+            return;
+        _picked = platform;
+        Nav.NavigateTo($"games/{Uri.EscapeDataString(game.CatalogueId)}/{Uri.EscapeDataString(platform)}");
+    }
+
+    // The player is a page of its own, outside the app: EmulatorJS is loaded there, and only there.
+    private void Play(PlayInfo play) => Nav.NavigateTo(play.PlayerUrl!, forceLoad: true);
+
+    private async Task OpenInAppAsync(PlayInfo play)
+    {
+        _opening[play.DumpId] = $"Finding it in {play.App}…";
+        try
+        {
+            var link = await Api.OpenInAppAsync(play.DumpId);
+            if (link.Url is { } url)
+            {
+                _opening.Remove(play.DumpId);
+                Nav.NavigateTo(url, forceLoad: true);
+            }
+            else
+                _opening[play.DumpId] = link.Waiting ?? $"{link.App} hasn't found it yet.";
+        }
+        catch (RomdexApiException e)
+        {
+            _opening[play.DumpId] = e.Message;
         }
     }
 
@@ -487,10 +599,23 @@ else
         return game with { Wished = false, WishedRegion = null };
     });
 
-    // Gets it, keeping it: the page again, so it's known as kept, and what's fetching for it shows.
+    // Gets each region you want that you don't have, or the best there is, keeping the game: the page again, so it's
+    // known as kept, and what's fetching for it shows.
     private Task GetAsync() => ActAsync(async game =>
     {
-        await Tracker.GetGameAsync(game.CatalogueId, game.Platform, _getRegion.Length > 0 ? _getRegion : null, null, game.Name);
+        await Tracker.GetGameAsync(game.CatalogueId, game.Platform, null, null, game.Name);
+        await Tracker.RefreshAsync();
+        return await ReloadAsync(game) ?? game;
+    });
+
+    // Gets one of its ROMs: a verifier's dump by its name, then by the game's name in its regions; a region no dump is of
+    // by the game's name in that region alone.
+    private Task GetRomAsync(GameRom rom) => ActAsync(async game =>
+    {
+        if (rom.Dump is { } dump)
+            await Tracker.GetGameAsync(game.CatalogueId, game.Platform, null, dump.Id, dump.Name);
+        else
+            await Tracker.GetGameAsync(game.CatalogueId, game.Platform, rom.Regions[0], null, rom.Name, only: true);
         await Tracker.RefreshAsync();
         return await ReloadAsync(game) ?? game;
     });
@@ -501,16 +626,226 @@ else
         return await ReloadAsync(game) ?? game with { Ignored = !game.Ignored };
     });
 
-    // The page again, now the game's kept: what it's kept as.
-    private Task<CatalogueGamePage?> ReloadAsync(CatalogueGamePage game) => Api.GetCatalogueGamePageAsync(game.CatalogueId, game.Platform);
+    // The page again, such as now the game's kept: what it's kept as.
+    private async Task<CatalogueGamePage?> ReloadAsync(CatalogueGamePage game)
+    {
+        try
+        {
+            return await Api.GetCatalogueGamePageAsync(game.CatalogueId, game.Platform);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            return null;
+        }
+    }
 
     public void Dispose()
     {
+        Tracker.Changed -= OnRequestsChanged;
         _gone.Cancel();
         _gone.Dispose();
     }
 
-    private static int Have(CatalogueGamePage game) => game.Dumps.Count(d => d.Files.Any(f => f.Library.Count > 0));
+    // The page's sections, each opened and closed by its title, as Melodex's song page's are: its ROMs start open, its
+    // updates and DLC shut. What you open or close is kept, for every game.
+    private const string SectionsKey = "game.sections", RomsSection = "roms";
+    private Dictionary<string, bool> _sections = [];
+
+    private bool IsOpen(string section) => _sections.TryGetValue(section, out var open) ? open : section == RomsSection;
+
+    private Task ToggleAsync(string section)
+    {
+        _sections[section] = !IsOpen(section);
+        return Prefs.SetAsync(SectionsKey, _sections);
+    }
+
+    // A game's updates or DLC, closed until opened, those you have first.
+    private RenderFragment AddOns(CatalogueGamePage game, string heading, List<DumpInfo> dumps) => __builder =>
+    {
+        if (dumps.Count == 0)
+            return;
+        var have = dumps.Count(d => d.Status == DumpStatus.Good);
+        <h2 class="section"><SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">@heading <span class="muted">(@dumps.Count@(have > 0 ? $", {have} owned" : ""))</span></SectionToggle></h2>
+        <Collapsible Open="IsOpen(heading)">
+            <div class="card dumps">
+                @foreach (var dump in dumps.OrderBy(d => d.Status != DumpStatus.Good))
+                {
+                    @Rom(game, new GameRom(dump.Name, [], dump.Regions, null, dump, [], dump.Status == DumpStatus.Good, false, GameRomKind.Dump))
+                }
+            </div>
+        </Collapsible>
+    };
+
+    // One of its ROMs: its name, where it came out and in what languages, enough to tell it from the others; opened, a
+    // dump's serial, files, hashes and where the library has it, and your copies of it.
+    private RenderFragment Rom(CatalogueGamePage game, GameRom rom) => __builder =>
+    {
+        var dump = rom.Dump;
+        var play = rom.Copies.Select(c => _play.GetValueOrDefault(c.FileId)).FirstOrDefault(p => p is not null);
+        var fetching = game.EditionId is { } editionId
+            ? Tracker.Find(editionId).FirstOrDefault(r => dump is not null ? r.Dump?.Id == dump.Id
+                : r.Dump is null && r.Regions.Count > 0 && r.Regions.All(rom.DatRegions.Contains))
+            : null;
+        <div class="dump" @key="@(rom.Dump?.Id.ToString() ?? rom.Copies.FirstOrDefault()?.FileId.ToString() ?? rom.Name)">
+            <details>
+                <summary>
+                    <span class="dump-name">@rom.Name</span>
+                    <span class="dump-line">
+                        @(dump is not null ? string.Join(", ", dump.Regions) : rom.Regions.Count > 0 ? Regions.Long(rom.Regions) : "Region unknown")
+                        @if (rom.Kind == GameRomKind.Copy)
+                        {
+                            <span class="muted"> · Your copy: no verifier lists it</span>
+                        }
+                        @if (dump?.Kinds.Where(k => k is not (DumpKind.Update or DumpKind.Dlc)).ToList() is { Count: > 0 } kinds) { <span class="muted"> · @string.Join(", ", kinds)</span> }
+                        @if (dump?.Disc is not null) { <span class="muted"> · Disc @dump.Disc</span> }
+                        @if (rom.Released is { } released) { <span class="muted"> · @Format.ReleaseDate(released)</span> }
+                    </span>
+                    @if (dump is { Languages.Count: > 0 })
+                    {
+                        <span class="dump-line muted">@Format.Languages(dump.Languages)</span>
+                    }
+                </summary>
+                @if (dump is not null)
+                {
+                    <dl class="file-tags dump-details">
+                        @if (dump.Serial is not null)
+                        {
+                            <dt>Serial</dt>
+                            <dd>@dump.Serial</dd>
+                        }
+                        <dt>@(dump.Files.Count == 1 ? "Size" : "Files")</dt>
+                        <dd>@(dump.Files.Count == 1 ? Format.Size(dump.Files[0].Size) : $"{dump.Files.Count}, {Format.Size(dump.Files.Sum(f => f.Size))}")</dd>
+                    </dl>
+                    <div class="dump-files">
+                        @foreach (var file in dump.Files)
+                        {
+                            <div class="file">
+                                <span>@file.Name</span> <span class="muted">@Format.Size(file.Size)</span>
+                                <dl class="hashes">
+                                    @if (file.Crc32 is not null) { <dt>CRC32</dt><dd><code>@file.Crc32</code></dd> }
+                                    @if (file.Md5 is not null) { <dt>MD5</dt><dd><code>@file.Md5</code></dd> }
+                                    @if (file.Sha1 is not null) { <dt>SHA-1</dt><dd><code>@file.Sha1</code></dd> }
+                                </dl>
+                                @foreach (var place in file.Library)
+                                {
+                                    <div class="muted">In the library as <code>@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</code></div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else if (rom.Copies.Count == 0)
+                {
+                    <p class="muted small dump-files">No verifier lists a dump of it here: Get looks for it by the game's name in this region.</p>
+                }
+                @if (rom.Copies.Count > 0 && (dump is null || rom.Copies.Any(c => dump.Files.All(f => f.Library.All(p => p.FileId != c.FileId)))))
+                {
+                    <div class="dump-files">
+                        @foreach (var copy in rom.Copies)
+                        {
+                            <div class="file"><code>@copy.Path</code></div>
+                        }
+                    </div>
+                }
+            </details>
+            <div class="dump-aside">
+                @if (rom.Owned)
+                {
+                    <span class="badge owned">Owned</span>
+                }
+                @if (rom.Copies.FirstOrDefault() is { } first)
+                {
+                    @Check(first)
+                }
+                else if (dump is { Status: DumpStatus.Good })
+                {
+                    <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
+                }
+                @if (dump?.Preferred == true) { <span class="badge neutral" title="The one 1G1R prefers, or you chose">Preferred</span> }
+                @if (dump?.Tier is { } tier)
+                {
+                    <span class="region-tier-tag @tier.ToString().ToLowerInvariant()" title="@(tier switch
+                    {
+                        RegionTier.Wanted => "Of a region you want",
+                        RegionTier.Fallback => "Of a fallback region",
+                        _ => "Of a region you never want: it isn't fetched",
+                    })">@tier</span>
+                }
+                @if (play?.PlayerUrl is not null)
+                {
+                    <IconButton Icon="play" Class="small" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
+                }
+                @if (play?.App is { } app)
+                {
+                    <IconButton Icon="open" Class="small" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
+                }
+                @if (fetching is not null)
+                {
+                    <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
+                }
+                else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
+                {
+                    <IconButton Icon="get" Class="small" Disabled="_busy"
+                                Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
+                                OnClick="() => GetRomAsync(rom)" />
+                }
+            </div>
+        </div>
+    };
+
+    // What a copy's hashes say of it.
+    private RenderFragment Check(GameCopy copy) => __builder =>
+    {
+        switch (copy.Check)
+        {
+            case "Confirmed" when copy.VerifiedBy is { } by:
+                <a class="badge owned" href="review/unverified" title="No verifier knows its hashes, but it was marked as verified: undo it under Review → Unverified">@(by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}")</a>
+                break;
+            case "Confirmed":
+                <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
+                break;
+            case "Contradicted":
+                <a class="badge bad" href="review" title="@($"Its hashes say it's {copy.CheckedAs}: see Review")">Disagrees</a>
+                break;
+            default:
+                <a class="badge neutral" href="review/unverified" title="No verifier knows its hashes, such as a hack's or a translation's: replace it or mark it as verified under Review">Unverified</a>
+                break;
+        }
+    };
+
+    // Where a game of its series leads: the platform this one's on, else one you have it on, else the first.
+    private static string SeriesHref(CatalogueGameResult game, string platform) =>
+        $"games/{Uri.EscapeDataString(game.Id)}/{Uri.EscapeDataString(game.Platforms.Contains(platform) ? platform : game.Have?.FirstOrDefault() ?? game.Platforms.FirstOrDefault() ?? platform)}";
+
+    private static string ImageName(Screenshot image) => image.Kind switch
+    {
+        "title" => "Title screen",
+        _ => "Screenshot",
+    };
+
+    private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    // What's known about the game, as labels and values, in the order people look for them.
+    private static List<(string Label, string Value)> Facts(GameInfo info)
+    {
+        var facts = new List<(string, string)>();
+        void Add(string one, string many, IReadOnlyList<string> values)
+        {
+            if (values.Count > 0)
+                facts.Add((values.Count == 1 ? one : many, string.Join(", ", values.Select(Capitalised))));
+        }
+        if (info.Released.Count > 0)
+            facts.Add(("Released", string.Join("\n", info.Released.Select(r =>
+                $"{Format.ReleaseDate(r.Date)}{(r.Region is null && r.Platform is null ? "" : $" ({string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>())})")}"))));
+        Add("Developer", "Developers", info.Developers);
+        Add("Publisher", "Publishers", info.Publishers);
+        Add("Genre", "Genres", info.Genres);
+        Add("Mode", "Modes", info.Modes);
+        Add("Series", "Series", info.Series);
+        foreach (var credit in info.Credits)
+            Add(credit.Role, credit.Role + "s", credit.Names);
+        return facts;
+    }
 
     private static string? FirstYear(CatalogueGamePage game) =>
         game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];

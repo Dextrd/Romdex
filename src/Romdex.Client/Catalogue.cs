@@ -181,6 +181,10 @@ public sealed record DumpRef(Guid Id, string Name, IReadOnlyList<string> Regions
 /// <param name="Links">Pages about it elsewhere, such as IGDB's and Wikipedia's.</param>
 /// <param name="Ratings">What age rating boards gave it, one each.</param>
 /// <param name="Images">Pictures of it on its platform, such as its title screen.</param>
+/// <param name="InSeries">
+/// The other games in each of its series that Romdex keeps, on any platform, the most widely released first: each game
+/// once, in the first series it's in.
+/// </param>
 public sealed record GameInfo(
     string? Summary,
     string? SummarySource,
@@ -195,13 +199,17 @@ public sealed record GameInfo(
     IReadOnlyList<ReviewScore> Scores,
     IReadOnlyList<GameLink> Links,
     IReadOnlyList<AgeRating> Ratings,
-    IReadOnlyList<Screenshot> Images)
+    IReadOnlyList<Screenshot> Images,
+    IReadOnlyList<SeriesGames>? InSeries = null)
 {
     public static GameInfo Empty { get; } = new(null, null, null, [], [], [], [], [], [], [], [], [], [], []);
 
     /// <summary>Still being looked up: this is what's been found so far, and asking again gives more.</summary>
     public bool Loading { get; init; }
 }
+
+/// <summary>The games of a series, such as <c>Sonic the Hedgehog</c>, as Search lists games.</summary>
+public sealed record SeriesGames(string Name, IReadOnlyList<CatalogueGameResult> Games);
 
 /// <summary>What an age rating board gave a game.</summary>
 /// <param name="Board">Which: <c>ESRB</c>, <c>PEGI</c>, <c>CERO</c>, <c>USK</c> or <c>ACB</c>.</param>
@@ -356,10 +364,50 @@ public sealed record CataloguePlatformInfo(string Key, string Name);
 /// <param name="Ignored">Someone said never to want it on this platform.</param>
 /// <param name="Wished">It's on your wishlist on this platform.</param>
 /// <param name="WishedRegion">The catalogue's region you wished for it in; null for any.</param>
+/// <param name="Roms">
+/// The game's ROMs on the platform, as its page lists them: a verifier's dump in each region it has one, the
+/// catalogue's region where none has, and your copies that are neither; those you have first. Its updates and DLC are
+/// in <paramref name="Dumps"/> alone.
+/// </param>
+/// <param name="Have">The platforms you have the game on, by short name.</param>
 public sealed record CatalogueGamePage(string CatalogueId, string Name, string Kind, IReadOnlyList<string> OtherNames, string Platform, string PlatformName,
     IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
     IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null,
-    bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null);
+    bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null, IReadOnlyList<GameRom>? Roms = null,
+    IReadOnlyList<string>? Have = null);
+
+/// <summary>One ROM of a game on a platform, as its page lists it.</summary>
+/// <param name="Name">
+/// What it's called: the verifier's name for its dump, such as <c>Tetris (USA) (Rev 1)</c>; for a region no verifier
+/// has a dump of, the game's name and the region, such as <c>Tetris (Korea)</c>; for one of your copies that's neither,
+/// its file's name.
+/// </param>
+/// <param name="Regions">The catalogue's regions it's of, such as <c>north-america</c>; empty when no one knows.</param>
+/// <param name="DatRegions">Its regions as DATs name them, such as <c>USA</c>: what getting it asks for.</param>
+/// <param name="Released">When it came out in those regions, as the catalogue says; null when it doesn't.</param>
+/// <param name="Dump">The verifier's dump it is; null when no verifier lists it.</param>
+/// <param name="Copies">Your files of it.</param>
+/// <param name="Owned">You have it.</param>
+/// <param name="Kind">What it is: a verifier's dump, a region no dump is of, or a copy of yours that's neither.</param>
+/// <param name="Earlier">
+/// Shown only when asked for: an earlier revision of a dump listed, or a demo, beta, prototype or other version beside
+/// the game itself. Never one you have.
+/// </param>
+public sealed record GameRom(string Name, IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions, string? Released, DumpInfo? Dump, IReadOnlyList<GameCopy> Copies, bool Owned,
+    bool Earlier, GameRomKind Kind = GameRomKind.Dump);
+
+/// <summary>What one of a game's ROMs on its page is.</summary>
+public enum GameRomKind
+{
+    /// <summary>A verifier's dump.</summary>
+    Dump,
+
+    /// <summary>A region the catalogue says it came out in that no dump is of: getting it searches by the game's name.</summary>
+    Region,
+
+    /// <summary>A copy of yours that's neither, such as a translation.</summary>
+    Copy,
+}
 
 /// <summary>Your star and rating on a game on a platform, as you see them.</summary>
 /// <param name="Rating">1 to 5; null when you haven't rated it.</param>

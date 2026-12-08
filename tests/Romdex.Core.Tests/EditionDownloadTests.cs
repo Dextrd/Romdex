@@ -199,6 +199,48 @@ public sealed class EditionDownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task A_dump_not_found_by_its_name_is_looked_for_by_the_game_s_name_in_its_regions()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (Europe)", [".gb"]);
+        _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _catalogue.Games = [new CatalogueGame("1", "Kite Story", CatalogueGameKind.Game,
+            [new("33", CatalogueRegions.Europe), new("33", CatalogueRegions.NorthAmerica)])];
+        await SetUpAsync();
+        var edition = await KeepAsync("1");
+        var europe = (await _api.GetEditionPageAsync(edition))!.Dumps.Single(d => d.Name == "Kite Story (Europe)");
+
+        // This retriever finds nothing when asked for the dump by its name, only for the game.
+        _plugin.Finds = search => search.Target.DumpName is null;
+        _plugin.Drop("Kite Story (Europe)", ("whatever.gb", kite[0].Data));
+        var request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(edition, dumpId: europe.Id)).Requests!).Id);
+
+        Assert.Equal(RequestState.Done, request.State);
+        Assert.Equal(["Europe"], request.Regions);
+        Assert.Equal(["Kite Story (Europe)", null], _plugin.Searches.Select(s => s.Target.DumpName));
+        Assert.Equal(["Europe"], _plugin.Searches[1].Target.Releases!.Select(r => r.Region));
+        Assert.Equal(["romm/Kite Story (Europe).gb"], Assert.Single(request.Attempts.Single(a => a.State == DownloadState.Filed).Dumps).Filed);
+    }
+
+    [Fact]
+    public async Task A_region_asked_for_alone_gives_way_to_no_other()
+    {
+        _dats.Dump(GameBoy, "Moss Maze (Japan)", [".gb"]);
+        _dats.WriteDats();
+        _catalogue.Games = [new CatalogueGame("1", "Kite Story", CatalogueGameKind.Game,
+            [new("33", CatalogueRegions.Europe), new("33", CatalogueRegions.NorthAmerica)])];
+        await SetUpAsync();
+        var edition = await KeepAsync("1");
+
+        _plugin.Drop("Kite Story (USA)", ("Kite Story (USA).gb", [1, 2, 3, 4]));
+        var request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(edition, CatalogueRegions.Europe, only: true)).Requests!).Id);
+
+        Assert.Equal(RequestState.Failed, request.State);
+        Assert.Empty(request.Attempts);
+        Assert.Contains("Nothing offered is of Europe", request.Message);
+    }
+
+    [Fact]
     public void Offers_rank_by_the_platform_s_region_tiers_then_verified_then_format()
     {
         var target = new RetrievalTarget(GameBoy, "Kite Story", [], Formats: ["gb", "zip"]);

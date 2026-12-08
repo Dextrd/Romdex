@@ -103,7 +103,7 @@ public static class DownloadEndpoints
 
         api.MapPost("/editions/{id:guid}/get", async (Guid id, GetEdition? body, RequestService requests, CancellationToken ct) =>
             {
-                if (await requests.StartEditionAsync(id, body?.DumpId, body?.Region, body?.Replaces, ct) is not { } started)
+                if (await requests.StartEditionAsync(id, body?.DumpId, body?.Region, body?.Replaces, ct, body?.Only == true) is not { } started)
                     return Results.NotFound();
                 var infos = await requests.InfoAsync(started.Requests, ct);
                 var first = infos.SelectMany(r => r.Attempts).FirstOrDefault();
@@ -111,7 +111,7 @@ public static class DownloadEndpoints
                 return Results.Ok(new GetResult(first, problems, infos));
             })
             .RequireScope(Scopes.Download).WithTags("Downloads").WithName("GetEdition")
-            .WithSummary("Gets a game on a platform: a request for each wanted region it came out in that you don't have, or for the best copy there is, or for the region or verified dump given; each tries the retrievers' offers in order until one is filed.");
+            .WithSummary("Gets a game on a platform: a request for each wanted region it came out in that you don't have, or for the best copy there is, or for the region or verified dump given; each tries the retrievers' offers in order until one is filed. A region that can't be fetched gives way to the next best, unless only it was asked for; a dump that can't be fetched by its name is looked for by the game's name in its regions.");
 
         api.MapPost("/requests/{id:guid}/try-again", async (Guid id, RequestService requests, RomdexDbContext db, CancellationToken ct) =>
                 await requests.TryAgainAsync(id, ct)
