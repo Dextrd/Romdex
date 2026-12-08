@@ -358,7 +358,7 @@ public sealed class DownloadPipeline(
             await SetAsync(item, DownloadState.Discarded, $"{game.Name} is already in the library as it is.", ct);
             return true;
         }
-        var system = await SystemNameAsync(editionId, known, platform, ct);
+        var system = await SystemNameAsync(db, editionId, known, platform.Name, ct);
         var settings = await filing.GetAsync(system, ct);
         if (standing is { Keys.Count: > 0 } && settings.Alternatives == AlternativePolicy.Discard && !accepted)
         {
@@ -443,13 +443,13 @@ public sealed class DownloadPipeline(
     private static string PathOf(Staged s) => s.Hashes?.Entry is { Length: > 0 } entry ? entry : s.Path;
 
     // The DAT system the platform's games are filed as: the one a verifier lists the game under, else the platform's first.
-    private async Task<string> SystemNameAsync(Guid editionId, KnownSystem? known, Platform platform, CancellationToken ct) =>
+    internal static async Task<string> SystemNameAsync(RomdexDbContext db, Guid editionId, KnownSystem? known, string platform, CancellationToken ct) =>
         await (from l in db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId)
                join t in db.Titles.AsNoTracking() on l.TitleId equals t.Id
                join s in db.Systems.AsNoTracking() on t.SystemId equals s.Id
                where s.BiosForId == null
                select s.Name).FirstOrDefaultAsync(ct)
-        ?? known?.Dats.FirstOrDefault() ?? platform.Name;
+        ?? known?.Dats.FirstOrDefault() ?? platform;
 
     /// <summary>The bracketed tags of a name, such as <c>(USA) (Rev 1)</c>, as they're written; empty for none.</summary>
     internal static string Tags(string name) =>

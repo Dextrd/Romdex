@@ -749,6 +749,32 @@ public sealed class DownloadTests : IDisposable
         Assert.DoesNotContain(preview.Moves, m => m.Dump.Name.StartsWith("[BIOS]"));
     }
 
+    [Fact]
+    public async Task Without_a_DAT_a_game_linked_by_its_name_is_formatted_as_one_that_arrives_by_its_name()
+    {
+        // No verifier knows it: it's linked to its game by its name and the extension only the Game Boy's games have.
+        _dats.Put("old/Pixel_Pond_(USA).gb", [9, 9, 1]);
+        _dats.Put("old/notes.txt", [1]);
+        var edition = await KeepAsync("Pixel Pond");
+        await SetUpAsync();
+        using (var scope = _factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<Romdex.Core.Library.LibraryIdentifier>().IdentifyAsync(null, default);
+
+        // Named as the catalogue names it, with its own tags, in its platform's folder.
+        var preview = await _api.PreviewLibraryFormatAsync();
+        var move = Assert.Single(preview.Moves);
+        Assert.Equal(["old/Pixel_Pond_(USA).gb"], move.From);
+        Assert.Equal(["romm/Pixel Pond (USA).gb"], move.To);
+        Assert.Equal(edition, move.Dump.EditionId);
+        Assert.Equal((1, 0), (preview.Checked, preview.InPlace));
+
+        await RunAsync(await _api.FormatLibraryAsync());
+        Assert.True(File.Exists(Path.Combine(_dats.Roms, "romm", "Pixel Pond (USA).gb")));
+        Assert.True(File.Exists(Path.Combine(_dats.Roms, "old", "notes.txt")));
+        preview = await _api.PreviewLibraryFormatAsync();
+        Assert.Equal((1, 1, 0), (preview.Checked, preview.InPlace, preview.Moves.Count));
+    }
+
     private async Task SetUpAsync()
     {
         await RunAsync(await _api.UpdateVerifiersAsync());

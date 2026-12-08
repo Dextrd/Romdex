@@ -53,7 +53,7 @@
 @if (Auth.May(UserPermissions.Files))
 {
     <h2>Formatting</h2>
-    <p class="muted small">This moves your game files themselves: for now, every one a verifier knows the hashes of. You see every move before it starts.</p>
+    <p class="muted small">This moves your game files themselves: every one a verifier knows the hashes of, or that's linked to its game by its name. You see every move before it starts.</p>
     <div class="tool-cards">
         <button class="card tool-card" @onclick="() => _formatting = true">
             <Icon Name="format" />

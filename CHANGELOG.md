@@ -133,6 +133,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   own copies of it, as a dump would be, for its cover, its links and what it's about, and again when another copy
   arrives; a game you don't have gets libretro's box by the catalogue's name, spelled as No-Intro and Redump spell
   names in each of its regions. A game's page looks it up too, and **Look up missing covers** includes these games.
+- Formatting the library moves the games no verifier knows too, each linked to its game by its name: to its
+  platform's folder, named as one that arrives by its name is. A disc's loose files no verifier knows stay where they are.
 - Metadata plugins can find a game by its name on its platform (metadata contract 1.1), for a game no checksum finds.
   TheGamesDB and ScreenScraper do, matching the platform against their own lists of platforms and taking only a game
   of exactly one of its names, the one out that year where there are several.

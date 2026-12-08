@@ -150,12 +150,15 @@ These apply to what arrives from then on. Games already in the library move only
 **Tools → Format the whole library** opens **Preview formatting**, which compares the games in the library with where the layout
 puts them, and lists every one that would move, and where. Nothing moves until you choose **Move** and confirm.
 
-Formatting moves each game to its platform's folder and renames what a verifier knows as its DAT names it. Folders it leaves empty, or with
+Formatting moves each game to its platform's folder and renames what a verifier knows as its DAT names it, and any
+other game linked to its game by its name as one that arrives by its name is named: the catalogue's name with the
+tags its own name has, such as `(USA)`. Folders it leaves empty, or with
 only what operating systems leave behind (`.DS_Store`, `Thumbs.db`, `desktop.ini`), go; any folder with something else
 in it stays. It runs as a task on the Activity page, and the library follows each file as it moves, so nothing is
 hashed again. A connected app is asked to scan for them in their new places.
 
-For now, only games that are whole and that a verifier knows move; a copy filed by its name stays where it was filed. Files that match nothing stay where they are, and so does a game
+A game a verifier knows moves only when it's whole, and a disc's loose files that no verifier knows stay together
+where they are. Files that are no game stay where they are, and so does a game
 whose new place is taken, or whose archive holds other games too: the preview says why. Converting what you have to
 another storage format isn't part of formatting.
 

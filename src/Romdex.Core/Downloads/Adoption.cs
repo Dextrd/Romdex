@@ -15,7 +15,8 @@ namespace Romdex.Core.Downloads;
 /// <remarks>
 /// A game is where it would be filed when one copy of it is: an archive, CHD or RVZ named after the dump in the
 /// system's folder, a lone file named as the DAT names it, or a game of several loose files in a folder of its own.
-/// That's how the igir worker files them. Files that match nothing aren't games, and are never moved.
+/// That's how the igir worker files them. A game no verifier knows, linked to its game by its name, goes where one that
+/// arrives by its name would. Files that are no game aren't moved.
 /// </remarks>
 public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOptions<RomdexOptions> options)
 {
@@ -31,6 +32,7 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
     /// <summary>Where these systems' games would go; every system's, for null.</summary>
     public async Task<AdoptionReport> ReportAsync(IReadOnlyList<CatalogueSystem>? systems, CancellationToken ct)
     {
+        var whole = systems is null;
         systems ??= await db.Systems.AsNoTracking().Where(s => db.Dumps.Any(d => d.SystemId == s.Id && d.Files.Any(f => db.LibraryMatches.Any(m => m.DumpFileId == f.Id))))
             .ToListAsync(ct);
         var root = Path.GetFullPath(options.Value.LibraryPath);
@@ -60,14 +62,62 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
                     continue;
                 }
                 var (from, to) = (copies[0], expected[0]);
-                moves.Add((new AdoptionMove(Ref(game.First), from, to, Blocked(game, from, to, root, claimed)), game.First.TitleId));
+                moves.Add((new AdoptionMove(Ref(game.First), from, to, Blocked(from.Count == 1 && game.Shared.Contains(from[0]), from, to, root, claimed)), game.First.TitleId));
             }
         }
         // Each linked to its game on its platform, where it's matched to one.
         var editions = await Catalogue.DatLinked.EditionsAsync(db, moves.Select(m => m.TitleId), ct);
-        return new AdoptionReport(checkedGames, inPlace, [.. moves
-            .Select(m => m.Move with { Dump = m.Move.Dump with { EditionId = editions.GetValueOrDefault(m.TitleId)?.EditionId } })
-            .OrderBy(m => m.Dump.Name, StringComparer.OrdinalIgnoreCase)]);
+        var all = moves.Select(m => m.Move with { Dump = m.Move.Dump with { EditionId = editions.GetValueOrDefault(m.TitleId)?.EditionId } }).ToList();
+        if (whole)
+        {
+            string? problem;
+            (checkedGames, inPlace, problem) = await ByNameAsync(all, root, claimed, checkedGames, inPlace, ct);
+            if (problem is not null)
+                return new AdoptionReport(checkedGames, 0, [], problem);
+        }
+        return new AdoptionReport(checkedGames, inPlace, [.. all.OrderBy(m => m.Dump.Name, StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    // The games no verifier knows, linked to their game by their name: each file of one, a game on its own, where a
+    // game that arrives by its name is filed: in its platform's folder, named as the catalogue names the game, with
+    // the tags its own name has, such as (USA). Loose files of a disc, which belong together, stay where they are.
+    private async Task<(int Checked, int InPlace, string? Problem)> ByNameAsync(List<AdoptionMove> moves, string root, HashSet<string> claimed,
+        int checkedGames, int inPlace, CancellationToken ct)
+    {
+        var linked = await (from l in db.CopyLinks.AsNoTracking()
+                            join c in db.LibraryContents.AsNoTracking() on l.Sha1 equals c.Sha1
+                            where c.File!.HiddenAt == null && !db.LibraryContents.Any(o => o.LibraryFileId == c.LibraryFileId && o.Matches.Any())
+                            select new { l.EditionId, c.File!.Path, c.File.Container, Game = l.Edition!.Game!.Name, l.Edition.Platform!.Key, PlatformName = l.Edition.Platform.Name })
+            .ToListAsync(ct);
+        foreach (var file in linked.GroupBy(l => l.Path, StringComparer.Ordinal).Where(g => g.Select(l => l.EditionId).Distinct().Count() == 1)
+                     .Select(g => g.First()).OrderBy(f => f.Path, StringComparer.Ordinal))
+        {
+            var known = KnownSystems.All.FirstOrDefault(k => k.Short == file.Key);
+            if (file.Container == Container.Raw && known is not null && PlatformFiles.Of(known.Short) is { Disc: true })
+                continue;
+            checkedGames++;
+            var fileName = file.Path[(file.Path.LastIndexOf('/') + 1)..];
+            var system = await DownloadPipeline.SystemNameAsync(db, file.EditionId, known, file.PlatformName, ct);
+            string folder;
+            try
+            {
+                folder = await folders.GamesFolderAsync(system, [fileName], ct);
+            }
+            catch (Exception e) when (e is FilingWorkerException or HttpRequestException)
+            {
+                return (checkedGames, inPlace, $"The igir worker couldn't name the folder: {e.Message}");
+            }
+            var tags = DownloadPipeline.Tags(fileName);
+            var name = DownloadPipeline.FileName(file.Game) + (tags.Length > 0 ? " " + tags : "");
+            var to = LibraryFolders.Join(folder, name + Path.GetExtension(fileName));
+            if (to == file.Path)
+            {
+                inPlace++;
+                continue;
+            }
+            moves.Add(new AdoptionMove(new DumpRef(file.EditionId, name, [], file.EditionId), [file.Path], [to], Blocked(false, [file.Path], [to], root, claimed)));
+        }
+        return (checkedGames, inPlace, null);
     }
 
     /// <summary>The layout the library's games are in now: the one that names the most systems' folders as they are.</summary>
@@ -165,9 +215,9 @@ public sealed class Adoption(RomdexDbContext db, LibraryFolders folders, IOption
 
     // Why a game can't move: an archive that holds other games too, a file another game moves as well, or something
     // already where it'd go that isn't moving away.
-    private static string? Blocked(Game game, IReadOnlyList<string> from, IReadOnlyList<string> to, string root, HashSet<string> claimed)
+    private static string? Blocked(bool shared, IReadOnlyList<string> from, IReadOnlyList<string> to, string root, HashSet<string> claimed)
     {
-        if (from.Count == 1 && game.Shared.Contains(from[0]))
+        if (shared)
             return "Its archive holds other games too.";
         foreach (var (source, target) in from.Zip(to))
         {
