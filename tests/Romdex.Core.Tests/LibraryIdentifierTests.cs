@@ -66,6 +66,47 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_Virtual_Console_dump_is_its_game_on_the_platform_it_came_out_on()
+    {
+        const string ds = "Nintendo - Nintendo DS";
+        var cart = _dats.Dump(ds, "Kite Racer DS (USA)", [".nds"]);
+        var shop = _dats.Dump(ds, "Kite Racer DS (USA) (Wii U Virtual Console)", [".nds"]);
+        _dats.WriteDats();
+        _dats.Put("ds/Kite Racer DS (USA).nds", cart[0].Data);
+        _dats.Put("ds/Kite Racer DS (USA) (Wii U Virtual Console).nds", shop[0].Data);
+        _catalogue.Platforms.AddRange([new("20", "Nintendo DS", "DS"), new("41", "Wii U", "Wii U")]);
+        _catalogue.Games = [Game("1", "Kite Racer DS", R("20", CatalogueRegions.NorthAmerica, "2005"), R("41", CatalogueRegions.NorthAmerica, "2015"))];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        // Each is the game on the platform it came out on, and its DAT says so.
+        var onDs = await _api.GetFileGameAsync(await FileAsync("ds/Kite Racer DS (USA).nds"));
+        Assert.Equal(("Kite Racer DS", "DS", "Confirmed"), (onDs!.Name, onDs.Platform, onDs.Check));
+        var onWiiU = await _api.GetFileGameAsync(await FileAsync("ds/Kite Racer DS (USA) (Wii U Virtual Console).nds"));
+        Assert.Equal(("Kite Racer DS", "Wii U", "Confirmed"), (onWiiU!.Name, onWiiU.Platform, onWiiU.Check));
+
+        // And its page there lists it, with your copy; the DS's doesn't.
+        var dsPage = await _api.GetCatalogueGamePageAsync("1", "DS");
+        Assert.Equal(["Kite Racer DS (USA)"], dsPage!.Roms!.Where(r => r.Dump is not null).Select(r => r.Name));
+        var wiiUPage = await _api.GetCatalogueGamePageAsync("1", "Wii U");
+        var rom = Assert.Single(wiiUPage!.Roms!, r => r.Dump is not null);
+        Assert.Equal(("Kite Racer DS (USA) (Wii U Virtual Console)", 1), (rom.Name, rom.Copies.Count));
+        Assert.DoesNotContain(wiiUPage.Roms!, r => r.Name == "Kite Racer DS (USA)");
+    }
+
+    [Theory]
+    [InlineData("Kite Racer DS (USA) (Wii U Virtual Console)", "DS", "Wii U")]
+    [InlineData("Pixel Pond (USA, Europe) (3DS Virtual Console)", "GB", "3DS")]
+    [InlineData("Pixel Pond (USA) (Virtual Console)", "GBC", "3DS")]
+    [InlineData("Paper Plane (Japan) (Virtual Console)", "SNES", "Wii")]
+    [InlineData("Paper Plane (USA) (Wii Virtual Console)", "N64", "Wii")]
+    [InlineData("Paper Plane (Europe) (Switch Online)", "NES", "Switch")]
+    [InlineData("Paper Plane (USA)", "NES", null)]
+    [InlineData("Paper Plane (USA) (Virtual Console)", "GBA", null)]
+    public void A_dump_s_tags_say_which_platform_it_came_out_on(string name, string platform, string? host) =>
+        Assert.Equal(host, VirtualConsole.HostOf(name, platform));
+
+    [Fact]
     public async Task A_verified_file_is_linked_by_its_name_and_confirmed_by_its_DAT()
     {
         var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
@@ -977,7 +1018,8 @@ public sealed class LibraryIdentifierTests : IDisposable
     /// <summary>A catalogue with the games it's given, searched as IGDB searches: by words, on the platforms asked for.</summary>
     private sealed class FakeCatalogue : ICataloguePlugin
     {
-        private static readonly CataloguePlatform[] Platforms = [new("33", "Game Boy", "GB"), new("24", "Game Boy Advance", "GBA"), new("8", "PlayStation 2", "PS2")];
+        /// <summary>Its platforms: the Game Boy, the Game Boy Advance and the PlayStation 2, unless a test adds others.</summary>
+        public List<CataloguePlatform> Platforms { get; } = [new("33", "Game Boy", "GB"), new("24", "Game Boy Advance", "GBA"), new("8", "PlayStation 2", "PS2")];
 
         public List<CatalogueGame> Games { get; set; } = [];
         public bool Busy { get; set; }

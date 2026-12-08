@@ -32,7 +32,9 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var otherNames = System.Text.Json.JsonSerializer.Serialize(game.OtherNames ?? [], new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
         var igdb = game.Ids?.GetValueOrDefault("igdb") ?? (scheme == "igdb" ? game.Id : null);
         var titleIds = await dumps.FindTitlesAsync(key, game.Name, otherNames, igdb, ct);
-        var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct);
+        // Its dumps on other platforms that came out on this one, such as on the Wii U's Virtual Console.
+        var guests = await dumps.GuestTitlesAsync(key, found.Platforms, null, game.Name, otherNames, igdb, ct);
+        var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct, key, guests);
         return new CatalogueGamePage(game.Id, game.Name, game.Kind.ToString(), (game.OtherNames ?? []).Select(n => n.Name).ToList(), key,
             await PlatformNameAsync(key, ct), found.Platforms, SafeCoverPath(game.Id, game.Cover), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId,
@@ -57,7 +59,7 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         // One kept without a file of it, such as one starred, is linked to the DAT titles that are it now.
         if (titleIds.Count == 0 && await dumps.LinkAsync(ct, [editionId]) > 0)
             titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
-        var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct);
+        var (list, titles, datRegions) = await dumps.DumpsAsync(titleIds, ct, edition.Key, await dumps.GuestsAsync(editionId, ct));
         var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString(), edition.Key)).ToList();
         var files = (await identifier.FactsAsync(ct)).GroupBy(f => f.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);

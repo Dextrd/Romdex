@@ -82,28 +82,71 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
 
     /// <summary>
     /// The dumps of DAT titles, the ones your tiers want first, each with the title it's of; and the DATs' regions they're from.
+    /// On a platform, not those that came out on another, such as a DS game's <c>(Wii U Virtual Console)</c> dump, but
+    /// those of <paramref name="guests"/>, the game's titles on other platforms, that came out on this one.
     /// </summary>
     public async Task<(IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> Titles, IReadOnlyList<string> Regions)> DumpsAsync(
-        IReadOnlyCollection<Guid> titleIds, CancellationToken ct)
+        IReadOnlyCollection<Guid> titleIds, CancellationToken ct, string? platform = null, IReadOnlyCollection<Guid>? guests = null)
     {
         var dumps = new List<DumpView>();
         var preferred = new HashSet<Guid>();
         var titleOf = new Dictionary<Guid, Guid>();
-        if (titleIds.Count > 0)
+        var own = titleIds.ToHashSet();
+        var all = own.Concat(guests ?? []).ToHashSet();
+        if (all.Count > 0)
         {
-            var systemIds = await db.Titles.AsNoTracking().Where(t => titleIds.Contains(t.Id)).Select(t => t.SystemId).Distinct().ToListAsync(ct);
-            foreach (var systemId in systemIds)
-                if (await views.GetAsync(systemId, ct) is { } view)
-                    foreach (var title in titleIds.Select(view.ById.GetValueOrDefault).OfType<TitleView>())
-                    {
-                        dumps.AddRange(title.Dumps);
-                        foreach (var dump in title.Dumps)
-                            titleOf.TryAdd(dump.Id, title.Id);
-                        preferred.UnionWith(title.Dumps.Where(d => d.Release == title.Preferred.Release).Select(d => d.Id));
-                    }
+            var systems = await db.Titles.AsNoTracking().Where(t => all.Contains(t.Id)).Select(t => new { t.SystemId, t.System!.Name }).Distinct().ToListAsync(ct);
+            foreach (var system in systems)
+            {
+                if (await views.GetAsync(system.SystemId, ct) is not { } view)
+                    continue;
+                var source = KnownSystems.Find(system.Name)?.Short;
+                foreach (var title in all.Select(view.ById.GetValueOrDefault).OfType<TitleView>())
+                {
+                    var host = own.Contains(title.Id) ? null : platform;
+                    var listed = platform is null ? title.Dumps : title.Dumps.Where(d => VirtualConsole.HostOf(d.Name, source) == host).ToList();
+                    dumps.AddRange(listed);
+                    foreach (var dump in listed)
+                        titleOf.TryAdd(dump.Id, title.Id);
+                    preferred.UnionWith(listed.Where(d => d.Release == title.Preferred.Release).Select(d => d.Id));
+                }
+            }
         }
         var ordered = dumps.DistinctBy(d => d.Id).OrderBy(d => !preferred.Contains(d.Id)).ThenBy(d => d.Tier).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
         return (await Api.CatalogueEndpoints.DumpInfosAsync(db, ordered, preferred, ct), titleOf, ordered.SelectMany(d => d.Regions).ToList());
+    }
+
+    /// <summary>A kept game's DAT titles on its other platforms, as <see cref="GuestTitlesAsync"/> finds them for its edition.</summary>
+    public async Task<IReadOnlyList<Guid>> GuestsAsync(Guid editionId, CancellationToken ct)
+    {
+        var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
+            .Select(e => new
+            {
+                e.GameId, e.Platform!.Key, e.Game!.Name, e.Game.OtherNamesJson, Platforms = e.Game.Editions.Select(o => o.Platform!.Key).ToList(),
+                Igdb = e.Game.ExternalIds.Where(i => i.Scheme == "igdb").Select(i => i.Value).FirstOrDefault(),
+            })
+            .FirstOrDefaultAsync(ct);
+        return edition is null || !VirtualConsole.IsHost(edition.Key)
+            ? []
+            : await GuestTitlesAsync(edition.Key, edition.Platforms, edition.GameId, edition.Name, edition.OtherNamesJson, edition.Igdb, ct);
+    }
+
+    /// <summary>
+    /// A game's DAT titles on its other platforms, for a platform that sold other platforms' games, such as the Wii U's
+    /// Virtual Console: their dumps that came out on it are its own. Empty for any other platform.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> GuestTitlesAsync(string platform, IEnumerable<string> platforms, Guid? gameId, string name, string otherNamesJson,
+        string? igdb, CancellationToken ct)
+    {
+        if (!VirtualConsole.IsHost(platform))
+            return [];
+        var found = new HashSet<Guid>();
+        if (gameId is { } id)
+            found.UnionWith(await db.DatLinks.AsNoTracking().Where(l => l.Edition!.GameId == id && l.Edition.Platform!.Key != platform)
+                .Select(l => l.TitleId).ToListAsync(ct));
+        foreach (var other in platforms.Where(p => p != platform).Distinct(StringComparer.Ordinal))
+            found.UnionWith(await FindTitlesAsync(other, name, otherNamesJson, igdb, ct));
+        return [.. found];
     }
 
     /// <summary>
@@ -119,7 +162,7 @@ public sealed class EditionDumps(RomdexDbContext db, LibraryViewBuilder views)
         if (edition is null)
             return null;
         var titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
-        var (dumps, _, datRegions) = await DumpsAsync(titleIds, ct);
+        var (dumps, _, datRegions) = await DumpsAsync(titleIds, ct, edition.Key, await GuestsAsync(editionId, ct));
         var releases = edition.Releases.OrderBy(r => r.Date ?? "9999", StringComparer.Ordinal)
             .Select(r => new CatalogueGameRelease("", r.Region, r.Date, r.Status.ToString())).ToList();
         return new EditionDumpList(edition.Id, edition.GameId, edition.Key,

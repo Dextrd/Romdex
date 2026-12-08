@@ -47,7 +47,9 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     internal sealed record FileFacts(Guid Id, string Path, string Key, string? Platform, string Name, IReadOnlyList<string> Regions, IReadOnlyList<DatDump> Dats);
 
     /// <summary>A DAT's dump a file's hashes match, with its title's name as people write it, and its regions.</summary>
-    internal sealed record DatDump(Guid DumpId, Guid TitleId, string Name, string Title, IReadOnlyList<string> Regions);
+    /// <param name="Host">The platform it came out on when that's another than its DAT's, such as the Wii U for a DS game's
+    /// <c>(Wii U Virtual Console)</c> dump.</param>
+    internal sealed record DatDump(Guid DumpId, Guid TitleId, string Name, string Title, IReadOnlyList<string> Regions, string? Host = null);
 
     /// <summary>
     /// Links each file not yet linked that its name, or else its DAT, says the game and region of, asking the catalogue
@@ -126,16 +128,17 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         // Only where its name can't say: the game its DAT's dump is, in the dump's regions.
         async Task<CopyLink?> ByDatAsync(FileFacts file, string platform)
         {
-            foreach (var dump in file.Dats)
+            // A dump that came out on another platform is its game there, not the edition its DAT's title is.
+            foreach (var dump in file.Dats.Where(d => d.Host is null))
                 if (datLinks.TryGetValue(dump.TitleId, out var edition) && Coarse(dump.Regions).Count > 0)
                     return NewLink(file.Key, edition, dump.Regions, LinkMethod.Dat);
-            foreach (var dump in file.Dats.Where(d => Coarse(d.Regions).Count > 0).DistinctBy(d => d.TitleId))
+            foreach (var dump in file.Dats.Where(d => Coarse(d.Regions).Count > 0 && (d.Host ?? platform) == platform).DistinctBy(d => d.TitleId))
             {
                 var lookup = await LookupAsync(platform, dump.Title);
                 if (lookup.Result != NameLookupResult.Found || Pick(Candidates(lookup), dump.Regions) is not { } game
                     || await EditionOfAsync(game.Id, platform) is not { } edition)
                     continue;
-                if (!datLinks.ContainsKey(dump.TitleId))
+                if (dump.Host is null && !datLinks.ContainsKey(dump.TitleId))
                 {
                     db.DatLinks.Add(new DatLink { TitleId = dump.TitleId, EditionId = edition });
                     datLinks[dump.TitleId] = edition;
@@ -289,12 +292,15 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             .Select(g => new { g.Id, g.Name, g.OtherNamesJson, Igdb = g.ExternalIds.Where(i => i.Scheme == "igdb").Select(i => i.Value).FirstOrDefault() })
             .ToDictionaryAsync(g => g.Id, ct);
         var keys = links.Select(l => l.Link.Sha1).ToList();
+        var systemNames = await db.Systems.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);
         // What the DATs matched the bytes to, by the hashes they matched on, as they are or without their header.
         var dumps = (await db.LibraryMatches.AsNoTracking()
                 .Where(m => m.ManualMatchId == null && (keys.Contains(m.Content!.Sha1) || keys.Contains(m.Content.HeaderlessSha1!)))
-                .Select(m => new { m.Content!.Sha1, m.Content.HeaderlessSha1, DumpId = m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, m.DumpFile.Dump.Regions })
+                .Select(m => new { m.Content!.Sha1, m.Content.HeaderlessSha1, DumpId = m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, m.DumpFile.Dump.Regions, m.DumpFile.Dump.SystemId })
                 .ToListAsync(ct))
-            .SelectMany(m => new[] { (Key: m.Sha1, m.DumpId, m.TitleId, m.Name, m.Regions), (Key: m.HeaderlessSha1 ?? "", m.DumpId, m.TitleId, m.Name, m.Regions) })
+            // One that came out on another platform, such as on the Wii U's Virtual Console, isn't the edition its title is.
+            .Select(m => (m.Sha1, m.HeaderlessSha1, m.DumpId, m.TitleId, m.Name, m.Regions, Guest: VirtualConsole.HostOf(m.Name, KnownSystems.Find(systemNames.GetValueOrDefault(m.SystemId) ?? "")?.Short) is not null))
+            .SelectMany(m => new[] { (Key: m.Sha1, m.DumpId, m.TitleId, m.Name, m.Regions, m.Guest), (Key: m.HeaderlessSha1 ?? "", m.DumpId, m.TitleId, m.Name, m.Regions, m.Guest) })
             .Where(m => keys.Contains(m.Key)).Distinct().ToLookup(m => m.Key, StringComparer.Ordinal);
         var dumpIds = dumps.SelectMany(d => d.Select(x => x.DumpId)).Distinct().ToList();
         var titleIds = dumps.SelectMany(d => d.Select(x => x.TitleId)).Distinct().ToList();
@@ -308,7 +314,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             var game = games[gameId];
             var names = GameNames.Of(game.Name, game.OtherNamesJson);
             var known = dumps[link.Sha1].ToList();
-            var same = known.Where(d => datLinks.TryGetValue(d.TitleId, out var edition) ? edition == link.EditionId
+            var same = known.Where(d => !d.Guest && datLinks.TryGetValue(d.TitleId, out var edition) ? edition == link.EditionId
                     : names.Matches(DumpNames.Display(DumpNames.Parse(d.Name).Title)) || game.Igdb is not null && igdbOf.GetValueOrDefault(d.DumpId) == game.Igdb)
                 .ToList();
             var regions = link.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -761,10 +767,10 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var systems = await db.Systems.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.BiosForId }, ct);
         // The DATs' own matches, not links people made, with what each dump is.
         var datDumps = (await db.LibraryMatches.AsNoTracking().Where(m => m.ManualMatchId == null)
-                .Select(m => new { m.Content!.LibraryFileId, m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, Title = m.DumpFile.Dump.Title!.Name, m.DumpFile.Dump.Regions })
+                .Select(m => new { m.Content!.LibraryFileId, m.DumpFile!.DumpId, m.DumpFile.Dump!.TitleId, m.DumpFile.Dump.Name, Title = m.DumpFile.Dump.Title!.Name, m.DumpFile.Dump.Regions, m.DumpFile.Dump.SystemId })
                 .Distinct().ToListAsync(ct))
             .ToLookup(m => m.LibraryFileId, m => new DatDump(m.DumpId, m.TitleId, m.Name, DumpNames.Display(m.Title),
-                m.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+                m.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), VirtualConsole.HostOf(m.Name, PlatformOfDat(m.SystemId))));
 
         string? PlatformOfDat(Guid systemId) =>
             systems.TryGetValue(systemId, out var s) && s.BiosForId is null ? KnownSystems.Find(s.Name)?.Short : null;
@@ -814,8 +820,13 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             var (name, regions) = NameOf(file.Path);
             if (name.Length == 0)
                 continue;
-            facts.Add(new FileFacts(file.Id, file.Path, key, byFile.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions,
-                datDumps[file.Id].DistinctBy(d => d.DumpId).ToList()));
+            // One that came out on another platform, such as on the Wii U's Virtual Console, is that platform's release
+            // of the game, by its DAT's dump or else its own name.
+            var dats = datDumps[file.Id].DistinctBy(d => d.DumpId).ToList();
+            var platform = byFile.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path);
+            platform = dats.Select(d => d.Host).FirstOrDefault(h => h is not null)
+                       ?? (dats.Count == 0 ? VirtualConsole.HostOf(System.IO.Path.GetFileNameWithoutExtension(file.Path), platform) : null) ?? platform;
+            facts.Add(new FileFacts(file.Id, file.Path, key, platform, name, regions, dats));
         }
         return facts;
     }

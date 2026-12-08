@@ -414,7 +414,7 @@ public sealed class DownloadSignal
 /// without those only of regions never to be fetched, unless one of those is the dump asked for.
 /// </summary>
 public sealed class RetrievalTargets(RomdexDbContext db, Catalogue.Preferences preferences, LibraryEditions editions,
-    Catalogue.PlatformFormats formats)
+    Catalogue.PlatformFormats formats, Catalogue.EditionDumps editionDumps)
 {
     /// <summary>
     /// What the plugins are told to find for a game on a platform (contract 1.1): the game by its names and IDs, the
@@ -436,7 +436,13 @@ public sealed class RetrievalTargets(RomdexDbContext db, Catalogue.Preferences p
         var known = Catalogue.KnownSystems.All.FirstOrDefault(s => s.Short == platform.Key);
         var prefs = (await preferences.GetPlatformAsync(platform.Key, ct)).Preferences;
         var titleIds = await db.DatLinks.AsNoTracking().Where(l => l.EditionId == editionId).Select(l => l.TitleId).ToListAsync(ct);
-        var dumps = await db.Dumps.AsNoTracking().Include(d => d.Files).Where(d => titleIds.Contains(d.TitleId)).ToListAsync(ct);
+        // Not its dumps that came out on another platform, such as on the Wii U's Virtual Console; but on such a
+        // platform, its dumps on others that came out on it.
+        var guests = (await editionDumps.GuestsAsync(editionId, ct)).ToHashSet();
+        var systems = await db.Systems.AsNoTracking().ToDictionaryAsync(s => s.Id, s => Catalogue.KnownSystems.Find(s.Name)?.Short, ct);
+        var dumps = (await db.Dumps.AsNoTracking().Include(d => d.Files).Where(d => titleIds.Contains(d.TitleId) || guests.Contains(d.TitleId)).ToListAsync(ct))
+            .Where(d => Catalogue.VirtualConsole.HostOf(d.Name, systems.GetValueOrDefault(d.SystemId)) == (titleIds.Contains(d.TitleId) ? null : platform.Key))
+            .ToList();
         var wanted = dumpId is { } id ? dumps.FirstOrDefault(d => d.Id == id)?.Name : null;
         var ordered = dumps
             .Where(d => d.Name == wanted || (includeNever || prefs.TierOf(Split(d.Regions)) != RegionTier.Never) && Covers(d, regions))

@@ -121,7 +121,11 @@ what it's about and what reviewers gave it. Below them:
   earlier ones, with demos, betas, prototypes and the like. What you have is **Owned** and comes first, each copy
   **Verified** or **Unverified** where a verifier is on, or **Disagrees** where its hashes say it's something else, which
   [Review](review.md#matching) lists; a copy that's none of the listed ROMs, such as a translation, is listed on its
-  own. Each opens to its files and checksums.
+  own. Each opens to its files and checksums. A dump made for one platform that came out on another, such as a DS
+  game's *(Wii U Virtual Console)* dump, is listed on the platform it came out on, as is your copy of it: the Wii U's
+  Virtual Console, the Wii's and the 3DS's, and Nintendo Switch Online. A plain *(Virtual Console)* is the Wii's for
+  the NES, SNES, Nintendo 64, Mega Drive, Master System and PC Engine, and the 3DS's for the Game Boy, Game Boy
+  Color and Game Gear.
 - **Get** on one of the Roms gets that one: a dump by its name, then by the game's name in its regions; a region no
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
