@@ -94,40 +94,33 @@ public sealed class Filing(RomdexDbContext db)
     }
 
     /// <summary>
-    /// The storage formats that make sense for a system: CHD for discs, RVZ for GameCube and Wii, zip for cartridges, and
-    /// as they come for discs nothing plays from a CHD, such as the Xbox's and the PlayStation 3's.
+    /// The storage formats that make sense for a DAT's system: its platform's (see <see cref="FormatsForPlatformAsync"/>);
+    /// for a system Romdex doesn't know, discs where most of its DAT's files are disc images.
     /// </summary>
     public async Task<IReadOnlyList<StorageFormat>> FormatsForAsync(CatalogueSystem system, CancellationToken ct)
     {
-        if (KnownSystems.Find(system.Name)?.Formats is { } known)
-            return known;
+        if (KnownSystems.Find(system.Name) is { } known)
+            return Formats(known);
         var names = await db.DumpFiles.Where(f => f.Dump!.SystemId == system.Id).Select(f => f.Name).Take(200).ToListAsync(ct);
         var discs = names.Count > 0 && names.Count(n => DiscExtensions.Contains(Path.GetExtension(n), StringComparer.OrdinalIgnoreCase)) * 2 >= names.Count;
-        if (!discs)
-            return [StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip];
-        return IsDolphin(system.Name)
-            ? [StorageFormat.Keep, StorageFormat.Rvz]
-            : [StorageFormat.Keep, StorageFormat.Chd];
+        return !discs ? Cartridges : IsDolphin(system.Name) ? DolphinDiscs : Discs;
     }
 
-    /// <summary>The storage formats that make sense for a platform, as for its DATs' systems: the fewest any of them allows.</summary>
-    public async Task<IReadOnlyList<StorageFormat>> FormatsForPlatformAsync(KnownSystem platform, CancellationToken ct)
-    {
-        if (platform.Formats is { } known)
-            return known;
-        var systems = await db.Systems.AsNoTracking().Where(s => platform.Dats.Contains(s.Name)).ToListAsync(ct);
-        if (systems.Count == 0)
-            return IsDolphin(platform.Dats[0]) ? [StorageFormat.Keep, StorageFormat.Rvz] : [StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip];
-        IReadOnlyList<StorageFormat>? all = null;
-        foreach (var system in systems)
-        {
-            var formats = await FormatsForAsync(system, ct);
-            all = all is null ? formats : all.Intersect(formats).ToList();
-        }
-        return all!.Count > 0 ? all : [StorageFormat.Keep];
-    }
+    /// <summary>
+    /// The storage formats that make sense for a platform, built in: a disc platform's games are kept as they came or as
+    /// a CHD, or, for Dolphin's, an RVZ; any other's as they came, loose or zipped; and those nothing plays from a CHD,
+    /// as they came only. No verifier is needed.
+    /// </summary>
+    public Task<IReadOnlyList<StorageFormat>> FormatsForPlatformAsync(KnownSystem platform, CancellationToken ct) => Task.FromResult(Formats(platform));
+
+    private static IReadOnlyList<StorageFormat> Formats(KnownSystem platform) =>
+        platform.Formats ?? (!PlatformFiles.Of(platform.Short).Disc ? Cartridges : IsDolphin(platform.Dats[0]) ? DolphinDiscs : Discs);
+
+    private static readonly StorageFormat[] Cartridges = [StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip];
+    private static readonly StorageFormat[] Discs = [StorageFormat.Keep, StorageFormat.Chd];
+    private static readonly StorageFormat[] DolphinDiscs = [StorageFormat.Keep, StorageFormat.Rvz];
 
     // Dolphin's systems: their DATs list one iso per disc, which RVZ holds whole.
-    private static bool IsDolphin(string name) =>
+    internal static bool IsDolphin(string name) =>
         name.Contains("GameCube", StringComparison.OrdinalIgnoreCase) || name.EndsWith(" - Wii", StringComparison.OrdinalIgnoreCase);
 }

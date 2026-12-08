@@ -111,9 +111,7 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
         BiosSource? bios = null;
         if (found.Support.Bios is { Count: > 0 } need)
         {
-            var systemId = await db.Systems.AsNoTracking().Where(s => s.BiosForId == null && s.Name == datName).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
-            if (systemId is { } id && await views.GetAsync(id, ct) is { } view)
-                bios = await BiosAsync(view, need, Catalogue.DumpNames.Parse(Path.GetFileNameWithoutExtension(file.Path)).Regions, ct);
+            bios = await BiosAsync(need, Catalogue.DumpNames.Parse(Path.GetFileNameWithoutExtension(file.Path)).Regions, ct);
             if (bios is null && found.Support.BiosRequired)
                 return (null, $"It needs a BIOS, which the library doesn't have: {string.Join(" or ", need.Values.Distinct())}.");
         }
@@ -153,7 +151,7 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
         BiosSource? bios = null;
         if (found.Support.Bios is { Count: > 0 } need)
         {
-            bios = await BiosAsync(view, need, Split(dump.Regions), ct);
+            bios = await BiosAsync(need, Split(dump.Regions), ct);
             if (bios is null && found.Support.BiosRequired)
                 return (null, $"It needs a BIOS, which the library doesn't have: {string.Join(" or ", need.Values.Distinct())}.");
         }
@@ -161,12 +159,12 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
             await db.DatLinks.AsNoTracking().Where(l => l.TitleId == dump.TitleId).Select(l => (Guid?)l.EditionId).FirstOrDefaultAsync(ct) is { } edition ? $"editions/{edition}" : ""), null);
     }
 
-    /// <summary>What a system's player needs, for its page: the BIOS it looks for, and whether the library has one.</summary>
-    public async Task<BiosNeed?> BiosNeedAsync(SystemView view, CancellationToken ct)
+    /// <summary>What a platform's player needs, for its page: the BIOS it looks for, and whether the library has one.</summary>
+    public async Task<BiosNeed?> BiosNeedAsync(KnownSystem platform, CancellationToken ct)
     {
-        if (await players.ForAsync(SystemOf(view.Summary.Name), ct) is not { Support: { Bios: { Count: > 0 } need } support })
+        if (await players.ForAsync(new PlayerSystem(platform.Dats[0], platform.Short), ct) is not { Support: { Bios: { Count: > 0 } need } support })
             return null;
-        var ready = await BiosAsync(view, need, [], ct) is not null;
+        var ready = await BiosAsync(need, [], ct) is not null;
         return new BiosNeed(support.BiosRequired, need.Values.Distinct().ToList(), ready);
     }
 
@@ -200,18 +198,19 @@ public sealed class PlayService(RomdexDbContext db, LibraryViewBuilder views, St
     }
 
     // The library's BIOS for the player: one it knows by its MD5, of one of the game's regions if there is.
-    private async Task<BiosSource?> BiosAsync(SystemView view, IReadOnlyDictionary<string, string> need, IReadOnlyList<string> regions, CancellationToken ct)
+    // The BIOS the player looks for, by its MD5, from any file in the library with those bytes, whatever it's named and
+    // whether or not a verifier lists it: one of the game's regions first, by the file's name, then the player's order.
+    private async Task<BiosSource?> BiosAsync(IReadOnlyDictionary<string, string> need, IReadOnlyList<string> regions, CancellationToken ct)
     {
-        var owned = view.Bios.Where(b => b.Status == DumpStatus.Good).Select(b => b.Id).ToList();
         var known = need.Keys.Select(k => k.ToLowerInvariant()).ToList();
-        var places = await db.LibraryMatches.AsNoTracking()
-            .Where(m => owned.Contains(m.DumpFile!.DumpId) && known.Contains(m.DumpFile.Md5!))
-            .Select(m => new { m.DumpFile!.DumpId, m.DumpFile.Md5, m.Content!.File!.Path, m.Content.Entry, m.Content.File.Container })
+        var places = await db.LibraryContents.AsNoTracking()
+            .Where(c => known.Contains(c.Md5) && c.File!.HiddenAt == null)
+            .Select(c => new { c.Md5, c.File!.Path, c.Entry, c.File.Container })
             .ToListAsync(ct);
-        var regionsOf = view.Bios.ToDictionary(b => b.Id, b => b.Regions);
         var best = places.Where(p => p.Container is Container.Raw or Container.Zip or Container.SevenZip)
-            .OrderBy(p => regionsOf[p.DumpId].Any(regions.Contains) ? 0 : 1)
-            .ThenBy(p => known.IndexOf(p.Md5!))
+            .OrderBy(p => Catalogue.DumpNames.Parse(Path.GetFileNameWithoutExtension(p.Entry ?? p.Path)).Regions.Any(regions.Contains) ? 0 : 1)
+            .ThenBy(p => known.IndexOf(p.Md5))
+            .ThenBy(p => p.Path, StringComparer.Ordinal)
             .FirstOrDefault();
         return best is null ? null : new BiosSource(need.First(n => n.Key.Equals(best.Md5, StringComparison.OrdinalIgnoreCase)).Value, best.Path, best.Entry);
     }

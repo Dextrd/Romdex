@@ -1,6 +1,3 @@
-using Microsoft.EntityFrameworkCore;
-using Romdex.Core.Data;
-
 namespace Romdex.Core.Catalogue;
 
 /// <summary>
@@ -32,10 +29,11 @@ public sealed record CopyFormat(string Token, string Name, string[] Extensions, 
 
 /// <summary>
 /// The formats each platform's games are taken in, the most wanted first. Some are set here, for platforms whose games
-/// come in ways DATs don't list, such as the PS3's; the rest are what the verifiers' DATs list for it, with CHD for discs
-/// and RVZ for GameCube and Wii. A platform no DAT lists takes any file but a picture, a text or a web link.
+/// come in ways a file's extension doesn't say, such as the PS3's; the rest are its game files' extensions, built in
+/// (see <see cref="PlatformFiles"/>), with CHD for discs and RVZ for GameCube and Wii. A platform Romdex has none for
+/// takes any file but a picture, a text or a web link.
 /// </summary>
-public sealed class PlatformFormats(RomdexDbContext db)
+public sealed class PlatformFormats
 {
     private static readonly Dictionary<string, CopyFormat[]> Set = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -72,36 +70,34 @@ public sealed class PlatformFormats(RomdexDbContext db)
         ".log", ".sfv", ".md5", ".sha1", ".json", ".xml", ".dat", ".torrent", ".exe", ".lnk",
     };
 
-    private static readonly string[] Discs = [".cue", ".gdi", ".iso", ".chd", ".rvz", ".gcm", ".cdi", ".mds", ".ccd"];
+    /// <summary>The formats a platform's games are taken in, the most wanted first.</summary>
+    public Task<IReadOnlyList<CopyFormat>> ForAsync(KnownSystem platform, CancellationToken ct) => Task.FromResult(For(platform));
 
     /// <summary>The formats a platform's games are taken in, the most wanted first.</summary>
-    public async Task<IReadOnlyList<CopyFormat>> ForAsync(KnownSystem platform, CancellationToken ct)
+    public static IReadOnlyList<CopyFormat> For(KnownSystem platform)
     {
         if (Set.TryGetValue(platform.Short, out var set))
             return set;
-        var systems = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
-            .Where(s => KnownSystems.Find(s.Name) == platform).Select(s => s.Id).ToList();
-        var extensions = await db.DumpFiles.AsNoTracking().Where(f => systems.Contains(f.Dump!.SystemId)).Select(f => f.Name).Take(2000).ToListAsync(ct);
-        var seen = extensions.Select(n => Path.GetExtension(n).ToLowerInvariant()).Where(e => e.Length > 1)
-            .GroupBy(e => e).OrderByDescending(g => g.Count()).Select(g => g.Key).ToList();
-        if (seen.Count == 0)
+        var files = PlatformFiles.Of(platform.Short);
+        if (files.Extensions.Length == 0)
             return [new CopyFormat("any", "Any game file", [])];
         var formats = new List<CopyFormat>();
-        foreach (var extension in seen)
+        foreach (var extension in files.Extensions)
         {
             if (extension == ".cue")
                 formats.Add(new CopyFormat("cue+bin", "A cue sheet with its tracks", [".cue"], With: ".bin"));
-            else if (extension == ".bin" && seen.Contains(".cue"))
-                continue;
+            else if (extension == ".gdi")
+                formats.Add(new CopyFormat("gdi", "A GDI with its tracks", [".gdi"]));
             else
                 formats.Add(new CopyFormat(extension[1..], $"{extension[1..].ToUpperInvariant()} files", [extension]));
         }
-        if (seen.Any(Discs.Contains))
+        if (files.Disc)
         {
-            if (platform.Dats.Any(d => d.Contains("GameCube", StringComparison.OrdinalIgnoreCase) || d.EndsWith(" - Wii", StringComparison.Ordinal)))
-                formats.Add(new CopyFormat("rvz", "RVZ, as Dolphin keeps discs", [".rvz"]));
-            else
-                formats.Add(new CopyFormat("chd", "CHD", [".chd"]));
+            var kept = Downloads.Filing.IsDolphin(platform.Dats[0])
+                ? new CopyFormat("rvz", "RVZ, as Dolphin keeps discs", [".rvz"])
+                : new CopyFormat("chd", "CHD", [".chd"]);
+            formats.RemoveAll(f => f.Token == kept.Token);
+            formats.Add(kept);
         }
         return formats;
     }

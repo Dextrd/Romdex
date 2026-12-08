@@ -31,26 +31,30 @@ public static class CatalogueEndpoints
 
         api.MapGet("/platforms/{key}/bios", async (string key, LibraryViewBuilder views, RomdexDbContext db, PlayService play, CancellationToken ct) =>
             {
-                var systems = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
-                    .Where(s => string.Equals(KnownSystems.Find(s.Name)?.Short, key, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (systems.Count == 0)
+                if (KnownSystems.All.FirstOrDefault(s => string.Equals(s.Short, key, StringComparison.OrdinalIgnoreCase)) is not { } platform)
                     return Results.Ok(new BiosList([]));
+                // What the verifiers' DATs list, where there are some.
+                var systems = (await db.Systems.AsNoTracking().Where(s => s.BiosForId == null).Select(s => new { s.Id, s.Name }).ToListAsync(ct))
+                    .Where(s => KnownSystems.Find(s.Name) == platform).ToList();
                 var bios = new List<DumpView>();
-                BiosNeed? needed = null;
                 foreach (var system in systems)
-                {
-                    if (await views.GetAsync(system.Id, ct) is not { } view)
-                        continue;
-                    bios.AddRange(view.Bios);
-                    if (await play.BiosNeedAsync(view, ct) is { } need && (needed is null || !need.Ready))
-                        needed = need;
-                }
+                    if (await views.GetAsync(system.Id, ct) is { } view)
+                        bios.AddRange(view.Bios);
                 var ordered = bios.DistinctBy(d => d.Id).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase);
-                return Results.Ok(new BiosList(await DumpInfosAsync(db, ordered, null, ct), needed));
+                // What emulators look for by name, with the library's file of each name.
+                var named = new List<BiosFile>();
+                foreach (var name in PlatformFiles.Of(platform.Short).Bios ?? [])
+                {
+                    var exact = name.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+                    named.Add(new BiosFile(name, await db.LibraryFiles.AsNoTracking()
+                        .Where(f => f.HiddenAt == null && (EF.Functions.Like(f.Path, exact, @"\") || EF.Functions.Like(f.Path, "%/" + exact, @"\")))
+                        .OrderBy(f => f.Path).Select(f => f.Path).FirstOrDefaultAsync(ct)));
+                }
+                return Results.Ok(new BiosList(await DumpInfosAsync(db, ordered, null, ct), await play.BiosNeedAsync(platform, ct), named));
             })
             .WithTags("Library").WithName("ListPlatformBios")
-            .WithSummary("A platform's BIOS and firmware files, from its verifiers' DATs, which many of its games need to run, and the BIOS its "
-                         + "emulator in the browser looks for. Empty when no verifier lists the platform.")
+            .WithSummary("A platform's BIOS and firmware files: those its verifiers' DATs list, those emulators look for by name, with the library's "
+                         + "file of each, and the BIOS its emulator in the browser looks for, by its checksum. None needs a verifier.")
             .Produces<BiosList>();
 
         api.MapPost("/covers/status", async (string[] urls, RomdexDbContext db, CoverCache covers) =>

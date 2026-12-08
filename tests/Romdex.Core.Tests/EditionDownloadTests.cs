@@ -90,7 +90,8 @@ public sealed class EditionDownloadTests : IDisposable
         Assert.Equal("1", target.Game.Ids["igdb"]);
         Assert.Empty(target.Dumps);
         Assert.Equal([new TargetRelease("USA", "1990-04-01")], target.Releases);
-        Assert.Equal(["gb"], target.Formats);
+        // Its formats are built in, not read from a DAT.
+        Assert.Equal(["gb", "sgb"], target.Formats);
         Assert.False(target.VerifiedOnly);
 
         // Filed under the catalogue's name, with its own name's tags; what came beside it is left out.
@@ -263,7 +264,7 @@ public sealed class EditionDownloadTests : IDisposable
     [Fact]
     public void Formats_are_told_from_the_files_that_came()
     {
-        var ps3 = new PlatformFormats(null!);
+        var ps3 = new PlatformFormats();
         var formats = new[]
         {
             new CopyFormat("iso", "A disc image", [".iso"]),
@@ -277,6 +278,33 @@ public sealed class EditionDownloadTests : IDisposable
         Assert.Equal("any", PlatformFormats.Of([new CopyFormat("any", "Any", [])], ["game.bin", "notes.txt"])!.Token);
         Assert.Null(PlatformFormats.Of([new CopyFormat("any", "Any", [])], ["cover.jpg"]));
         Assert.NotNull(ps3);
+    }
+
+    [Fact]
+    public async Task Each_platform_s_formats_and_storage_are_built_in_without_a_verifier()
+    {
+        KnownSystem Platform(string shortName) => KnownSystems.All.Single(s => s.Short == shortName);
+
+        // A cartridge's extensions, the most wanted first.
+        Assert.Equal(["gb", "sgb"], PlatformFormats.For(Platform("GB")).Select(f => f.Token));
+        // A disc's cue sheet goes with its tracks, and a CHD is taken; Dolphin's discs are taken as an RVZ.
+        Assert.Equal(["cue+bin", "iso", "ccd", "img", "pbp", "chd"], PlatformFormats.For(Platform("PS1")).Select(f => f.Token));
+        Assert.Equal("rvz", PlatformFormats.For(Platform("GC"))[^1].Token);
+        Assert.Equal(["any"], PlatformFormats.For(Platform("XONE")).Select(f => f.Token));
+
+        // Kept as CHDs, as RVZs, or as cartridges are, without a DAT to say which they are.
+        var filing = new Filing(null!);
+        Assert.Equal([StorageFormat.Keep, StorageFormat.Chd], await filing.FormatsForPlatformAsync(Platform("PS2"), default));
+        Assert.Equal([StorageFormat.Keep, StorageFormat.Rvz], await filing.FormatsForPlatformAsync(Platform("Wii"), default));
+        Assert.Equal([StorageFormat.Keep, StorageFormat.Loose, StorageFormat.Zip], await filing.FormatsForPlatformAsync(Platform("GBA"), default));
+        Assert.Equal([StorageFormat.Keep], await filing.FormatsForPlatformAsync(Platform("PS3"), default));
+
+        // An extension only one platform's games have says the platform; one many have, or that's often something else, doesn't.
+        Assert.Equal("GBA", PlatformFiles.PlatformOf("misc/Kite.gba"));
+        Assert.Null(PlatformFiles.PlatformOf("misc/Kite.bin"));
+        Assert.Null(PlatformFiles.PlatformOf("README.md"));
+        Assert.True(PlatformFiles.IsBios("bios/SCPH5501.BIN"));
+        Assert.False(PlatformFiles.IsBios("psx/Kite Story (USA).bin"));
     }
 
     private async Task SetUpAsync()

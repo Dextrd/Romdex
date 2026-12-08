@@ -875,6 +875,24 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_s_extension_says_its_platform_where_only_one_has_it_and_a_BIOS_is_no_game()
+    {
+        // In folders whose names say nothing, with no DAT.
+        _dats.Put("stuff/Kite Story (USA).gba", [1]);
+        _dats.Put("stuff/Paper Plane (USA).bin", [2]);
+        _dats.Put("stuff/gba_bios.bin", [3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("24", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+
+        Assert.Equal(1, (await IdentifyAsync()).Linked);
+
+        Assert.Equal("GBA", (await _api.GetFileGameAsync(await FileAsync("stuff/Kite Story (USA).gba")))!.Platform);
+        // .bin is many platforms': it takes the folder's, which most of the files the extensions know say.
+        Assert.Equal("GBA", Assert.Single((await _api.GetGameReviewAsync()).Items, i => i.Path == "stuff/Paper Plane (USA).bin").Platform);
+        Assert.DoesNotContain((await _api.GetGameReviewAsync()).Items, i => i.Path == "stuff/gba_bios.bin");
+    }
+
+    [Fact]
     public async Task Without_a_verifier_nothing_is_said_to_be_verified_or_not()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);

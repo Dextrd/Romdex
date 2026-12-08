@@ -30,7 +30,9 @@ acceleration off, the player says so.
 ### BIOS files
 
 Some platforms need their console's BIOS, and some play better with it. Put BIOS files in the library as you would games. Romdex knows each one by its checksum, so it uses
-only a BIOS that's really what the emulator expects, and prefers one from the game's region. Without one, the
+only a BIOS that's really what the emulator expects, whatever the file is called and whether or not a verifier lists
+it, and prefers one from the game's region. A file named as a platform's BIOS is, such as `scph5501.bin`, is never
+taken for a game. A platform's page lists the BIOS files emulators look for on it, and which the library has. Without one, the
 PlayStation emulator plays with its own stand-in, which runs most games.
 
 ## Covers

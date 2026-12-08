@@ -122,6 +122,13 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   dumps only**, which is ignored until a verifier is on. Removing the last verifier no longer says Romdex
   can't tell what your files are: the catalogue still matches them.
 - API: the library's pages of games, a game's page and Review's summary have `verifiers`.
+- Each platform's formats, storage and BIOS files are built in rather than read from its verifiers' DATs: the
+  extensions of its games, the most wanted first, whether they're discs (kept as a CHD, or an RVZ for the GameCube
+  and Wii), and the names of its BIOS and firmware files. A file whose extension only one platform's games have, such
+  as `.gba`, is that platform's wherever it is, and says its folder's; a file named as a BIOS is never taken for a game.
+- The BIOS a game plays with in the browser is found by its checksum among all the library's files, whatever it's
+  called, without a verifier. A platform's page lists the BIOS files emulators look for there, and which the library
+  has; the API's `GET /platforms/{key}/bios` has `named`.
 - API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
   A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 

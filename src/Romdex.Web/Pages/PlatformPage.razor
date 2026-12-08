@@ -51,7 +51,7 @@ else
     }
 }
 
-@if (_bios is { } biosList && (biosList.Items.Count > 0 || biosList.Needed is not null))
+@if (_bios is { } biosList && (biosList.Items.Count > 0 || biosList.Needed is not null || biosList.Named is { Count: > 0 }))
 {
     var held = biosList.Items.Where(b => b.Status != DumpStatus.Missing).ToList();
     var missing = biosList.Items.Where(b => b.Status == DumpStatus.Missing).ToList();
@@ -74,7 +74,45 @@ else
             }
         </p>
     }
-    <p class="muted small">The BIOS and firmware the verifiers list for this platform. Emulators need some of them to start games.</p>
+    @if (biosList.Items.Count > 0)
+    {
+        <p class="muted small">The BIOS and firmware the verifiers list for this platform. Emulators need some of them to start games.</p>
+    }
+    else if (biosList.Named is { Count: > 0 } named)
+    {
+        var have = named.Where(b => b.Path is not null).ToList();
+        var lacking = named.Where(b => b.Path is null).ToList();
+        <p class="muted small">The BIOS and firmware files emulators look for on this platform, by name. Emulators need some of them to start games.</p>
+        @if (have.Count > 0)
+        {
+            <div class="card">
+                <table class="table">
+                    <tbody>
+                        @foreach (var file in have)
+                        {
+                            <tr><td>@file.Name</td><td class="muted small">@file.Path</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (lacking.Count > 0)
+        {
+            <details>
+                <summary>Not in the library (@lacking.Count)</summary>
+                <div class="card">
+                    <table class="table">
+                        <tbody>
+                            @foreach (var file in lacking)
+                            {
+                                <tr><td>@file.Name</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        }
+    }
     @if (held.Count > 0)
     {
         <div class="card">

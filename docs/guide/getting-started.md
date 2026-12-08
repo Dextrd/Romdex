@@ -56,7 +56,9 @@ each was made. On the same date, the verifier first in order wins, which is the 
 ## Platforms
 
 These Romdex knows by name, so they get short names in lists, such as PS2, folders in each
-[library layout](downloads-and-filing.md#the-librarys-layout) and the storage formats that suit them:
+[library layout](downloads-and-filing.md#the-librarys-layout), the storage formats that suit them, the formats their
+games come in, and their BIOS files' names, all built in. A file whose extension only one platform's games have, such
+as `.gba`, is taken to be that platform's wherever it is:
 
 | Maker | Platforms | Verifiers' DATs from |
 |---|---|---|

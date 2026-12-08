@@ -267,8 +267,15 @@ public sealed record DumpFileInfo(string Name, long Size, string? Crc32, string?
 public sealed record LibraryPlace(Guid FileId, string Path, string? Entry, Guid? LinkId = null);
 
 /// <summary>A platform's BIOS and firmware.</summary>
+/// <param name="Items">Those its verifiers' DATs list; empty without one.</param>
 /// <param name="Needed">What the platform's emulator looks for, when it plays in the browser and uses a BIOS.</param>
-public sealed record BiosList(IReadOnlyList<DumpInfo> Items, BiosNeed? Needed = null);
+/// <param name="Named">Those emulators look for by name, built into Romdex, each with the library's file of that name.</param>
+public sealed record BiosList(IReadOnlyList<DumpInfo> Items, BiosNeed? Needed = null, IReadOnlyList<BiosFile>? Named = null);
+
+/// <summary>A BIOS or firmware file as emulators name it.</summary>
+/// <param name="Name">Its name, such as <c>scph5501.bin</c>.</param>
+/// <param name="Path">The library's file of that name, relative to the library; null when it has none.</param>
+public sealed record BiosFile(string Name, string? Path);
 
 /// <summary>Which files a scan matches again, as well as new and changed ones.</summary>
 public enum Rematch

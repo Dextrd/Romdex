@@ -55,8 +55,10 @@ rest. The old Downloads page's links go there.
 
 ## Formats
 
-Each platform takes its games in the formats its DATs list, with CHD for CD and DVD systems and RVZ for GameCube and
-Wii; a platform no DAT lists takes any file but a picture, a text or a web link. Some take formats of their own:
+Each platform takes its games in the formats Romdex knows its games come in, such as `.gba` for the Game Boy Advance or
+a cue sheet with its tracks for the PlayStation, with CHD for CD and DVD systems and RVZ for GameCube and Wii. These
+are built in, so no verifier is needed; a platform Romdex has none for, such as the Xbox One, takes any file but a
+picture, a text or a web link. Some take formats of their own:
 
 | Platform | Formats, the most wanted first |
 |---|---|

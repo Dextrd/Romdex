@@ -745,14 +745,16 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
 
     /// <summary>
     /// Every file the library can identify: read, not hidden, and not a BIOS. Each with its key, its platform (by its
-    /// DAT's system, else by the files around it, else by its folders' names), and its name and regions.
+    /// DAT's system, else by its extension where only one platform has it, else by the files around it, else by its
+    /// folders' names), and its name and regions.
     /// </summary>
     internal async Task<IReadOnlyList<FileFacts>> FactsAsync(CancellationToken ct)
     {
         var files = await db.LibraryFiles.AsNoTracking().Where(f => f.HiddenAt == null && f.Error == null && f.HashedAt != null)
             .Select(f => new { f.Id, f.Path }).ToListAsync(ct);
-        var keys = (await db.LibraryContents.AsNoTracking().Select(c => new { c.LibraryFileId, c.Sha1, c.Size }).ToListAsync(ct))
-            .GroupBy(c => c.LibraryFileId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.Size).ThenBy(c => c.Sha1, StringComparer.Ordinal).First().Sha1);
+        var largest = (await db.LibraryContents.AsNoTracking().Select(c => new { c.LibraryFileId, c.Sha1, c.Size, c.Entry }).ToListAsync(ct))
+            .GroupBy(c => c.LibraryFileId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.Size).ThenBy(c => c.Sha1, StringComparer.Ordinal).First());
+        var keys = largest.ToDictionary(c => c.Key, c => c.Value.Sha1);
         var matched = (await db.LibraryMatches.AsNoTracking()
                 .Select(m => new { m.Content!.LibraryFileId, System = m.DumpFile!.Dump!.SystemId, m.DumpFile.Dump.Kinds }).Distinct().ToListAsync(ct))
             .ToLookup(m => m.LibraryFileId);
@@ -767,15 +769,20 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         string? PlatformOfDat(Guid systemId) =>
             systems.TryGetValue(systemId, out var s) && s.BiosForId is null ? KnownSystems.Find(s.Name)?.Short : null;
 
-        // A file's platform by its DAT, and each folder's by most of the files in it a DAT knows.
-        var byDat = new Dictionary<Guid, string>();
+        // A file's platform by its extension, where only one platform's games have it, such as .gba, inside an archive by
+        // its largest file's; it's no BIOS's.
+        string? PlatformOfExtension(Guid fileId, string path) =>
+            PlatformFiles.PlatformOf(path) ?? (largest.GetValueOrDefault(fileId)?.Entry is { } entry ? PlatformFiles.PlatformOf(entry) : null);
+
+        // A file's platform by its DAT, else by its extension; and each folder's by most of the files in it either says.
+        var byFile = new Dictionary<Guid, string>();
         var folders = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         foreach (var file in files)
         {
             var dumps = matched[file.Id].ToList();
-            if (dumps.Count == 0 || dumps.Select(d => PlatformOfDat(d.System)).OfType<string>().FirstOrDefault() is not { } platform)
+            if ((dumps.Select(d => PlatformOfDat(d.System)).OfType<string>().FirstOrDefault() ?? PlatformOfExtension(file.Id, file.Path)) is not { } platform)
                 continue;
-            byDat[file.Id] = platform;
+            byFile[file.Id] = platform;
             for (var folder = Folder(file.Path); folder is not null; folder = Folder(folder))
             {
                 var counts = folders.TryGetValue(folder, out var c) ? c : folders[folder] = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -800,12 +807,14 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         {
             if (!keys.TryGetValue(file.Id, out var key))
                 continue;
-            if (matched[file.Id].Any(m => (m.Kinds & DumpKinds.Bios) != 0 || systems.TryGetValue(m.System, out var s) && s.BiosForId is not null))
+            // A BIOS, by its DAT or by its name as emulators look for it, is no game.
+            if (matched[file.Id].Any(m => (m.Kinds & DumpKinds.Bios) != 0 || systems.TryGetValue(m.System, out var s) && s.BiosForId is not null)
+                || PlatformFiles.IsBios(file.Path) || largest.GetValueOrDefault(file.Id)?.Entry is { } inside && PlatformFiles.IsBios(inside))
                 continue;
             var (name, regions) = NameOf(file.Path);
             if (name.Length == 0)
                 continue;
-            facts.Add(new FileFacts(file.Id, file.Path, key, byDat.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions,
+            facts.Add(new FileFacts(file.Id, file.Path, key, byFile.GetValueOrDefault(file.Id) ?? PlatformOfFolder(file.Path), name, regions,
                 datDumps[file.Id].DistinctBy(d => d.DumpId).ToList()));
         }
         return facts;

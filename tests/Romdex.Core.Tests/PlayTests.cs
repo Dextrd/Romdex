@@ -157,6 +157,25 @@ public sealed class PlayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_platform_s_BIOS_is_found_by_its_checksum_and_its_name_without_a_verifier()
+    {
+        // No DAT lists the Game Boy Advance; its core knows its BIOS by its checksum.
+        byte[] bios = [0x0B, 0x10, 0x05];
+        Cores.Register("Nintendo - Game Boy Advance", new EmulatorCore("gba", new CoreBios(false, new Dictionary<string, string> { [Md5(bios)] = "gba_bios.bin" })));
+        _dats.Put("system/my bios.bin", bios);
+        _dats.Put("gba/gba_bios.bin", [9, 9]);
+        await SetUpAsync();
+
+        var list = await _api.ListPlatformBiosAsync("GBA");
+
+        Assert.Empty(list.Items);
+        // Its bytes, whatever the file's called.
+        Assert.True(list.Needed!.Ready);
+        // And by name, as emulators look for it.
+        Assert.Equal(new BiosFile("gba_bios.bin", "gba/gba_bios.bin"), Assert.Single(list.Named!));
+    }
+
+    [Fact]
     public async Task Covers_come_from_metadata_plugins_and_stay()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
