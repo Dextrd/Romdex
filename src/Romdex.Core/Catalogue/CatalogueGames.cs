@@ -224,7 +224,8 @@ public sealed class CatalogueGames
     /// Looks up again each kept game not looked up within <see cref="LookUpEvery"/>, oldest first, and reads the
     /// catalogue's platforms again if they're due. A catalogue that can't answer stops it; the rest wait for next time.
     /// </summary>
-    public async Task<RefreshResult> RefreshAsync(IProgress<int>? progress, CancellationToken ct)
+    /// <param name="all">Whether to look up every kept game, as when someone asks, not only those due.</param>
+    public async Task<RefreshResult> RefreshAsync(IProgress<int>? progress, CancellationToken ct, bool all = false)
     {
         if (await PluginAsync(ct) is not { } plugin)
             return new RefreshResult(0, 0);
@@ -232,7 +233,7 @@ public sealed class CatalogueGames
         try
         {
             await PairPlatformsAsync(plugin, ct);
-            var due = DateTime.UtcNow - LookUpEvery;
+            var due = all ? DateTime.MaxValue : DateTime.UtcNow - LookUpEvery;
             var ids = await db.Games.AsNoTracking().Where(g => g.Scheme == plugin.Scheme && !g.Local && g.LookedUpAt < due)
                 .OrderBy(g => g.LookedUpAt).Select(g => g.SourceId).ToListAsync(ct);
             foreach (var id in ids)
@@ -399,16 +400,20 @@ public sealed class CatalogueGames
 }
 
 /// <summary>
-/// Looks the kept games up again in the catalogue, those not looked up in 30 days, and reads its platforms again when
-/// they're due. Follows each verifier update. A catalogue that can't answer stops it; the rest wait for next time.
+/// Looks the kept games up again in the catalogue, those not looked up in 30 days or, asked for from the Scan menu, all
+/// of them; and reads its platforms again when they're due. Follows each matching of games. A catalogue that can't
+/// answer stops it; the rest wait for next time.
 /// </summary>
 public sealed class CatalogueGamesRefreshTask(CatalogueGames games) : ITaskHandler
 {
     public const string TaskKind = "catalogue-games-refresh";
 
+    /// <summary>The payload that looks up every kept game, not only those due.</summary>
+    public const string All = "all";
+
     public string Kind => TaskKind;
 
-    public string Title(string? payload) => "Catalogue look-ups";
+    public string Title(string? payload) => "Updating the catalogue";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {
@@ -417,7 +422,7 @@ public sealed class CatalogueGamesRefreshTask(CatalogueGames games) : ITaskHandl
             progress.Report("No catalogue plugin is on");
             return;
         }
-        var result = await games.RefreshAsync(new Progress<int>(n => progress.Report($"{n:N0} games looked up again")), ct);
+        var result = await games.RefreshAsync(new Progress<int>(n => progress.Report($"{n:N0} games looked up again")), ct, all: task.PayloadJson == All);
         progress.Report($"{result.LookedUp:N0} games looked up again" + (result.Gone > 0 ? $", {result.Gone:N0} the catalogue no longer has" : "")
                         + (result.Error is { } error ? $"; stopped: {error}" : ""));
     }

@@ -147,10 +147,15 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal(1, result.Asked);
         Assert.Equal("11", (await _api.GetFileGameAsync(await FileAsync("ps2/Kingdom Kites (Japan).iso")))!.CatalogueId);
         Assert.Equal("10", (await _api.GetFileGameAsync(await FileAsync("ps2/Kingdom Kites (USA).iso")))!.CatalogueId);
-        // No region to go by: both games are suggestions.
+        // No region to go by: either game may be it, so the one suggested is less than sure.
         var unknown = Assert.Single((await _api.GetGameReviewAsync()).Items);
         Assert.Equal("ps2/Kingdom Kites.iso", unknown.Path);
-        Assert.Equal(["10", "11"], unknown.Suggestions.Select(s => s.CatalogueId).Order());
+        Assert.Empty(unknown.Regions);
+        var suggested = unknown.Suggestion!;
+        Assert.Contains(suggested.CatalogueId, new[] { "10", "11" });
+        Assert.True(suggested.Exact);
+        Assert.Equal(0.85, suggested.Confidence);
+        Assert.Equal($"api/v1/catalogue/games/{suggested.CatalogueId}/cover", suggested.Cover);
     }
 
     [Fact]
@@ -165,7 +170,11 @@ public sealed class LibraryIdentifierTests : IDisposable
 
         var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
         Assert.Equal(("GB", "Kite Stry"), (item.Platform, item.Name));
-        Assert.All(item.Suggestions, s => Assert.False(s.Exact));
+        // The nearest name is the one suggested, by how alike they are.
+        Assert.Equal(["USA"], item.Regions);
+        var suggestion = item.Suggestion!;
+        Assert.Equal(("1", false), (suggestion.CatalogueId, suggestion.Exact));
+        Assert.InRange(suggestion.Confidence, 0.6, 0.85);
 
         var linked = await _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("2", "GB"));
         Assert.Equal(("Kite Story 2", "Person", "Unchecked"), (linked.Name, linked.Method, linked.Check));
@@ -274,7 +283,7 @@ public sealed class LibraryIdentifierTests : IDisposable
 
         Assert.Equal(0, (await IdentifyAsync()).Linked);
         var item = Assert.Single((await _api.GetGameReviewAsync()).Items);
-        Assert.Equal("1", Assert.Single(item.Suggestions).CatalogueId);
+        Assert.Equal(("1", 1.0), (item.Suggestion!.CatalogueId, item.Suggestion.Confidence));
 
         // A DAT's region falls under the catalogue's.
         var france = await _api.LinkFileGameAsync(item.FileId, new LinkFileRequest("1", "GB", "France"));
@@ -641,6 +650,55 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     [Fact]
+    public async Task Matching_everything_again_starts_afresh_but_for_what_people_matched()
+    {
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        _dats.Put("gb/Cloud Garden (Europe).gb", [4, 5, 6]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica)), Game("2", "Cloud Garden", R("33", CatalogueRegions.Europe)),
+            Game("3", "Cloud Garden Deluxe", R("33", CatalogueRegions.Europe))];
+        await ScanAsync();
+        Assert.Equal(2, (await IdentifyAsync()).Linked);
+        var garden = await FileAsync("gb/Cloud Garden (Europe).gb");
+        await _api.LinkFileGameAsync(garden, new LinkFileRequest("3", "GB", "Europe"));
+
+        // A plain pass asks nothing again; matching unmatched files asks only about names that found nothing.
+        Assert.Equal((0, 0), ((await IdentifyAsync()).Asked, (await IdentifyAsync(retry: true)).Asked));
+        // A catalogue that can't answer leaves every match as it was.
+        _catalogue.Busy = true;
+        Assert.NotNull((await IdentifyAsync(everything: true)).Error);
+        Assert.Equal("1", (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (USA).gb")))!.CatalogueId);
+        _catalogue.Busy = false;
+        // Everything again: the name is asked about afresh and matched again; what someone said stays.
+        var again = await IdentifyAsync(everything: true);
+        Assert.Equal((1, 1), (again.Asked, again.Linked));
+        var kite = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (USA).gb")))!;
+        Assert.Equal(("1", "Name"), (kite.CatalogueId, kite.Method));
+        var kept = (await _api.GetFileGameAsync(garden))!;
+        Assert.Equal(("3", "Person"), (kept.CatalogueId, kept.Method));
+    }
+
+    [Fact]
+    public async Task A_scan_can_match_unmatched_files_or_everything_again()
+    {
+        Assert.Equal("Library scan", (await _api.ScanLibraryAsync()).Title);
+        Assert.Equal("Library scan · matching unmatched files again", (await _api.ScanLibraryAsync(Rematch.Unmatched)).Title);
+        Assert.Equal("Library scan · matching everything again", (await _api.ScanLibraryAsync(Rematch.All)).Title);
+    }
+
+    [Fact]
+    public async Task Nothing_kept_by_DAT_game_means_nothing_to_move()
+    {
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+        await IdentifyAsync();
+
+        // A library from before the catalogue has things to move; a fresh one has none, so the task never runs.
+        await using var scope = _factory.Services.CreateAsyncScope();
+        Assert.False(await scope.ServiceProvider.GetRequiredService<CatalogueMigration>().DueAsync(default));
+    }
+
+    [Fact]
     public async Task A_busy_catalogue_stops_identifying_and_the_rest_wait()
     {
         _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
@@ -656,10 +714,10 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal(1, (await IdentifyAsync()).Linked);
     }
 
-    private async Task<LibraryIdentifier.Result> IdentifyAsync(bool retry = false)
+    private async Task<LibraryIdentifier.Result> IdentifyAsync(bool retry = false, bool everything = false)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<LibraryIdentifier>().IdentifyAsync(null, default, retry);
+        return await scope.ServiceProvider.GetRequiredService<LibraryIdentifier>().IdentifyAsync(null, default, retry, everything);
     }
 
     private async Task<Guid> FileAsync(string path)

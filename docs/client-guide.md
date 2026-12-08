@@ -108,10 +108,12 @@ that will do, and those never to fetch. They decide which regions Get asks for a
 | `GET /library/platforms` | Each platform you have games on, with how many, and how many a verifier vouches for a copy of |
 | `GET /library/editions` | The games you have, on each platform: filter by `platform`, `q` or `starred`, page with `skip` and `take` |
 | `GET /library/files/{id}/game` | The game a file is linked to, how, and whether the verifiers agree; `PUT` links it by hand (`review`) |
-| `POST /library/scan` | Hash what's new or changed (`scan`). Asking while one is queued returns that one |
+| `POST /library/scan` | Read and hash what's new or changed, check it against the verifiers and match its games (`scan`). Body `{ "rematch": "unmatched" }` matches files no game was found for again too, `"all"` every file but those matched by hand or by a fetch. Asking while the same scan is queued returns that one |
+| `GET /review/games` | Files with no game, or whose hashes disagree (`contradicted=true`): each with its one suggestion, with its cover and `confidence` from 0 to 1, and the regions its name says |
+| `POST /catalogue/update` | Look every kept game up again in the catalogue (`scan`); each is by itself every 30 days |
 
-After each scan, each file is linked to its game in the catalogue by its name, on its platform, and the verifiers
-check the link by its hashes. A scan hashes each file once; later scans only hash what's new or changed. Romdex only reads the library: every
+Each scan, after reading, matches each file to its game in the catalogue by its name, on its platform, and the
+verifiers check the match by its hashes. A scan hashes each file once; later scans only hash what's new or changed. Romdex only reads the library: every
 change to it goes through Downloads and the igir worker.
 
 ## Downloads

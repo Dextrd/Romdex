@@ -203,6 +203,14 @@ public sealed class RomdexClient(HttpClient http)
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }
 
+    /// <summary>Has every kept game looked up again in the catalogue, as a task.</summary>
+    public async Task<TaskInfo> UpdateCatalogueAsync(CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"{Api}/catalogue/update", null, ct);
+        await EnsureAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
+    }
+
     /// <summary>A game on one platform: the DATs' dumps of it, and the catalogue's releases; null when there's no such edition.</summary>
     public async Task<EditionDumpList?> GetEditionDumpsAsync(Guid editionId, CancellationToken ct = default)
     {
@@ -316,9 +324,9 @@ public sealed class RomdexClient(HttpClient http)
     /// <summary>Looks up covers for every game in the library without a fresh one, as a task.</summary>
     public Task<TaskInfo> LookUpCoversAsync(CancellationToken ct = default) => PostForAsync<TaskInfo>($"{Api}/library/covers", null, ct);
 
-    public async Task<TaskInfo> ScanLibraryAsync(CancellationToken ct = default)
+    public async Task<TaskInfo> ScanLibraryAsync(Rematch rematch = Rematch.None, CancellationToken ct = default)
     {
-        using var response = await http.PostAsync($"{Api}/library/scan", null, ct);
+        using var response = await http.PostAsJsonAsync($"{Api}/library/scan", new ScanLibrary(rematch), RomdexJson.Options, ct);
         await EnsureAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<TaskInfo>(RomdexJson.Options, ct))!;
     }

@@ -262,6 +262,22 @@ public sealed record LibraryPlace(Guid FileId, string Path, string? Entry, Guid?
 /// <param name="Needed">What the platform's emulator looks for, when it plays in the browser and uses a BIOS.</param>
 public sealed record BiosList(IReadOnlyList<DumpInfo> Items, BiosNeed? Needed = null);
 
+/// <summary>Which files a scan matches again, as well as new and changed ones.</summary>
+public enum Rematch
+{
+    /// <summary>Only new and changed files.</summary>
+    None,
+
+    /// <summary>Files no game was found for, deferred ones too: the catalogue is asked about their names again now.</summary>
+    Unmatched,
+
+    /// <summary>Every file, except ones you linked yourself and ones a fetch brought: their names are looked up afresh.</summary>
+    All,
+}
+
+/// <summary>Body of <c>POST /library/scan</c>.</summary>
+public sealed record ScanLibrary(Rematch Rematch = Rematch.None);
+
 /// <summary>What the library holds, in total.</summary>
 /// <param name="Unknown">Files, and files inside archives, that match nothing.</param>
 /// <param name="Unreadable">Files that couldn't be read, such as damaged archives.</param>
@@ -392,18 +408,25 @@ public sealed record LibraryGamesSummary(string? Plugin, int Files, int Linked, 
 public sealed record LinkedGame(Guid GameId, string CatalogueId, string Name, string Platform, string Method, string Check, string? CheckedAs, Guid EditionId,
     IReadOnlyList<string> Regions, IReadOnlyList<string> DatRegions);
 
-/// <summary>A game a file might be, by its name.</summary>
+/// <summary>The game a file most likely is, by its name.</summary>
 /// <param name="CatalogueId">The catalogue's ID for it.</param>
 /// <param name="Exact">Named as the file is, or that's one of its other names.</param>
 /// <param name="Regions">Where it came out on the file's platform, such as <c>japan</c>.</param>
-public sealed record GameSuggestion(string CatalogueId, string Name, bool Exact, IReadOnlyList<string> Regions);
+/// <param name="Confidence">
+/// How sure Romdex is, from 0 to 1: how near the file's name is to the game's, whether it came out on the file's
+/// platform, and whether in a region the file's name has.
+/// </param>
+/// <param name="Cover">Where its cover is, relative to the app's base: 404 there when the catalogue has none.</param>
+public sealed record GameSuggestion(string CatalogueId, string Name, bool Exact, IReadOnlyList<string> Regions, double Confidence, string? Cover);
 
 /// <summary>A library file Review lists for its game: one with no game, or one its hashes say is another.</summary>
 /// <param name="Platform">Its platform's short name, by its DAT, the files around it or its folders; null when nothing says.</param>
 /// <param name="Name">The name it was searched for by.</param>
 /// <param name="Linked">The game it's linked to, for a contradicted link.</param>
-/// <param name="Suggestions">Games it might be, best first; for a contradicted link, the games named as the hashes say.</param>
-public sealed record GameReviewFile(Guid FileId, string Path, string? Platform, string Name, LinkedGame? Linked, IReadOnlyList<GameSuggestion> Suggestions);
+/// <param name="Suggestion">The game it most likely is; null when its name found nothing like it.</param>
+/// <param name="Regions">The regions its name's tags say, such as <c>Europe</c> or <c>France</c>, as the DATs write them; empty when none.</param>
+public sealed record GameReviewFile(Guid FileId, string Path, string? Platform, string Name, LinkedGame? Linked, GameSuggestion? Suggestion,
+    IReadOnlyList<string> Regions);
 
 /// <summary>A page of files Review lists for their game.</summary>
 public sealed record GameReviewPage(IReadOnlyList<GameReviewFile> Items, int Total);

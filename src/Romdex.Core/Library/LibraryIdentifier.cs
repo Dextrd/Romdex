@@ -55,7 +55,12 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
     /// wait for next time.
     /// </summary>
     /// <param name="retry">Whether to ask again now about names that found nothing to link, as when someone asks.</param>
-    public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct, bool retry = false)
+    /// <param name="everything">
+    /// Whether to match every file again from scratch: every name is asked about afresh, and the links Romdex made by name
+    /// or by DAT are made again from what the catalogue says, each once it has answered. Those someone made, and those a
+    /// fetch made, stay.
+    /// </param>
+    public async Task<Result> IdentifyAsync(IProgress<string>? progress, CancellationToken ct, bool retry = false, bool everything = false)
     {
         if (await catalogue.PluginAsync(ct) is not { } plugin)
             return new Result(0, 0, 0);
@@ -65,20 +70,27 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         // The DATs' titles that are kept games, for DATs added or updated since.
         await dats.LinkAsync(ct);
         var datLinks = await db.DatLinks.AsNoTracking().ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);
-        var linked = (await db.CopyLinks.AsNoTracking().Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        // Matching everything again, the links Romdex made are made afresh: each stays until the catalogue has answered for
+        // its file, so a catalogue that can't answer leaves them as they were.
+        var again = everything
+            ? (await db.CopyLinks.AsNoTracking().Where(l => l.Method == LinkMethod.Name || l.Method == LinkMethod.Dat).Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal)
+            : [];
+        var linked = (await db.CopyLinks.AsNoTracking().Select(l => l.Sha1).ToListAsync(ct)).Where(k => !again.Contains(k)).ToHashSet(StringComparer.Ordinal);
         var files = (await FactsAsync(ct)).Where(f => !linked.Contains(f.Key)).ToList();
         var lookups = await db.NameLookups.Where(l => l.Scheme == plugin.Scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
         var editions = new Dictionary<(string, string), Guid?>();
+        var askedNow = new HashSet<(string, string)>();
         int linkedNow = 0, asked = 0, done = 0;
         string? error = null;
 
         async Task<NameLookup> LookupAsync(string platform, string name)
         {
             var key = (platform, Games.Key(name));
-            if (!lookups.TryGetValue(key, out var lookup)
+            if (!lookups.TryGetValue(key, out var lookup) || everything && !askedNow.Contains(key)
                 || lookup.Result != NameLookupResult.Found && (retry || DateTime.UtcNow - lookup.LookedUpAt > AskAgain))
             {
                 lookups[key] = lookup = await LookUpAsync(plugin.Scheme, platform, key.Item2, name, lookup, ct);
+                askedNow.Add(key);
                 asked++;
             }
             return lookup;
@@ -142,11 +154,16 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
                     await LookupAsync("", group.First().Name);
                 else
                     foreach (var file in group)
-                        if ((await ByNameAsync(file, group.Key.Platform) ?? await ByDatAsync(file, group.Key.Platform)) is { } link && linked.Add(link.Sha1))
+                    {
+                        var link = await ByNameAsync(file, group.Key.Platform) ?? await ByDatAsync(file, group.Key.Platform);
+                        if (again.Remove(file.Key))
+                            await db.CopyLinks.Where(l => l.Sha1 == file.Key).ExecuteDeleteAsync(ct);
+                        if (link is not null && linked.Add(link.Sha1))
                         {
                             db.CopyLinks.Add(link);
                             linkedNow++;
                         }
+                    }
                 await db.SaveChangesAsync(ct);
                 done += group.Count();
                 progress?.Report($"{done:N0} of {files.Count:N0} files looked at, {linkedNow:N0} linked");
@@ -316,10 +333,71 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
         var scheme = (await catalogue.PluginAsync(ct))?.Scheme;
         var lookups = scheme is null ? [] : await db.NameLookups.AsNoTracking().Where(l => l.Scheme == scheme).ToDictionaryAsync(l => (l.Platform, l.Key), ct);
         var items = page.Select(f => new Romdex.Client.GameReviewFile(f.Id, f.Path, f.Platform, f.Name, linked.GetValueOrDefault(f.Key),
-                (lookups.GetValueOrDefault((f.Platform ?? "", Games.Key(f.Name))) is { } lookup ? Candidates(lookup) : [])
-                .Select(c => new Romdex.Client.GameSuggestion(c.Id, c.Name, c.Exact, c.Regions)).ToList()))
+                Suggest(f, lookups.GetValueOrDefault((f.Platform ?? "", Games.Key(f.Name))) is { } lookup ? Candidates(lookup) : []),
+                f.Regions.Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase).ToList()))
             .ToList();
         return new Romdex.Client.GameReviewPage(items, listed.Count);
+    }
+
+    // The game a file most likely is, of those its name found, with how sure that is; null when it found none.
+    private static Romdex.Client.GameSuggestion? Suggest(FileFacts file, IReadOnlyList<NameCandidate> candidates)
+    {
+        var wanted = Coarse(file.Regions);
+        var exact = candidates.Count(c => c.Exact);
+        var best = candidates.Select(c => (Candidate: c, Confidence: Confidence(file.Name, c, wanted, exact)))
+            .OrderByDescending(c => c.Confidence).FirstOrDefault();
+        return best.Candidate is not { } game ? null
+            : new Romdex.Client.GameSuggestion(game.Id, game.Name, game.Exact, game.Regions, Math.Round(best.Confidence, 2),
+                Api.CatalogueEndpoints.CatalogueCoverPath(game.Id));
+    }
+
+    /// <summary>
+    /// How sure a suggestion is, from 0 to 1. Named as the file is, it's sure but for doubt: other games named so too, no
+    /// release on the file's platform, or none in a region the file's name has. Else by how near the names are.
+    /// </summary>
+    internal static double Confidence(string name, NameCandidate candidate, IReadOnlyCollection<string> regions, int exact)
+    {
+        var score = candidate.Exact ? (exact > 1 ? 0.85 : 1.0) : 0.9 * Likeness(name, candidate.Name);
+        if (candidate.Regions.Count == 0)
+            score *= 0.75;
+        else if (regions.Count > 0 && !Overlap(regions, candidate.Regions))
+            score *= 0.9;
+        return Math.Clamp(score, 0, 1);
+    }
+
+    /// <summary>How alike two names are, from 0 to 1: by their letters, as <c>Games.Key</c> has them, or by their words where they're reordered.</summary>
+    internal static double Likeness(string a, string b)
+    {
+        var (keyA, keyB) = (Games.Key(a), Games.Key(b));
+        if (keyA.Length == 0 || keyB.Length == 0)
+            return 0;
+        if (keyA == keyB)
+            return 1;
+        var letters = 1 - (double)Distance(keyA, keyB) / Math.Max(keyA.Length, keyB.Length);
+        var (ours, theirs) = (Words(a), Words(b));
+        var words = ours.Count == 0 || theirs.Count == 0 ? 0 : (double)ours.Intersect(theirs).Count() / ours.Union(theirs).Count();
+        return Math.Max(letters, words);
+    }
+
+    private static HashSet<string> Words(string name) =>
+        new string(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray())
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+
+    // Levenshtein's distance: the fewest letters added, taken away or changed to make one the other.
+    private static int Distance(string a, string b)
+    {
+        var previous = new int[b.Length + 1];
+        var current = new int[b.Length + 1];
+        for (var j = 0; j <= b.Length; j++)
+            previous[j] = j;
+        for (var i = 1; i <= a.Length; i++)
+        {
+            current[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1));
+            (previous, current) = (current, previous);
+        }
+        return previous[b.Length];
     }
 
     // Each link's check, by its key. A link someone made stands, whatever the hashes say: they've decided.

@@ -30,10 +30,11 @@ public static class LibraryEndpoints
             })
             .WithName("GetLibraryStatus").WithSummary("What the library holds, and when it was last scanned and the catalogue last updated.");
 
-        library.MapPost("/scan", async (TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
-                titles.ToInfo(await queue.EnqueueAsync(LibraryScanTask.TaskKind, null, ct)))
+        library.MapPost("/scan", async (ScanLibrary? body, TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
+                titles.ToInfo(await queue.EnqueueAsync(LibraryScanTask.TaskKind, LibraryScanTask.Payload(body?.Rematch ?? Rematch.None), ct)))
             .RequireScope(Scopes.Scan).WithName("ScanLibrary")
-            .WithSummary("Hashes what's new or changed in the library and matches it. Asking while a scan is queued returns that one.");
+            .WithSummary("Reads and hashes what's new or changed in the library, checks it against the verifiers and matches its games; "
+                         + "with rematch, files no game was found for, or every file, are matched again too. Asking while the same scan is queued returns that one.");
 
         library.MapGet("/games", (LibraryIdentifier identifier, CancellationToken ct) => identifier.SummarizeAsync(ct))
             .WithName("GetLibraryGames")

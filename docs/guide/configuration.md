@@ -37,9 +37,9 @@ everything shown. Pausing one that's fetching stops that fetch; resumed, it fetc
 
 ## Activity's task lists
 
-Under **Activity → Tasks**, a scan, identifying the games, a format, a verifiers' update and a cover lookup each open on
-a list of what they did, row by row, which fills in as they go: each file hashed and the game it was linked to, or that
-it waits under Review; each file moved and where to; each DAT a verifier read; each game's cover looked up. A row about
+Under **Activity → Tasks**, a library scan, a format, updating the verifiers and a cover lookup each open on a list of
+what they did, row by row, which fills in as they go: each file read and the game it was matched to, or that it waits
+under Review; each file moved and where to; each DAT a verifier read; each game's cover looked up. A row about
 a game has its cover beside it, as Melodex's have their album's, and the cover opens the game; a file that matched
 nothing keeps a plain file icon. A task's list is written under `data/tasks` when it finishes, and kept for as long as **Settings → Log → How long it's kept** says, 30 days to start
 with.

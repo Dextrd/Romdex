@@ -74,6 +74,11 @@ public static class CatalogueEndpoints
                 titles.ToInfo(await queue.EnqueueAsync(CatalogueRefreshTask.TaskKind, null, ct)))
             .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("UpdateVerifiers")
             .WithSummary("Fetches new DATs where a verifier plugin can, and imports every DAT that changed. Asking while one is queued returns that one.");
+        api.MapPost("/catalogue/update", async (TaskQueue queue, TaskTitles titles, CancellationToken ct) =>
+                titles.ToInfo(await queue.EnqueueAsync(CatalogueGamesRefreshTask.TaskKind, CatalogueGamesRefreshTask.All, ct)))
+            .RequireScope(Scopes.Scan).WithTags("Catalogue").WithName("UpdateCatalogue")
+            .WithSummary("Looks every kept game up again in the catalogue, for new releases, names and covers. It happens by itself for each "
+                         + "game every 30 days. Asking while one is queued returns that one.");
         api.MapGet("/catalogue/games", async (RomdexDbContext db, CataloguePlugins plugins, CancellationToken ct) =>
                 new CatalogueOfGames(
                     (await plugins.GetActiveAsync(ct))?.Instance.Name,

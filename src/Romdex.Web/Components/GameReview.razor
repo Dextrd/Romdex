@@ -3,9 +3,10 @@
 @inject Notices Notices
 
 @*
-    Review's Games tab: files the catalogue gave no game by their names, with the games they might be, and files
-    whose hashes say they're another game than the one their name linked them to. Link one to a suggestion, or search
-    the catalogue; a link made here is never changed by Romdex.
+    Review's Matching tab, as Melodex's is: each file the catalogue gave no game by its name, beside the game it most
+    likely is, with its cover and how sure that is, and files whose hashes say they're another game than the one their
+    name matched. Accept the suggestion, or search the catalogue; either asks which region it is, the one the file's
+    name says first. A match made here is never changed by Romdex.
 *@
 <div class="toolbar">
     <button class="@(_contradicted ? null : "primary")" @onclick="() => ShowAsync(false)"><span>No game</span>@if (UnknownCount > 0) { <span class="tab-count">@UnknownCount.ToString("N0")</span> }</button>
@@ -13,7 +14,7 @@
     <span class="spacer"></span>
     @if (Auth.May(UserPermissions.Scan))
     {
-        <IconButton Icon="retry" Label="Identify now" Title="Link the library's files to their games by name, and check the links by their hashes" OnClick="IdentifyAsync" />
+        <IconButton Icon="retry" Label="Match again" Title="Match files no game was found for again, asking the catalogue about their names now, and check every match by its hashes" OnClick="IdentifyAsync" />
     }
 </div>
 
@@ -35,56 +36,76 @@ else if (_page.Items.Count == 0)
 }
 else
 {
-    <div class="card">
-        <table class="table game-review">
-            <tbody>
-                @foreach (var file in _page.Items)
+    @foreach (var file in _page.Items)
+    {
+        <div class="card review-item matching" @key="file.FileId">
+            <div>
+                <div class="label">File</div>
+                <div class="dump-name">@System.IO.Path.GetFileName(file.Path)</div>
+                <div class="muted small path">@file.Path · @(file.Platform ?? "Platform unknown")</div>
+                @if (file.Linked is { } linked)
                 {
-                    <tr @key="file.FileId">
-                        <td>
-                            <div class="path">@file.Path</div>
-                            <div class="muted small">
-                                @(file.Platform ?? "Platform unknown") ·
-                                @if (file.Linked is { } linked)
-                                {
-                                    <span>Linked to <strong>@linked.Name</strong>; its hashes say it's @linked.CheckedAs</span>
-                                }
-                                else
-                                {
-                                    <span>Searched for “@file.Name”</span>
-                                }
-                            </div>
-                            @if (MayReview && file.Suggestions.Count > 0)
-                            {
-                                <div class="suggestions">
-                                    @foreach (var suggestion in file.Suggestions.Take(6))
-                                    {
-                                        <button class="small" disabled="@(_busy || file.Platform is null)" title="@(file.Platform is null ? "Search to say its platform" : $"Link it to {suggestion.Name}")"
-                                                @onclick="() => Choose(file, suggestion.CatalogueId, suggestion.Name, file.Platform!, suggestion.Regions)">
-                                            @suggestion.Name@if (suggestion.Regions.Count > 0) { <span class="muted"> · @string.Join(", ", suggestion.Regions.Select(Region))</span> }
-                                        </button>
-                                    }
-                                </div>
-                            }
-                        </td>
-                        <td class="actions">
-                            @if (file.Linked is { } kept && MayReview)
-                            {
-                                <IconButton Icon="approve" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform, Kept(kept))" />
-                            }
-                            <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
-                            <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still identifies it" Disabled="_busy" OnClick="() => DeferAsync(file)" />
-                            @if (file.Linked is null)
-                            {
-                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Not a game, such as system software or homebrew: hide it"
-                                            Disabled="_busy" OnClick="() => HideAsync(file)" />
-                            }
-                        </td>
-                    </tr>
+                    <div class="muted small">Its hashes say it's @linked.CheckedAs</div>
                 }
-            </tbody>
-        </table>
-    </div>
+                else if (file.Suggestion is null)
+                {
+                    <div class="muted small">Nothing was found for “@file.Name”</div>
+                }
+            </div>
+            <div>
+                <div class="label">Suggestion</div>
+                @if (file.Linked is { } matched)
+                {
+                    @* Its name matched this game, which its hashes dispute: keep it, or say which it is. *@
+                    <div class="suggestion-row">
+                        <a href="editions/@matched.EditionId" tabindex="-1"><Cover Url="@($"api/v1/editions/{matched.EditionId}/cover")" /></a>
+                        <div class="suggestion-text">
+                            <div class="suggestion"><a class="suggestion-title" href="editions/@matched.EditionId" title="@matched.Name">@matched.Name</a></div>
+                            <div class="muted small">@matched.Platform@(matched.Regions.Count > 0 ? $" · {Regions.Long(matched.Regions)}" : "") · as its name says</div>
+                        </div>
+                    </div>
+                }
+                else if (file.Suggestion is { } suggestion)
+                {
+                    <div class="suggestion-row">
+                        <Cover Url="@suggestion.Cover" />
+                        <div class="suggestion-text">
+                            <div class="suggestion">
+                                <span class="suggestion-title" title="@suggestion.Name">@suggestion.Name</span>
+                                <span class="confidence @ConfidenceClass(suggestion.Confidence)" title="How sure the match is">@suggestion.Confidence.ToString("P0")</span>
+                            </div>
+                            @if (suggestion.Regions.Count > 0)
+                            {
+                                <div class="muted small">@(file.Platform is { } on ? $"{on} · " : "")@Regions.Long(suggestion.Regions)</div>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="muted">None found</div>
+                }
+            </div>
+            <div class="review-actions">
+                @if (file.Linked is { } kept && MayReview)
+                {
+                    <IconButton Icon="approve" Primary="true" Title="@($"Keep it as {kept.Name}")" Disabled="_busy" OnClick="() => LinkAsync(file, kept.CatalogueId, kept.Platform, Kept(kept))" />
+                }
+                else if (MayReview && file.Suggestion is { } accept)
+                {
+                    <IconButton Icon="approve" Primary="true" Title="@(file.Platform is null ? "Search to say its platform" : $"Accept: it's {accept.Name}")" Disabled="@(_busy || file.Platform is null)"
+                                OnClick="() => Choose(file, accept.CatalogueId, accept.Name, [file.Platform!], accept.Regions)" />
+                }
+                <IconButton Icon="search" Requires="@UserPermissions.Review" Title="Search the catalogue for the game it is" Disabled="_busy" OnClick="() => _linking = file" />
+                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer: take it off this list; each scan still matches it" Disabled="_busy" OnClick="() => DeferAsync(file)" />
+                @if (file.Linked is null)
+                {
+                    <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Not a game, such as system software or homebrew: hide it"
+                                Disabled="_busy" OnClick="() => HideAsync(file)" />
+                }
+            </div>
+        </div>
+    }
     @if (_page.Items.Count < _page.Total)
     {
         <p class="muted small">Showing @_page.Items.Count.ToString("N0") of @_page.Total.ToString("N0").</p>
@@ -101,17 +122,18 @@ else
         }
         else if (_found is not null)
         {
+            @* One entry a game, with its cover: its region is asked next. *@
             <div class="link-results">
                 @foreach (var game in _found)
                 {
                     var platforms = linking.Platform is { } p ? [p] : game.Platforms;
-                    @foreach (var platform in platforms)
-                    {
-                        <button class="link-result" disabled="@_busy" @onclick="() => Choose(linking, game.Id, game.Name, platform, RegionsOn(game, platform))">
+                    <button class="link-result with-cover" disabled="@(_busy || platforms.Count == 0)" @onclick="() => Choose(linking, game.Id, game.Name, platforms, RegionsOn(game, platforms))">
+                        <Cover Url="@game.Cover" />
+                        <span class="link-game">
                             <span class="dump-name">@game.Name</span>
-                            <span class="muted small">@platform@(game.FirstReleased is { } year ? $" · {year[..4]}" : "")@(game.Kind == "Game" ? "" : $" · {game.Kind}")</span>
-                        </button>
-                    }
+                            <span class="muted small">@string.Join(", ", platforms)@(game.FirstReleased is { Length: >= 4 } year ? $" · {year[..4]}" : "")@(game.Kind == "Game" ? "" : $" · {game.Kind}")</span>
+                        </span>
+                    </button>
                 }
             </div>
         }
@@ -127,18 +149,55 @@ else
 
 @if (_choosing is { } choosing)
 {
+    var platform = _platform ?? choosing.Platforms[0];
+    var released = choosing.Released.GetValueOrDefault(platform) ?? [];
+    var tagged = choosing.File.Regions;
     <Dialog Title="@($"Which region of {choosing.Name} is it?")" OnClose="() => _choosing = null" Class="link-dialog">
-        <p class="muted small">@System.IO.Path.GetFileName(choosing.File.Path) on @choosing.Platform</p>
-        <div class="link-results">
-            @foreach (var region in choosing.Regions)
-            {
-                <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, choosing.Platform, region)">
-                    <span class="dump-name">@Region(region)</span>
+        <p class="muted small">@System.IO.Path.GetFileName(choosing.File.Path)@(choosing.Platforms.Count == 1 ? $" on {platform}" : "")</p>
+        @if (choosing.Platforms.Count > 1)
+        {
+            <label class="field">
+                <span>Platform</span>
+                <select value="@platform" @onchange="e => _platform = (string)e.Value!">
+                    @foreach (var each in choosing.Platforms) { <option value="@each">@each</option> }
+                </select>
+            </label>
+        }
+        @if (tagged.Count > 0)
+        {
+            @* What the file's name says, first, as Review's suggestion is. *@
+            <div class="field-label">Suggestion</div>
+            <div class="link-results">
+                <button class="link-result suggested" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, platform, string.Join(',', tagged))">
+                    <span class="dump-name">@Regions.Long(tagged)</span>
+                    <span class="muted small">As its name says</span>
                 </button>
-            }
-            <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, choosing.Platform, null)">
+            </div>
+        }
+        @if (released.Count > 0)
+        {
+            <div class="field-label">Where it came out@(choosing.Platforms.Count > 1 ? $" on {platform}" : "")</div>
+            <div class="link-results">
+                @foreach (var region in released)
+                {
+                    <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, platform, region)">
+                        <span class="dump-name">@Regions.Name(region)</span>
+                    </button>
+                }
+            </div>
+        }
+        <div class="field-label">Another region</div>
+        <div class="toolbar link-other">
+            <select aria-label="Another region" @bind="_other">
+                <option value="">Choose a region…</option>
+                @foreach (var region in SystemPreferences.Regions) { <option value="@region">@region</option> }
+            </select>
+            <button disabled="@(_busy || _other.Length == 0)" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, platform, _other)">Use it</button>
+        </div>
+        <div class="link-results">
+            <button class="link-result" disabled="@_busy" @onclick="() => LinkAsync(choosing.File, choosing.CatalogueId, platform, null)">
                 <span class="dump-name">Don't know</span>
-                <span class="muted small">Link it to the game without a region</span>
+                <span class="muted small">Match it to the game without a region</span>
             </button>
         </div>
         @if (_error is not null)
@@ -152,8 +211,9 @@ else
 }
 
 @code {
-    // A game chosen for a file, waiting for its region.
-    private sealed record Choice(GameReviewFile File, string CatalogueId, string Name, string Platform, IReadOnlyList<string> Regions);
+    // A game chosen for a file, waiting for its region: the platforms it may be on, and where it came out on each.
+    private sealed record Choice(GameReviewFile File, string CatalogueId, string Name, IReadOnlyList<string> Platforms,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> Released);
 
     /// <summary>Called when a file is linked, so Review's counts can follow.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
@@ -164,6 +224,8 @@ else
     private bool _busy;
     private GameReviewFile? _linking;
     private Choice? _choosing;
+    private string? _platform;
+    private string _other = "";
     private string _query = "";
     private IReadOnlyList<CatalogueGameResult>? _found;
     private string? _error;
@@ -232,16 +294,23 @@ else
         }
     }
 
-    private void Choose(GameReviewFile file, string catalogueId, string name, string platform, IReadOnlyList<string> regions)
+    private void Choose(GameReviewFile file, string catalogueId, string name, IReadOnlyList<string> platforms, IReadOnlyList<string> regions) =>
+        Choose(file, catalogueId, name, platforms, platforms.ToDictionary(p => p, _ => (IReadOnlyList<string>)regions.Distinct().ToList()));
+
+    private void Choose(GameReviewFile file, string catalogueId, string name, IReadOnlyList<string> platforms, IReadOnlyDictionary<string, IReadOnlyList<string>> released)
     {
         _error = null;
         _linking = null;
-        _choosing = new Choice(file, catalogueId, name, platform, regions.Distinct().ToList());
+        _platform = null;
+        _other = "";
+        _choosing = new Choice(file, catalogueId, name, platforms, released);
     }
 
-    // Where the catalogue says the game came out on the platform.
-    private static IReadOnlyList<string> RegionsOn(CatalogueGameResult game, string platform) =>
-        game.Releases.Where(r => r.Region is not null && r.Platform == platform).Select(r => r.Region!).Distinct().ToList();
+    // Where the catalogue says the game came out on each platform.
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> RegionsOn(CatalogueGameResult game, IReadOnlyList<string> platforms) =>
+        platforms.ToDictionary(p => p, p => (IReadOnlyList<string>)game.Releases.Where(r => r.Region is not null && r.Platform == p).Select(r => r.Region!).Distinct().ToList());
+
+    private static string ConfidenceClass(double confidence) => confidence >= 0.8 ? "high" : confidence >= 0.6 ? "medium" : "low";
 
     // Keeping a link keeps its regions, the DATs' finer ones where it has them.
     private static string? Kept(LinkedGame linked) =>
@@ -253,7 +322,7 @@ else
         try
         {
             var linked = await Api.LinkFileGameAsync(file.FileId, new LinkFileRequest(catalogueId, platform, region));
-            Say($"{System.IO.Path.GetFileName(file.Path)} is {linked.Name} ({linked.Platform}{(linked.Regions.Count > 0 ? ", " + string.Join(", ", linked.Regions.Select(Region)) : "")})");
+            Say($"{System.IO.Path.GetFileName(file.Path)} is {linked.Name} ({linked.Platform}{(linked.Regions.Count > 0 ? ", " + Regions.Long(linked.Regions) : "")})");
             _linking = null;
             _choosing = null;
             await LoadAsync();
@@ -315,15 +384,13 @@ else
         try
         {
             await Api.IdentifyLibraryAsync();
-            Say("Identifying games: it's under Activity");
+            Say("Matching games: it's under Activity");
         }
         catch (Exception e) when (e is RomdexApiException or HttpRequestException)
         {
             Say($"Couldn't start: {e.Message}", error: true);
         }
     }
-
-    private static string Region(string region) => Regions.Name(region);
 
     private void Say(string message, bool error = false) =>
         Notices.Show(new Notice($"games:{Guid.NewGuid()}", NoticeKind.Action, message, Icon: error ? "attention" : "done", Failed: error), always: true);

@@ -28,7 +28,7 @@ public sealed class CatalogueRefreshTask(
 
     public string Kind => TaskKind;
 
-    public string Title(string? payload) => "Verifier update";
+    public string Title(string? payload) => "Updating the verifiers";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {

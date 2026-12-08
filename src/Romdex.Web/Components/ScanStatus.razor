@@ -5,8 +5,9 @@
 @inject ServerEvents Events
 
 @*
-    Shows the scan button, or what a scan or verifier update is doing, with a menu of the other things done to the
-    whole library: reviewing files. Verifiers update on their schedule, or from Plugins. Reloads when tasks change.
+    Shows the scan button, or what a scan or update is doing, with a menu of the other things done to the whole library,
+    as Melodex's has: scanning and matching again, updating the verifiers and the catalogue, and reviewing files. Reloads
+    when tasks change.
 *@
 <div class="row small scan-status">
     @if (Running is { } task)
@@ -24,8 +25,9 @@
     @if (Auth.May(UserPermissions.Scan))
     {
     <div class="split-button">
-        <button class="primary" disabled="@(Running is not null)" title="Read new and changed files, and say which game each is" @onclick="ScanAsync">Scan</button>
-        <button class="primary more" disabled="@(Running is not null)" title="More" aria-label="More" aria-haspopup="menu"
+        <button class="primary" disabled="@(Running is not null)" title="Read and hash new and changed files, and match them" @onclick="() => ScanAsync(Rematch.None)">Scan</button>
+        @* The menu's ways to scan wait for the running task too. *@
+        <button class="primary more" disabled="@(Running is not null)" title="More ways to scan, and updates" aria-label="More ways to scan, and updates" aria-haspopup="menu"
                 aria-expanded="@(_menu ? "true" : "false")" @onclick="() => _menu = !_menu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
@@ -33,8 +35,21 @@
         {
             <div class="menu-backdrop" @onclick="() => _menu = false"></div>
             <div class="menu right scan-menu" role="menu">
-                <button type="button" role="menuitem" @onclick="ScanAsync">
-                    Scan for changes<span class="muted small">Read new and changed files, and say which game each is</span>
+                <button type="button" role="menuitem" @onclick="() => ScanAsync(Rematch.None)">
+                    Scan for changes<span class="muted small">Read and hash new and changed files, and match them</span>
+                </button>
+                <button type="button" role="menuitem" @onclick="() => ScanAsync(Rematch.Unmatched)">
+                    Match unmatched files again<span class="muted small">Those no game was found for, and deferred ones, as well as changes</span>
+                </button>
+                <button type="button" role="menuitem" @onclick="() => { _menu = false; _confirm = true; }">
+                    Match everything again…<span class="muted small">Every file but those you matched yourself</span>
+                </button>
+                <hr />
+                <button type="button" role="menuitem" @onclick="() => StartAsync(() => Api.UpdateVerifiersAsync())">
+                    Update the verifiers<span class="muted small">Fetch new DATs, and check the library against them</span>
+                </button>
+                <button type="button" role="menuitem" @onclick="() => StartAsync(() => Api.UpdateCatalogueAsync())">
+                    Update the catalogue<span class="muted small">Look up your games again for new releases, names and covers</span>
                 </button>
                 @if (Auth.May(UserPermissions.Review) && ToReview > 0)
                 {
@@ -49,14 +64,31 @@
     }
 </div>
 
+@if (_confirm)
+{
+    <Dialog Title="Match everything again?" OnClose="() => _confirm = false" Alert="true">
+        <p>
+            Every file's game is matched from scratch, its name asked about in the catalogue again, except those you matched
+            yourself and those a fetch brought. Over a big library this takes a while, and until each file is matched again
+            its game doesn't count as one you have.
+        </p>
+        <p class="muted small">Nothing in your library folder changes.</p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _confirm = false">Cancel</button>
+            <button class="primary" @onclick="async () => { _confirm = false; await ScanAsync(Rematch.All); }">Match everything again</button>
+        </div>
+    </Dialog>
+}
+
 @code {
     private LibraryStatus? _status;
     private IReadOnlyList<TaskInfo> _active = [];
     private bool _menu;
+    private bool _confirm;
     private string? _error;
 
     // Only the tasks this button starts; downloads and conversions show on their own pages.
-    private TaskInfo? Running => _active.FirstOrDefault(t => t.Kind is "library-scan" or "catalogue-refresh");
+    private TaskInfo? Running => _active.FirstOrDefault(t => t.Kind is "library-scan" or "library-identify" or "catalogue-refresh" or "catalogue-games-refresh");
 
     private int ToReview => _status?.ToReview ?? 0;
 
@@ -89,8 +121,7 @@
         }
     }
 
-    private Task ScanAsync() => StartAsync(() => Api.ScanLibraryAsync());
-
+    private Task ScanAsync(Rematch rematch) => StartAsync(() => Api.ScanLibraryAsync(rematch));
 
     private async Task StartAsync(Func<Task<TaskInfo>> start)
     {

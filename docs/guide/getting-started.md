@@ -164,11 +164,11 @@ names, files that aren't right, and fetches that didn't bring what they were for
 Reading inside a CHD needs `chdman`, and inside an RVZ needs `dolphin-tool`. Until they're there, such files wait to be
 read, and Review says how many.
 
-## Moving to the catalogue
+## Moving what was kept by DAT game
 
 If you used Romdex before the catalogue, what it kept by DAT title moves onto the games once, by itself: the first
-time the library has been identified with a catalogue plugin on, a task, **Moving to the catalogue**, runs under
-**Activity**. It moves:
+time the library's games are matched with a catalogue plugin on, a task, **Moving what was kept by DAT game to the
+catalogue's games**, runs under **Activity**. A fresh install has nothing to move, so it never runs there. It moves:
 
 - wishlist entries, ignores, and stars and ratings, to the game on its platform;
 - files you matched to a dump by hand, which become links you made;

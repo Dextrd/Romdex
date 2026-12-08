@@ -23,8 +23,17 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   game or region, with the files you deferred or hid. **File problems** is one list of files that failed
   verification, are no longer verified, are missing files, or can't be read. **Couldn't fetch** is as before. Files
   are no longer matched to a dump by hand: approving or keeping one defers it, still linked to its game.
-- **Update the catalogue** leaves the Scan menu: the catalogue is asked live, and verifiers update on their schedule,
-  or now with **Update** on each in Plugins.
+- The Scan menu has Melodex's ways to scan: **Scan for changes**, **Match unmatched files again** and **Match
+  everything again…**, then **Update the verifiers** (new DATs) and **Update the catalogue** (every kept game looked up
+  again, as each is every 30 days anyway). A scan is one task, as Melodex's is: it reads and hashes the files, checks
+  them against the verifiers, then matches their games. Tasks are named for what they do: **Library scan**, **Matching
+  games**, **Updating the verifiers**, **Updating the catalogue**.
+- Review's Matching tab looks like Melodex's: each file beside its one most likely game, with its cover and how sure
+  Romdex is, as a percentage. Accepting it, or a game found by searching the catalogue (one entry a game, with its
+  cover), asks which region it is: the one the file's name says first, then where the game came out, then any other
+  region, or none.
+- Moving what was kept by DAT title onto the catalogue's games only runs on a library from before the catalogue: a
+  fresh install never runs it.
 - The Library is what you have as the catalogue sees it: **Platforms** (each opening its games) and **Games**, one
   for each platform, with its cover, the regions your copies are from, and whether a verifier vouches for one.
 - Every game has a page on each platform it came out on, whether or not you have it: your copies and whether each is
@@ -72,7 +81,7 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A DAT's titles, its own grouping of a game's dumps, are no longer shown anywhere: games are the catalogue's, on each
   platform. Each title is still worked out when the DAT is imported, from its parent/clone data, then Retool's clone
   lists, then Romdex's reading of the names, and linked to its game by name, so the verifiers can check your copies.
-- The DAT update is now **Verifier update**, scheduled as **Update the verifiers**.
+- The DAT update is now **Updating the verifiers**, scheduled as **Update the verifiers**.
 - A platform's page lists its BIOS and firmware files, from its DATs, and the one its player in the browser needs.
 - A game's cover still being looked up from a metadata plugin now appears once it's found, rather than staying blank.
 

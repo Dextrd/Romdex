@@ -15,7 +15,7 @@ namespace Romdex.Core.Catalogue;
 /// preferences and filing become its platform's; files matched to a dump by hand become links to the dump's game; and
 /// what metadata plugins said of titles is dropped, to be looked up for the games. What couldn't be moved, and where two
 /// things became one, is told to the owner. A catalogue that can't answer stops it, to be tried again after the next
-/// identifying.
+/// matching of games.
 /// </summary>
 public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games, Preferences preferences, Filing filing, LibraryViews views)
 {
@@ -27,9 +27,20 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
             ? JsonSerializer.Deserialize<CatalogueMigrationSummary>(setting.ValueJson, RomdexJson.Options)
             : null;
 
-    /// <summary>Whether there's anything kept by DAT title the catalogue's games should have.</summary>
+    /// <summary>
+    /// Whether there's anything kept by DAT title, from before the catalogue, that the catalogue's games should have: a
+    /// fresh install has nothing, so it never runs there.
+    /// </summary>
     public async Task<bool> DueAsync(CancellationToken ct) =>
-        await SummaryAsync(ct) is null && await games.PluginAsync(ct) is not null;
+        await SummaryAsync(ct) is null && await games.PluginAsync(ct) is not null && await AnythingToMoveAsync(ct);
+
+    private async Task<bool> AnythingToMoveAsync(CancellationToken ct) =>
+        await db.WishlistEntries.AnyAsync(w => w.EditionId == null && w.TitleId != null, ct)
+        || await db.Titles.AnyAsync(t => t.IgnoredAt != null, ct)
+        || await db.Marks.AnyAsync(m => m.Kind == MarkKind.Game, ct)
+        || await db.ManualMatches.AnyAsync(ct)
+        || await db.Settings.AnyAsync(s => (s.Key.StartsWith("preferences:") && !s.Key.StartsWith("preferences:platform:"))
+                                           || (s.Key.StartsWith("filing:") && !s.Key.StartsWith("filing:platform:")), ct);
 
     /// <summary>Does it, and says what the owner should know. Nothing is marked done when the catalogue can't answer.</summary>
     public async Task<CatalogueMigrationSummary> RunAsync(IProgress<string>? progress, CancellationToken ct)
@@ -49,7 +60,7 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
         }
         catch (CatalogueUnavailableException e)
         {
-            throw new InvalidOperationException($"The catalogue can't answer for now ({e.Message}); this is tried again after the next identifying.", e);
+            throw new InvalidOperationException($"The catalogue can't answer for now ({e.Message}); this is tried again the next time games are matched.", e);
         }
         progress?.Report("Moving region preferences and filing to platforms");
         await SettingsAsync(notes, ct);
@@ -275,14 +286,14 @@ public sealed class CatalogueMigration(RomdexDbContext db, CatalogueGames games,
     }
 }
 
-/// <summary>Moves what was kept by DAT title onto the catalogue's games, once, after identifying while a catalogue plugin is on.</summary>
+/// <summary>Moves what was kept by DAT title onto the catalogue's games, once, after games are matched, on a library from before the catalogue.</summary>
 public sealed class CatalogueMigrationTask(CatalogueMigration migration) : ITaskHandler
 {
     public const string TaskKind = "catalogue-migration";
 
     public string Kind => TaskKind;
 
-    public string Title(string? payload) => "Moving to the catalogue";
+    public string Title(string? payload) => "Moving what was kept by DAT game to the catalogue's games";
 
     public async Task RunAsync(BackgroundTask task, IProgress<string> progress, CancellationToken ct)
     {

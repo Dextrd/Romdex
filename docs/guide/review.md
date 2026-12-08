@@ -25,8 +25,11 @@ Each file is linked to the game it is, on its platform, by its name: the name wi
 on, or else that of most of the files around it, or else its folder's name, such as `ps2` or `Game Boy`. A game named
 so, or with that as one of its other names, is the one, whatever the order of its words (IGDB's *Super Mario World:
 Super Mario Advance 2* is *Super Mario Advance 2: Super Mario World*). Where two are, as IGDB has two PS2 *Kingdom Hearts*, the regions in the file's name pick
-the one released there, or else the one released much more widely. It runs after each scan; a name that found nothing
-is asked about again a month later, or straight away with **Identify now**.
+the one released there, or else the one released much more widely. Each scan does it, after reading the files; a name
+that found nothing is asked about again a month later, or straight away with **Match again**, or **Scan → Match
+unmatched files again**. **Scan → Match everything again** asks about every name afresh and makes every match Romdex
+made again, but for those you made and those a fetch brought; each stays until the catalogue has answered for its
+file.
 
 A file is linked to a game in a region: the one its name's tags say. Only where its name can't say which game or
 region it is does a verifier's match, by its hashes, say instead. A file nothing says the region of waits under
@@ -37,13 +40,17 @@ region the link has, confirms it. A file no verifier knows, such as a translatio
 
 Matching lists:
 
-- **No game**: files whose name found no game, or more than one, with the games it might be. Pick one, or **Search**
-  the catalogue, then pick its region, or **Don't know**. A file whose platform nothing says shows its suggestions,
-  but needs a search to say which platform.
+- **No game**: files whose name found no game, or more than one. As on Melodex's Review, each file is beside its
+  **suggestion**: the one game it most likely is, with its cover and how sure Romdex is, as a percentage: how near the
+  file's name is to the game's, whether the game came out on the file's platform, and whether in a region the file's
+  name has. **Accept** it, or **Search** the catalogue, which lists each game once, with its cover. Either way you're
+  asked which region it is: the region the file's name says comes first, as a suggestion, then where the game came
+  out, then **Another region** of any Romdex knows, or **Don't know**. A file whose platform nothing says needs a
+  search, which asks the platform too.
 - **Hashes disagree**: files linked by their name whose hashes say they're another game, or another region, such as
-  a file renamed by hand. **Keep** it as it is, or **Search** for the right one.
+  a file renamed by hand. Its suggestion is the game its name matched: **Keep** it, or **Search** for the right one.
 
-**Defer** takes a file off the list, as it is; each scan still identifies it. **Hide** takes a file that isn't a game,
+**Defer** takes a file off the list, as it is; each scan still matches it. **Hide** takes a file that isn't a game,
 such as system software or homebrew, out of Romdex altogether, though it stays in your library folder. Both are listed
 below, to **put back**.
 

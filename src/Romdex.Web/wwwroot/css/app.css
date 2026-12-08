@@ -504,6 +504,13 @@ a.button:hover { text-decoration: none; border-color: var(--accent); }
 .link-results { display: flex; flex-direction: column; gap: .35rem; margin: .75rem 0; max-height: 18rem; overflow-y: auto; }
 .link-result { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; text-align: left; width: 100%; }
 .link-result .dump-name { min-width: 0; overflow-wrap: anywhere; }
+.link-result.with-cover { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; }
+.link-result.with-cover .cover { width: 2.5rem; }
+.link-game { display: flex; flex-direction: column; min-width: 0; }
+.link-result.suggested { border-color: var(--accent); }
+.link-other { margin: .35rem 0 .75rem; }
+.link-other select { flex: 1; min-width: 0; }
+.review-item.matching .review-actions { min-width: 12rem; }
 .link-title { margin: .25rem 0 .5rem; }
 .link-version { border-top: 1px solid var(--border); padding-top: .75rem; }
 .link-version label { display: block; margin-bottom: .35rem; }
@@ -519,6 +526,7 @@ a.button:hover { text-decoration: none; border-color: var(--accent); }
 @media (max-width: 640px) {
     .review-item { grid-template-columns: 1fr; gap: .6rem; }
     .review-actions { justify-content: flex-start; }
+    .review-item.matching .review-actions { min-width: 0; }
 }
 
 /* Activity: one row per request, opening to its parts and attempts. */

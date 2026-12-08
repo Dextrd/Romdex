@@ -194,7 +194,7 @@ public sealed class LibraryTests : IDisposable
         // With the game's cover, as Melodex's has the album's.
         Assert.Equal($"api/v1/editions/{edition}/cover", row.CoverUrl);
         var verifiers = (await _api.ListTasksAsync()).First(t => t.Kind == "catalogue-refresh");
-        Assert.Equal("Verifier update", verifiers.Title);
+        Assert.Equal("Updating the verifiers", verifiers.Title);
         Assert.Equal(TaskRowState.Done, Assert.Single((await _api.GetTaskRowsAsync(verifiers.Id))!.Rows).State);
 
         var again = await RunAsync(await _api.ScanLibraryAsync());

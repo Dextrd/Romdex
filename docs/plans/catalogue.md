@@ -329,7 +329,8 @@ catalogue's name.
 
 ## Migration
 
-Done once, as a task (`CatalogueMigration`, "Moving to the catalogue"), after the library is first identified with a
+Done once, as a task (`CatalogueMigration`, "Moving what was kept by DAT game to the catalogue's games"), only where there's
+something kept by DAT title to move, after the library is first identified with a
 catalogue plugin on; what it couldn't do, and where two things became one, is listed for the owner on the Tools page.
 **Built** (4d).
 
@@ -438,7 +439,7 @@ Each ends with the app working and its tests passing.
    | `/review/matching`, `/review/links`, `/review/set-aside` | removed; held arrivals that match nothing are `GET /review/arrivals/unmatched` |
    | Requests, downloads, the wishlist and marks by title; `/titles/{id}/fetch` and `/search`; `/systems/{id}/wishlist` | by edition only; `Request.TitleId` and `Download.TitleId` dropped (migration `TitlesInternal`) |
    | Filing and format preview by DAT system (`/systems/{id}/filing…`) | by platform, and the whole library |
-   | `POST /catalogue/refresh` | `POST /verifiers/update`; the task is **Verifier update**, scheduled as **Update the verifiers** |
+   | `POST /catalogue/refresh` | `POST /verifiers/update`; the task is **Updating the verifiers**, scheduled as **Update the verifiers** |
    | Covers' status (`POST /titles/covers/status`) | `POST /covers/status`, for games' covers on a platform (it only knew titles' before, so a game's cover still being looked up showed none) |
    | Title pages, `LinkDialog`, `SystemPage`, the old Library and Review components, the no-catalogue views | removed |
    | `Games` (titles joined across systems, for search and series), name suggestions | removed |
