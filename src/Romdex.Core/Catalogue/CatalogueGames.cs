@@ -67,7 +67,7 @@ public sealed record FoundGame(CatalogueGame Game, IReadOnlyList<string> Platfor
 /// library, and looks those up again now and then. Games are updated in place by the catalogue's IDs, so Romdex's IDs for
 /// them never change. Which of the catalogue's platforms are which of Romdex's is read once, and again now and then.
 /// </summary>
-public sealed class CatalogueGames
+public sealed partial class CatalogueGames
 {
     private readonly RomdexDbContext db;
     private readonly Func<CancellationToken, Task<ICataloguePlugin?>> active;
@@ -166,6 +166,95 @@ public sealed class CatalogueGames
         }
         return await DescribeAsync(plugin.Scheme, await plugin.SearchAsync(text, platformIds, limit, ct), ct);
     }
+
+    /// <summary>How long a game a series names, found or not, goes before it's looked for again.</summary>
+    public static readonly TimeSpan TileLookUpEvery = TimeSpan.FromDays(30);
+
+    // How many a search for a series' game looks through.
+    private const int TileSearchLimit = 10;
+
+    /// <summary>
+    /// The games a series names, found by searching the catalogue for each name and kept as tiles, not as games: what
+    /// shows on another game's page. A name is taken to be a game only when it's the game's name, or one of its other
+    /// names, word for word. What was found before is given again until <see cref="TileLookUpEvery"/> has gone by.
+    /// Empty when no catalogue plugin is on.
+    /// </summary>
+    /// <param name="names">The names, as the series gives them.</param>
+    /// <param name="search">Whether to search for those not found yet, or due; else only what was found before is given.</param>
+    /// <returns>The games found, by each name's <see cref="Games.Key"/>.</returns>
+    public async Task<IReadOnlyDictionary<string, FoundGame>> TilesAsync(IReadOnlyCollection<string> names, bool search, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return new Dictionary<string, FoundGame>();
+        var wanted = names.Select(n => (Name: n, Key: Games.Key(n))).Where(n => n.Key.Length > 0).DistinctBy(n => n.Key).ToList();
+        var keys = wanted.Select(n => n.Key).ToList();
+        var tiles = await db.SeriesTiles.Where(t => t.Scheme == plugin.Scheme && keys.Contains(t.NameKey))
+            .ToDictionaryAsync(t => t.NameKey, StringComparer.Ordinal, ct);
+        var due = DateTime.UtcNow - TileLookUpEvery;
+        var paired = false;
+        foreach (var (name, key) in wanted)
+        {
+            if (!search || tiles.TryGetValue(key, out var kept) && kept.LookedUpAt > due)
+                continue;
+            if (!paired)
+            {
+                await PairPlatformsAsync(plugin, ct);
+                paired = true;
+            }
+            CatalogueGame? found;
+            try
+            {
+                found = Named(name, await plugin.SearchAsync(name, null, TileSearchLimit, ct));
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // Those left are looked for next time.
+                logger.LogInformation(e, "Couldn't look for {Name}, of a series, in {Scheme}", name, plugin.Scheme);
+                break;
+            }
+            if (!tiles.TryGetValue(key, out var tile))
+            {
+                tile = new SeriesTile { Scheme = plugin.Scheme, NameKey = key };
+                tiles[key] = tile;
+                db.SeriesTiles.Add(tile);
+            }
+            tile.SourceId = found?.Id;
+            tile.GameJson = found is null ? null : JsonSerializer.Serialize(found, Json);
+            tile.LookedUpAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+        }
+        var games = wanted.Select(n => (n.Key, Game: tiles.GetValueOrDefault(n.Key)?.GameJson is { } json ? JsonSerializer.Deserialize<CatalogueGame>(json, Json) : null))
+            .Where(g => g.Game is not null).ToList();
+        if (games.Count == 0)
+            return new Dictionary<string, FoundGame>();
+        var described = await DescribeAsync(plugin.Scheme, games.Select(g => g.Game!).ToList(), ct);
+        return games.Select((g, i) => (g.Key, Found: described[i])).ToDictionary(g => g.Key, g => g.Found, StringComparer.Ordinal);
+    }
+
+    // Which of what a search found is the game named: one with the name, else with it as another name, word for word;
+    // a game proper before a DLC, update and the like. A name such as "Sonic Adventure (2001 video game)", as an
+    // encyclopedia gives it, is taken without what's in brackets when nothing has it with.
+    internal static CatalogueGame? Named(string name, IReadOnlyList<CatalogueGame> found)
+    {
+        foreach (var key in new[] { Games.Key(name), Games.Key(TrailingBrackets().Replace(name, "")) }.Distinct())
+        {
+            if (key.Length == 0)
+                continue;
+            var named = found.Select((g, i) => (Game: g, Order: i,
+                    Rank: Games.Key(g.Name) == key ? 0 : (g.OtherNames ?? []).Any(n => Games.Key(n.Name) == key) ? 1 : -1))
+                .Where(x => x.Rank >= 0)
+                .OrderBy(x => x.Game.Kind is CatalogueGameKind.Dlc or CatalogueGameKind.Update or CatalogueGameKind.Pack or CatalogueGameKind.Mod
+                    or CatalogueGameKind.Episode or CatalogueGameKind.Season or CatalogueGameKind.Bundle ? 1 : 0)
+                .ThenBy(x => x.Rank).ThenBy(x => x.Order)
+                .Select(x => x.Game).FirstOrDefault();
+            if (named is not null)
+                return named;
+        }
+        return null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*\([^()]*\)\s*$")]
+    private static partial System.Text.RegularExpressions.Regex TrailingBrackets();
 
     /// <summary>One game, looked up live, without keeping it. Null when the catalogue doesn't have it, or none is on.</summary>
     public async Task<FoundGame?> LookUpAsync(string id, CancellationToken ct)
@@ -283,7 +372,7 @@ public sealed class CatalogueGames
     private const int SeenCoversMost = 5000;
 
     /// <summary>
-    /// Where a game's cover is: a kept game's, else one a search found, else looked up live. Null when it has none, the
+    /// Where a game's cover is: a kept game's, else a series tile's, else one a search found, else looked up live. Null when it has none, the
     /// catalogue doesn't have the game, or none is on.
     /// </summary>
     public async Task<string?> CoverUrlAsync(string id, CancellationToken ct)
@@ -292,6 +381,9 @@ public sealed class CatalogueGames
             return null;
         if (await db.Games.AsNoTracking().Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => new { g.CoverUrl }).FirstOrDefaultAsync(ct) is { } kept)
             return kept.CoverUrl;
+        if (await db.SeriesTiles.AsNoTracking().Where(t => t.Scheme == plugin.Scheme && t.SourceId == id).Select(t => t.GameJson).FirstOrDefaultAsync(ct)
+                is { } tile)
+            return SafeCover(JsonSerializer.Deserialize<CatalogueGame>(tile, Json)?.Cover);
         if (SeenCovers.TryGetValue($"{plugin.Scheme}:{id}", out var seen))
             return seen;
         return await LookUpAsync(id, ct) is { } found ? SafeCover(found.Game.Cover) : null;

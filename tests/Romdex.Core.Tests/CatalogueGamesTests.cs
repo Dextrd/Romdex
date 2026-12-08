@@ -221,6 +221,50 @@ public sealed class CatalogueGamesTests : IDisposable
         Assert.Equal(System.Net.HttpStatusCode.OK, (await http.GetAsync("/api/v1/catalogue/games")).StatusCode);
     }
 
+    [Fact]
+    public async Task A_series_games_are_found_by_name_and_kept_as_tiles_not_as_games()
+    {
+        var kiteStoryDlc = new CatalogueGame("1003", "Kite Story", CatalogueGameKind.Dlc, [new("8", CatalogueRegions.Europe, "2005")]);
+        var kiteStory2 = new CatalogueGame("1002", "Kite Story 2", CatalogueGameKind.Game, [new("8", CatalogueRegions.Europe, "2006")],
+            Cover: "https://images.example/kite-2.jpg");
+        _catalogue.Games = [kiteStoryDlc, KiteStory, kiteStory2];
+
+        // Only what was found before, until searching is asked for.
+        Assert.Empty(await GamesAsync(g => g.TilesAsync(["Kite Story", "Kite Story 2", "Kite Story 3"], search: false, default)));
+        Assert.Empty(_catalogue.Searched);
+
+        var found = await GamesAsync(g => g.TilesAsync(["Kite Story", "Kite Story 2", "Kite Story 3"], search: true, default));
+
+        // The game proper, not its DLC of the same name; one not found by its name word for word isn't a tile.
+        Assert.Equal("1001", found[Games.Key("Kite Story")].Game.Id);
+        Assert.Equal(["GC", "PS2"], found[Games.Key("Kite Story")].Platforms.Order());
+        Assert.Equal("1002", found[Games.Key("Kite Story 2")].Game.Id);
+        Assert.False(found.ContainsKey(Games.Key("Kite Story 3")));
+        Assert.Equal(3, _catalogue.Searched.Count);
+        await using (var scope = Scope(out var db))
+        {
+            // Kept as tiles, found or not, and not as games.
+            Assert.Equal(3, await db.SeriesTiles.CountAsync());
+            Assert.Empty(await db.Games.ToListAsync());
+        }
+
+        // Asked again, what was found is given without searching again, and its cover without looking it up.
+        var again = await GamesAsync(g => g.TilesAsync(["Kite Story 2", "Kite Story 3"], search: true, default));
+        Assert.Equal(3, _catalogue.Searched.Count);
+        Assert.Equal("1002", Assert.Single(again).Value.Game.Id);
+        Assert.Equal("https://images.example/kite-2.jpg", await GamesAsync(g => g.CoverUrlAsync("1002", default)));
+        Assert.Equal(0, _catalogue.LookedUp);
+    }
+
+    [Fact]
+    public void A_series_name_with_an_encyclopedia_s_brackets_is_the_game_without_them()
+    {
+        Assert.Equal("1001", CatalogueGames.Named("Kite Story (2004 video game)", [KiteStory])?.Id);
+        // Another name, word for word.
+        Assert.Equal("1001", CatalogueGames.Named("Kaito Sutori", [KiteStory])?.Id);
+        Assert.Null(CatalogueGames.Named("Kite", [KiteStory]));
+    }
+
     // Runs something of the catalogue of games against the made-up catalogue.
     private async Task<T> GamesAsync<T>(Func<CatalogueGames, Task<T>> run)
     {

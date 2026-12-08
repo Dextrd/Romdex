@@ -111,6 +111,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   says it came out in, a verifier's dump taking the place of each region it's of, the latest revision of each listed
   and the rest under **Show more**, and what you have first, as **Owned**. **Get** on each gets that one: a dump by its
   name, then by the game's name in its regions; a region no dump is of, in that region alone.
+- **More of** a game's series lists every game of it the catalogue has, not only those Romdex keeps: the names
+  Wikipedia gives are looked for in the catalogue the first time a page lists them, word for word, and kept only as
+  tiles (name, cover, platforms, first release), looked for again every 30 days. Wikipedia needs neither a verifier
+  nor Hasheous to find a game's article.
 - API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
   A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 

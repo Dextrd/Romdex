@@ -124,7 +124,8 @@ what it's about and what reviewers gave it. Below them:
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
 - **Updates** and **DLC**, where a verifier lists some.
-- **More of** its series: the other games of it that Romdex keeps.
+- **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
+  the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
   separately** under **Settings → Appearance**, for games that differ by platform.

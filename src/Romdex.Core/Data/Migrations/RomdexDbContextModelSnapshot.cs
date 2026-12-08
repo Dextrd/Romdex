@@ -1030,6 +1030,30 @@ namespace Romdex.Core.Data.Migrations
                     b.ToTable("Requests");
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.SeriesTile", b =>
+                {
+                    b.Property<string>("Scheme")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NameKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("GameJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LookedUpAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SourceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Scheme", "NameKey");
+
+                    b.HasIndex("Scheme", "SourceId");
+
+                    b.ToTable("SeriesTiles");
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.Setting", b =>
                 {
                     b.Property<string>("Key")

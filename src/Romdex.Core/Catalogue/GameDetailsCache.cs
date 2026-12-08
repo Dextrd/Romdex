@@ -135,7 +135,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                 if (keptDetails is null)
                     _soFar[key] = Info(subject.ImagePath, soFar, keptImages, links, description, system);
             }, ct);
-            return Info(subject.ImagePath, details, images, links, description, system) with { InSeries = await series.OfAsync(details, ct) };
+            return Info(subject.ImagePath, details, images, links, description, system) with { InSeries = await series.OfAsync(details, ct, search: true) };
         }
         catch (OperationCanceledException)
         {
@@ -386,12 +386,16 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
             images.Select((image, i) => new Screenshot(image.Kind, $"{imagePath}/{i}", image.Source)).ToList());
     }
 
-    // The games of each of a game's series that Romdex keeps, by their names the same but for spaces and punctuation, as
-    // Search lists games: on every platform, without the game itself, the most widely released first, and each game once,
-    // in the first series it's in, such as Sonic Adventure before the Sonic the Hedgehog games.
+    // The games of each series the game is in, as tiles: those kept, else found by searching the catalogue for the
+    // names the series gives, and kept only as tiles. Searched for only when asked to, as once the details are in.
+    // Listed as Search lists games: on every platform, without the game itself, the most widely released first, and each
+    // game once, in the first series it's in, such as Sonic Adventure before the Sonic the Hedgehog games.
     private sealed class Series(IServiceProvider services, IReadOnlySet<string> self)
     {
-        public async Task<IReadOnlyList<SeriesGames>> OfAsync(GameDetails? details, CancellationToken ct)
+        private sealed record Tile(string SourceId, string Name, string Kind, IReadOnlyList<string> Platforms, string? Released,
+            IReadOnlyList<string> OtherNames, Guid? KeptId, bool Cover);
+
+        public async Task<IReadOnlyList<SeriesGames>> OfAsync(GameDetails? details, CancellationToken ct, bool search = false)
         {
             if (details?.SeriesGames is not { Count: > 0 } all)
                 return [];
@@ -404,26 +408,40 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                     Released = g.Editions.SelectMany(e => e.Releases).Where(r => r.Date != null).Select(r => r.Date).Min(),
                 })
                 .ToListAsync(ct);
-            var byName = new Dictionary<string, int>(StringComparer.Ordinal);
-            for (var i = 0; i < kept.Count; i++)
-                foreach (var name in GameNames.OtherNames(kept[i].OtherNamesJson).Prepend(kept[i].Name))
-                    byName.TryAdd(Games.Key(name), i);
-            var shown = kept.Select((g, i) => (g, i)).Where(x => self.Contains(x.g.SourceId)).Select(x => x.i).ToHashSet();
-            var found = new List<(string Name, List<int> Games)>();
+            var byName = new Dictionary<string, Tile>(StringComparer.Ordinal);
+            foreach (var g in kept)
+            {
+                var tile = new Tile(g.SourceId, g.Name, g.Kind.ToString(), g.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), g.Released,
+                    GameNames.OtherNames(g.OtherNamesJson), g.Id, CatalogueGames.SafeCover(g.CoverUrl) is not null);
+                foreach (var name in tile.OtherNames.Prepend(g.Name))
+                    byName.TryAdd(Games.Key(name), tile);
+            }
+
+            // Those not kept, from the catalogue.
+            var names = all.SelectMany(s => s.Games).Where(n => !byName.ContainsKey(Games.Key(n))).ToList();
+            if (names.Count > 0)
+                foreach (var (key, tile) in await services.GetRequiredService<CatalogueGames>().TilesAsync(names, search, ct))
+                    byName[key] = new Tile(tile.Game.Id, tile.Game.Name, tile.Game.Kind.ToString(), tile.Platforms.Order(StringComparer.Ordinal).ToList(),
+                        tile.Game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault(),
+                        (tile.Game.OtherNames ?? []).Select(n => n.Name).ToList(), tile.KeptId, CatalogueGames.SafeCover(tile.Game.Cover) is not null);
+
+            var shown = new HashSet<string>(self, StringComparer.Ordinal);
+            var found = new List<(string Name, List<Tile> Games)>();
             foreach (var series in all)
             {
-                var listed = series.Games.Select(name => byName.TryGetValue(Games.Key(name), out var i) ? i : -1).Where(i => i >= 0 && shown.Add(i))
-                    .OrderByDescending(i => kept[i].Platforms.Distinct().Count()).ToList();
+                var listed = series.Games.Select(name => byName.GetValueOrDefault(Games.Key(name))).OfType<Tile>()
+                    .Where(t => t.Platforms.Count > 0 && shown.Add(t.SourceId))
+                    .OrderByDescending(t => t.Platforms.Count).ToList();
                 if (listed.Count > 0)
                     found.Add((series.Name, listed));
             }
             if (found.Count == 0)
                 return [];
             var have = await services.GetRequiredService<Library.LibraryEditions>()
-                .HaveAsync(found.SelectMany(f => f.Games).Select(i => kept[i].Id).ToList(), ct);
-            return found.Select(f => new SeriesGames(f.Name, f.Games.Select(i => kept[i]).Select(g => new CatalogueGameResult(g.SourceId, g.Name, g.Kind.ToString(),
-                    g.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), g.Released, GameNames.OtherNames(g.OtherNamesJson), [], g.Id,
-                    CatalogueGames.SafeCover(g.CoverUrl) is null ? null : Api.CatalogueEndpoints.CatalogueCoverPath(g.SourceId), have.GetValueOrDefault(g.Id) ?? []))
+                .HaveAsync(found.SelectMany(f => f.Games).Select(t => t.KeptId).OfType<Guid>().ToList(), ct);
+            return found.Select(f => new SeriesGames(f.Name, f.Games.Select(t => new CatalogueGameResult(t.SourceId, t.Name, t.Kind,
+                    t.Platforms, t.Released, t.OtherNames, [], t.KeptId,
+                    t.Cover ? Api.CatalogueEndpoints.CatalogueCoverPath(t.SourceId) : null, t.KeptId is { } id ? have.GetValueOrDefault(id) ?? [] : []))
                 .ToList())).ToList();
         }
     }

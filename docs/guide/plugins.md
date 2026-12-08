@@ -103,9 +103,10 @@ games looks up their covers; **Tools → Look up missing covers** does it for ev
   [Covers](playing-and-apps.md#covers).
 - **Wikipedia** (built in, off until you add it) adds what Wikipedia and Wikidata know to a game's page: the opening
   of its article, when it came out in each region, its developer, publisher, genres, series and credits, the
-  scores in its article's review box, its age ratings, and the other games of its series that your catalogue has, on
-  any platform. It finds games by the article Hasheous links them to, so
-  it needs Hasheous.
+  scores in its article's review box, its age ratings, and the other games of its series, on any platform. It finds a
+  game's article through Wikidata by the catalogue's IGDB name for it, or by the article Hasheous links it to, so it
+  needs neither a verifier nor Hasheous. The games of a series are looked for in the catalogue by their names the
+  first time a page lists them, and kept as tiles: a game isn't kept until you open it, star it or have it.
 - **libretro thumbnails** (built in, off until you add it) adds a title screen and a screenshot to a game's page,
   from the pictures RetroArch uses. It finds them by the names No-Intro's and Redump's DATs give games, reading the
   list of what libretro has for a platform once a week, so it sends nothing about your library.

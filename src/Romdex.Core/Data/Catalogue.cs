@@ -147,6 +147,28 @@ public class GameAbout
     public string? ImagesJson { get; set; }
 }
 
+/// <summary>
+/// A game named in a series, as found by searching the catalogue for its name: enough for its tile on another game's
+/// page, without keeping the game. Kept by the catalogue's scheme and the name's key, found or not, and looked for again
+/// now and then.
+/// </summary>
+public class SeriesTile
+{
+    /// <summary>The scheme of the catalogue it was looked for in, such as <c>igdb</c>.</summary>
+    public string Scheme { get; set; } = "";
+
+    /// <summary>The name as a series lists it, as <c>Games.Key</c> makes it.</summary>
+    public string NameKey { get; set; } = "";
+
+    /// <summary>The catalogue's ID for the game found; null when none was found by the name.</summary>
+    public string? SourceId { get; set; }
+
+    /// <summary>The game found, as JSON: a <c>CatalogueGame</c> of the catalogue contract. Null when none was found.</summary>
+    public string? GameJson { get; set; }
+
+    public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>One file of a dump: a cartridge image, or a disc's cue sheet or one of its tracks.</summary>
 public class DumpFile
 {
