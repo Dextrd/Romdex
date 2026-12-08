@@ -281,7 +281,8 @@ public sealed class LibraryIdentifierTests : IDisposable
     public async Task A_file_whose_region_nothing_says_waits_for_a_person_who_may_not_know_it_either()
     {
         _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
-        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe))];
+        // It came out in two regions: which is it?
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe), R("33", CatalogueRegions.NorthAmerica))];
         await ScanAsync();
 
         Assert.Equal(0, (await IdentifyAsync()).Linked);
@@ -364,7 +365,7 @@ public sealed class LibraryIdentifierTests : IDisposable
     {
         _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
         _dats.Put("gb/Paper Plane.gb", [4, 5, 6]);
-        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe))];
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe), R("33", CatalogueRegions.Japan))];
         await ScanAsync();
         await IdentifyAsync();
         Assert.Equal(2, (await _api.GetLibraryStatusAsync()).ToReview);
@@ -729,7 +730,7 @@ public sealed class LibraryIdentifierTests : IDisposable
         _dats.Put("ps2/Kingdom Kites.iso", [3]);
         _catalogue.Games =
         [
-            Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica)),
+            Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica), R("33", CatalogueRegions.Europe)),
             Game("10", "Kingdom Kites", R("8", CatalogueRegions.NorthAmerica)),
             Game("11", "Kingdom Kites", R("8", CatalogueRegions.Japan)),
         ];
@@ -854,6 +855,47 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Equal("Unchecked", (await _api.GetFileGameAsync(file))!.Check);
         Assert.Single((await _api.ListUnverifiedAsync()).Items);
         await Assert.ThrowsAsync<RomdexApiException>(() => _api.UnverifyAsync(copy.Sha1));
+    }
+
+    [Fact]
+    public async Task A_file_whose_name_says_no_region_is_linked_in_the_only_one_its_game_came_out_in()
+    {
+        _dats.Put("gb/Kite Story.gb", [1, 2, 3]);
+        // Out in Europe twice, and cancelled in Japan: Europe is all it can be.
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.Europe, "1991"), R("33", CatalogueRegions.Europe, "1992"),
+            new CatalogueRelease("33", CatalogueRegions.Japan, Status: CatalogueReleaseStatus.Cancelled))];
+        await ScanAsync();
+
+        Assert.Equal(1, (await IdentifyAsync()).Linked);
+
+        var linked = (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story.gb")))!;
+        Assert.Equal(("Kite Story", "Name", CatalogueRegions.Europe), (linked.Name, linked.Method, Assert.Single(linked.Regions)));
+        Assert.Empty(linked.DatRegions);
+        Assert.Empty((await _api.GetGameReviewAsync()).Items);
+    }
+
+    [Fact]
+    public async Task Without_a_verifier_nothing_is_said_to_be_verified_or_not()
+    {
+        _dats.Put("gb/Kite Story (USA).gb", [1, 2, 3]);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica))];
+        await ScanAsync();
+        await IdentifyAsync();
+        Assert.Equal(1, (await _api.GetReviewSummaryAsync()).Unverified);
+
+        await using (var scope = Scope(out var db))
+            await db.PluginInstances.Where(p => p.Type == Romdex.Contracts.Plugins.PluginType.Index).ExecuteUpdateAsync(s => s.SetProperty(p => p.Enabled, false));
+
+        var summary = await _api.GetReviewSummaryAsync();
+        Assert.Equal((0, false), (summary.Unverified, summary.Verifiers));
+        Assert.Empty((await _api.ListUnverifiedAsync()).Items);
+        Assert.Equal(0, (await _api.GetLibraryStatusAsync()).ToReview);
+        // Still linked, and still its game's: only whether it's a good dump isn't said.
+        Assert.Equal("Kite Story", (await _api.GetFileGameAsync(await FileAsync("gb/Kite Story (USA).gb")))!.Name);
+        var games = await _api.ListLibraryEditionsAsync();
+        Assert.False(games.Verifiers);
+        Assert.Single(games.Items);
+        Assert.False((await _api.GetEditionPageAsync(games.Items[0].EditionId))!.Verifiers);
     }
 
     private async Task<LibraryIdentifier.Result> IdentifyAsync(bool retry = false, bool everything = false)

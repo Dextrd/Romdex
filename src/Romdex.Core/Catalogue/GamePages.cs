@@ -36,7 +36,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         return new CatalogueGamePage(game.Id, game.Name, game.Kind.ToString(), (game.OtherNames ?? []).Select(n => n.Name).ToList(), key,
             await PlatformNameAsync(key, ct), found.Platforms, SafeCoverPath(game.Id, game.Cover), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId,
-            Roms: GameRoms.Of(game.Name, releases, list, [], (await preferences.GetPlatformAsync(key, ct)).Preferences), Have: []);
+            Roms: GameRoms.Of(game.Name, releases, list, [], (await preferences.GetPlatformAsync(key, ct)).Preferences), Have: [],
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }
 
     /// <summary>A game Romdex keeps, on a platform, by Romdex's ID for it there. Null when there's no such edition.</summary>
@@ -73,7 +74,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         return new CatalogueGamePage(edition.SourceId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,
             edition.PlatformName, edition.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), Api.LibraryEndpoints.EditionCoverPath(edition.Id), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id,
-            Roms: GameRoms.Of(edition.Name, releases, list, copies, (await preferences.GetPlatformAsync(edition.Key, ct)).Preferences), Have: have);
+            Roms: GameRoms.Of(edition.Name, releases, list, copies, (await preferences.GetPlatformAsync(edition.Key, ct)).Preferences), Have: have,
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }
 
     /// <summary>

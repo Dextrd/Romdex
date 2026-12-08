@@ -114,9 +114,10 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
     {
         var held = await HeldAsync(ct);
         var names = await db.Platforms.AsNoTracking().ToDictionaryAsync(p => p.Key, p => p.Name, StringComparer.Ordinal, ct);
+        var verifiers = await Plugins.IndexPlugins.AnyOnAsync(db, ct);
         return held.GroupBy(h => h.Platform)
             .Select(g => new LibraryPlatform(g.Key, names.GetValueOrDefault(g.Key) ?? g.Key, g.Count(), g.Count(h => h.Verified > 0), g.Sum(h => h.Files),
-                Api.LibraryEndpoints.PlatformArtPath(g.Key)))
+                Api.LibraryEndpoints.PlatformArtPath(g.Key), verifiers))
             .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
     }
@@ -160,7 +161,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
                     h.HasCover || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId,
                     fit, missing, stars.Contains(h.EditionId));
             }).ToList(),
-            all.Count);
+            all.Count, await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }
 
     // Each edition's copies there are, by their regions: the DATs' dumps of it, and the catalogue's releases where no

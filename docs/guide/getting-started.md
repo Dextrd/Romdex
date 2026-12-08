@@ -90,8 +90,8 @@ has an address of its own, such as `/games`, so it can be bookmarked. **Scan**, 
 identifies the games in it. It runs by itself each night, as [Scheduled tasks](configuration.md#scheduled-tasks) says.
 A scan hashes each file once; later scans only hash what's new or changed.
 
-Each game in **Games** has its cover, the regions your copies are from, and **Verified** where a verifier vouches for
-one of them or **Unverified** where none does, such as a translation. Search finds a game by any of its names, such
+Each game in **Games** has its cover, the regions your copies are from, and, with a verifier on, **Verified** where it
+vouches for one of them or **Unverified** where it doesn't, such as a translation. Search finds a game by any of its names, such
 as its Japanese title. A game's cover is the catalogue's, or, where it has none, a metadata plugin's.
 
 The button with three lines sorts a tab, and the one beside it reverses the order: platforms by name, how many games
@@ -117,7 +117,7 @@ what it's about and what reviewers gave it. Below them:
   *(USA)* for North America; a dump of several regions, or of the World, takes the place of each, and one of a region
   the catalogue doesn't list is added. Of a dump's revisions, only the latest is listed; **Show more** lists the
   earlier ones, with demos, betas, prototypes and the like. What you have is **Owned** and comes first, each copy
-  **Verified**, **Unverified**, or **Disagrees** where its hashes say it's something else, which
+  **Verified** or **Unverified** where a verifier is on, or **Disagrees** where its hashes say it's something else, which
   [Review](review.md#matching) lists; a copy that's none of the listed ROMs, such as a translation, is listed on its
   own. Each opens to its files and checksums.
 - **Get** on one of the Roms gets that one: a dump by its name, then by the game's name in its regions; a region no

@@ -105,7 +105,7 @@ else
             <p>Its settings are forgotten. You can add it again later.</p>
             @if (removing.Type == PluginType.Index && _plugins.Count(p => p.Type == PluginType.Index) == 1)
             {
-                <p>It's your only verifier. Without one, Romdex can't tell what your files are until you add one.</p>
+                <p>It's your only verifier. Without one, your files are still matched to their games by the catalogue, but nothing says whether they're good dumps.</p>
             }
             <div class="toolbar dialog-buttons">
                 <button @onclick="() => _removing = null">Cancel</button>

@@ -145,6 +145,22 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             return null;
         }
 
+        // Where neither its name nor a DAT says its region: the game, by its name, where the catalogue has it come out in
+        // only one region on the platform. Otherwise it waits in Review for someone to say.
+        async Task<CopyLink?> ByOnlyRegionAsync(FileFacts file, string platform)
+        {
+            if (file.Regions.Count > 0)
+                return null;
+            var lookup = await LookupAsync(platform, file.Name);
+            if (lookup.Result != NameLookupResult.Found || Pick(Candidates(lookup), file.Regions) is not { } game
+                || await EditionOfAsync(game.Id, platform) is not { } edition)
+                return null;
+            var regions = await db.EditionReleases.AsNoTracking()
+                .Where(r => r.EditionId == edition && r.Region != null && r.Status != CatalogueReleaseStatus.Cancelled)
+                .Select(r => r.Region!).Distinct().ToListAsync(ct);
+            return regions.Count != 1 ? null : new CopyLink { Sha1 = file.Key, EditionId = edition, Method = LinkMethod.Name, Regions = regions[0], DatRegions = "" };
+        }
+
         try
         {
             // A file whose platform nothing says is only ever given suggestions.
@@ -155,7 +171,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
                 else
                     foreach (var file in group)
                     {
-                        var link = await ByNameAsync(file, group.Key.Platform) ?? await ByDatAsync(file, group.Key.Platform);
+                        var link = await ByNameAsync(file, group.Key.Platform) ?? await ByDatAsync(file, group.Key.Platform)
+                                   ?? await ByOnlyRegionAsync(file, group.Key.Platform);
                         if (again.Remove(file.Key))
                             await db.CopyLinks.Where(l => l.Sha1 == file.Key).ExecuteDeleteAsync(ct);
                         if (link is not null && linked.Add(link.Sha1))

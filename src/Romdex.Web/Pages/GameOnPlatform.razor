@@ -793,9 +793,12 @@ else
         </div>
     };
 
-    // What a copy's hashes say of it.
+    // What a copy's hashes say of it. Whether it's verified isn't said while no verifier is on; that they disagree with
+    // its game is, as that's matching's.
     private RenderFragment Check(GameCopy copy) => __builder =>
     {
+        if (_game?.Verifiers == false && copy.Check != "Contradicted")
+            return;
         switch (copy.Check)
         {
             case "Confirmed" when copy.VerifiedBy is { } by:

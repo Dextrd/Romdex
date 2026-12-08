@@ -81,6 +81,13 @@ public sealed class IndexPlugins(RomdexDbContext db, PluginHost host)
 {
     public const string DefaultsSetting = "index.defaults";
 
+    /// <summary>
+    /// Whether a verifier is on. Without one, nothing says whether a file is a good dump, so Romdex says nothing of it:
+    /// no Verified or Unverified, and no Unverified tab in Review.
+    /// </summary>
+    public static Task<bool> AnyOnAsync(RomdexDbContext db, CancellationToken ct) =>
+        db.PluginInstances.AnyAsync(p => p.Type == PluginType.Index && p.Enabled, ct);
+
     public async Task<IReadOnlyList<(PluginInstance Instance, IIndexPlugin Plugin)>> GetAllAsync(CancellationToken cancellationToken)
     {
         var instances = await db.PluginInstances

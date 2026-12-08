@@ -16,7 +16,10 @@
 {
     <div class="counts small">
         <span>@Format.Count(platform.Games, "game", "games")</span>
-        <span>@platform.Verified.ToString("N0") with a verified copy</span>
+        @if (platform.Verifiers)
+        {
+            <span>@platform.Verified.ToString("N0") with a verified copy</span>
+        }
         <span>@Format.Count(platform.Files, "file", "files")</span>
     </div>
 }
@@ -38,7 +41,7 @@ else if (_page.Total == 0)
 }
 else
 {
-    <EditionList Editions="_editions" Grid="_layout == GameLayout.Grid" />
+    <EditionList Editions="_editions" Verifiers="_page.Verifiers" Grid="_layout == GameLayout.Grid" />
     @if (_editions.Count < _page.Total)
     {
         <div class="toolbar">
@@ -107,7 +110,7 @@ else
 }
 
 <h2>Regions</h2>
-<RegionPreferences Platform="@Key" OnSaved="() => LoadEditionsAsync(Math.Max(_editions.Count, PageSize))" />
+<RegionPreferences Platform="@Key" Verifiers="@(_page?.Verifiers ?? true)" OnSaved="() => LoadEditionsAsync(Math.Max(_editions.Count, PageSize))" />
 
 <h2>Filing</h2>
 <PlatformFiling Platform="@Key" />

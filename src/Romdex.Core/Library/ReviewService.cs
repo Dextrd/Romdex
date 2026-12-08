@@ -42,7 +42,8 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
             failed + held.Count(h => h is HoldReason.NotAskedFor or HoldReason.Alternative or HoldReason.Unverified or HoldReason.WrongFormat or null),
             deferred,
             hidden,
-            noTool.Count == 0 ? null : new ToolNotice(noTool.Count, noTool[0].Error!));
+            noTool.Count == 0 ? null : new ToolNotice(noTool.Count, noTool[0].Error!),
+            await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }
 
     // Each tab's list sorts by: for files, path (the default), name, size or when it last changed; for dumps, name
@@ -93,9 +94,12 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
         return new UnverifiedPage(items, all.Count, await VerifiedCopiesAsync(ct));
     }
 
-    // Files linked to a game whose hashes no verifier knows and no one vouched for, not deferred: by path.
+    // Files linked to a game whose hashes no verifier knows and no one vouched for, not deferred: by path. None while no
+    // verifier is on, as then nothing is verified.
     private async Task<List<LibraryIdentifier.FileFacts>> UnverifiedFilesAsync(CancellationToken ct)
     {
+        if (!await Plugins.IndexPlugins.AnyOnAsync(db, ct))
+            return [];
         var unchecked_ = (await db.CopyLinks.AsNoTracking().Where(l => l.Check == LinkCheck.Unchecked).Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         if (unchecked_.Count == 0)
             return [];

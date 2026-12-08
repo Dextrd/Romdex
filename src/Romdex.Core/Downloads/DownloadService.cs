@@ -472,7 +472,8 @@ public sealed class RetrievalTargets(RomdexDbContext db, Catalogue.Preferences p
             new TargetPlatform(platform.Key, platform.Name),
             released,
             takes,
-            prefs.VerifiedOnly);
+            // Without a verifier, nothing is verified: taking verified dumps only would take nothing.
+            prefs.VerifiedOnly && await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }
 
     private static IReadOnlyList<string> Split(string regions) => regions.Length == 0 ? [] : regions.Split(',');

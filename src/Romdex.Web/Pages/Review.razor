@@ -20,7 +20,8 @@
 <h1>Review</h1>
 @* What needs a person, a tab for each thing that can be done about it: Matching, for files whose game is in doubt;
    Unverified, for files of a known game that no verifier knows the copy of; Corrupted, for files that are broken or
-   incomplete; and Couldn't fetch. Each old tab's address opens the one it's in now. *@
+   incomplete; and Couldn't fetch. Without a verifier, nothing is unverified, so there's no Unverified tab. Each old
+   tab's address opens the one it's in now. *@
 <nav class="page-tabs review-tabs" aria-label="Review">
     @foreach (var (tab, label, count) in Tabs)
     {
@@ -291,7 +292,7 @@ else
     private string Tab => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').Split('/').Last() switch
     {
         CouldntFetch => CouldntFetch,
-        "bad-dumps" or "outdated" or Unverified => Unverified,
+        "bad-dumps" or "outdated" or Unverified => _summary?.Verifiers == false ? Matching : Unverified,
         "incomplete" or Corrupted or "problems" => Corrupted,
         _ => Matching,
     };
@@ -299,7 +300,7 @@ else
     private IEnumerable<(string Tab, string Label, int Count)> Tabs =>
     [
         (Matching, "Matching", (_games?.Unknown ?? 0) + (_games?.Contradicted ?? 0) + _heldUnmatched.Count),
-        (Unverified, "Unverified", _summary?.Unverified ?? 0),
+        .. _summary?.Verifiers == false ? Array.Empty<(string, string, int)>() : [(Unverified, "Unverified", _summary?.Unverified ?? 0)],
         (Corrupted, "Corrupted", (_summary?.Incomplete ?? 0) + (_summary?.Corrupted ?? 0)),
         (CouldntFetch, "Couldn't fetch", _summary?.CouldntFetch ?? 0),
     ];

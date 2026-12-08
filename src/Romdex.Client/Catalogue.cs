@@ -299,7 +299,8 @@ public sealed record LibraryStatus(int Files, long Bytes, int Unknown, int Unrea
 /// <param name="Verified">Of those, how many a verifier vouches for a copy of.</param>
 /// <param name="Files">Files of those games.</param>
 /// <param name="Art">Where a picture of it is, relative to the app's base: 404 there when there's none.</param>
-public sealed record LibraryPlatform(string Key, string Name, int Games, int Verified, int Files, string Art);
+/// <param name="Verifiers">Whether a verifier is on: without one, how many are verified isn't said.</param>
+public sealed record LibraryPlatform(string Key, string Name, int Games, int Verified, int Files, string Art, bool Verifiers = true);
 
 /// <summary>A game you have on a platform: an edition of a catalogue game.</summary>
 /// <param name="EditionId">Romdex's ID for the game on the platform.</param>
@@ -317,7 +318,8 @@ public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, st
     string CatalogueId = "", RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null, bool Starred = false);
 
 /// <summary>A page of the games you have.</summary>
-public sealed record LibraryEditionPage(IReadOnlyList<LibraryEdition> Items, int Total);
+/// <param name="Verifiers">Whether a verifier is on: without one, whether a copy is verified isn't said.</param>
+public sealed record LibraryEditionPage(IReadOnlyList<LibraryEdition> Items, int Total, bool Verifiers = true);
 
 /// <summary>The catalogue of games in use, which Romdex asks live, and how many games it keeps from it.</summary>
 /// <param name="Plugin">The catalogue plugin in use; null when none is on.</param>
@@ -370,11 +372,12 @@ public sealed record CataloguePlatformInfo(string Key, string Name);
 /// in <paramref name="Dumps"/> alone.
 /// </param>
 /// <param name="Have">The platforms you have the game on, by short name.</param>
+/// <param name="Verifiers">Whether a verifier is on: without one, whether a copy is verified isn't said.</param>
 public sealed record CatalogueGamePage(string CatalogueId, string Name, string Kind, IReadOnlyList<string> OtherNames, string Platform, string PlatformName,
     IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
     IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null,
     bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null, IReadOnlyList<GameRom>? Roms = null,
-    IReadOnlyList<string>? Have = null);
+    IReadOnlyList<string>? Have = null, bool Verifiers = true);
 
 /// <summary>One ROM of a game on a platform, as its page lists it.</summary>
 /// <param name="Name">

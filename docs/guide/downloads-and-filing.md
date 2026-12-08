@@ -72,7 +72,7 @@ to arrive unpacked.
 
 Under a platform's region tiers, **Verified dumps only** (off by default) takes only copies a verifier vouches for by
 their checksums: retrievers are told to offer only those, and a copy no verifier knows waits under Review → Couldn't
-fetch, to accept anyway.
+fetch, to accept anyway. It's only there while a verifier is on: without one, nothing is verified, so it's ignored.
 
 ## Your wishlist
 

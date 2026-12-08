@@ -5,7 +5,8 @@ broken, and fetches that didn't bring what they were for. Each tab is one kind, 
 its name. The count in the top bar's menu, and on the Library page, is all of them together.
 
 Review has four tabs: [Matching](#matching), [Unverified](#unverified), [Corrupted](#corrupted) and
-[Couldn't fetch](#couldnt-fetch).
+[Couldn't fetch](#couldnt-fetch). Without a [verifier](plugins.md#verifiers), nothing says whether a copy is a good
+dump, so there's no Unverified tab.
 Romdex needs a [catalogue plugin](plugins.md#catalogue) for them; until one is on, Review shows its tabs from before the
 catalogue, as the DATs saw your files.
 
@@ -52,7 +53,8 @@ another region, than they were matched as, such as a file renamed by hand. Under
 why it's there:
 
 - *Its name doesn't say its region, and no verifier knows it*: the game is found, often at 100%, but not which region
-  it is.
+  it is, as the catalogue has it come out in more than one. Where it came out in only one region on the platform, the
+  file is linked in that region without waiting here.
 - *2 games are named …*: more than one game has its name, and its regions don't say which.
 - *No game is named …, only some like it*, or *Nothing was found for …*, with the other ways it was searched for.
 - *Matched as X, but its hashes say it's Y*: its suggestion is then the game its hashes say.

@@ -343,7 +343,8 @@ public sealed class DownloadPipeline(
         var prefs = (await preferences.GetPlatformAsync(platform.Key, ct)).Preferences;
         // Hashes someone vouched for as this game count as verified, as a verifier's would.
         var shas = games.Select(g => g.Hashes!.Sha1).ToList();
-        if (prefs.VerifiedOnly && !accepted && !await db.VerifiedCopies.AnyAsync(v => v.EditionId == editionId && shas.Contains(v.Sha1), ct))
+        // Without a verifier, nothing is verified: taking verified dumps only would take nothing.
+        if (prefs.VerifiedOnly && !accepted && await Plugins.IndexPlugins.AnyOnAsync(db, ct) && !await db.VerifiedCopies.AnyAsync(v => v.EditionId == editionId && shas.Contains(v.Sha1), ct))
         {
             await SetAsync(item, DownloadState.NeedsReview, $"No verifier knows its checksums, and {platform.Name} takes verified dumps only.", ct, HoldReason.Unverified);
             return true;

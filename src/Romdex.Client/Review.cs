@@ -66,6 +66,7 @@ public enum HoldReason
 /// <param name="Deferred">Files someone put off deciding about.</param>
 /// <param name="Hidden">Files someone hid.</param>
 /// <param name="NoTool">Files that can't be read until a tool is there, such as chdman; null when there are none.</param>
+/// <param name="Verifiers">Whether a verifier is on: without one, nothing is unverified, and Review has no Unverified tab.</param>
 public sealed record ReviewSummary(
     int Matching,
     int Unverified,
@@ -74,7 +75,8 @@ public sealed record ReviewSummary(
     int CouldntFetch,
     int Deferred,
     int Hidden,
-    ToolNotice? NoTool);
+    ToolNotice? NoTool,
+    bool Verifiers = true);
 
 /// <summary>Files that wait for a tool, said once rather than file by file.</summary>
 /// <param name="Message">Why, as the reader said it for one of them.</param>

@@ -8,7 +8,7 @@ There are six kinds, and each does one job:
 | Kind | Its job | Without one |
 | --- | --- | --- |
 | [Catalogue](#catalogue) | Says what each game is, one entry each, asked live, such as from IGDB | Romdex can't tell what your games are: it needs one |
-| [Verifiers](#verifiers) | Check your files by their hashes: whether each is a verified copy, and of the game and region its name says | Your games are still known by their names, but none is checked |
+| [Verifiers](#verifiers) | Check your files by their hashes: whether each is a verified copy, and of the game and region its name says | Your games are still known by their names, but none is checked, and nothing is shown as verified or unverified |
 | [Metadata](#metadata) | Covers, screenshots and what each game is: when it came out, who made it, its reviews | Games show as the catalogue has them, with its covers where it has them |
 | [Retrievers](#retrievers) | Bring new games in | Nothing new comes in through Romdex |
 | [Connected apps](#connected-apps) | Tell another app, such as RomM, when the library changes | Nothing else is told |

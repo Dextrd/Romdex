@@ -115,6 +115,13 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   Wikipedia gives are looked for in the catalogue the first time a page lists them, word for word, and kept only as
   tiles (name, cover, platforms, first release), looked for again every 30 days. Wikipedia needs neither a verifier
   nor Hasheous to find a game's article.
+- A file whose name says no region, and that no verifier knows, is linked to its game in the region it came out in,
+  where the catalogue has it come out in only one on the platform; otherwise it waits in Review as before.
+- Without a verifier on, nothing is said to be verified or not: no Verified or Unverified on games and their copies,
+  no Unverified tab in Review, and none counted as waiting there; no verified counts on platforms, and no **Verified
+  dumps only**, which is ignored until a verifier is on. Removing the last verifier no longer says Romdex
+  can't tell what your files are: the catalogue still matches them.
+- API: the library's pages of games, a game's page and Review's summary have `verifiers`.
 - API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
   A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 

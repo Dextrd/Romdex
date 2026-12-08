@@ -19,6 +19,8 @@ else
             </p>
         }
         <RegionTiers Value="_value" ValueChanged="v => { _value = v; _saved = false; _changed = true; }" Disabled="@(!CanChange)" />
+        @if (Verifiers)
+        {
         <label class="check verified-only">
             <input type="checkbox" checked="@_value.VerifiedOnly" disabled="@(!CanChange)"
                    @onchange="e => { _value = _value with { VerifiedOnly = (bool)e.Value! }; _saved = false; _changed = true; }" />
@@ -31,6 +33,7 @@ else
                 </span>
             </span>
         </label>
+        }
         @if (_error is not null) { <div class="notice error small">@_error</div> }
         @if (CanChange)
         {
@@ -47,6 +50,9 @@ else
 }
 
 @code {
+    /// <summary>Whether a verifier is on: without one, there's no taking verified dumps only.</summary>
+    [Parameter] public bool Verifiers { get; set; } = true;
+
     /// <summary>The platform whose own tiers these are, by its short name, such as <c>PS2</c>; null for everyone's.</summary>
     [Parameter] public string? Platform { get; set; }
 
