@@ -304,7 +304,8 @@ else
             }
             else
             {
-                <div class="card dumps">
+                <div class="card dumps rom-table">
+                    @RomHead()
                     @foreach (var rom in listed) { @Rom(game, rom) }
                     @if (earlier.Count > 0)
                     {
@@ -690,7 +691,8 @@ else
             return;
         <h2 class="section"><SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">@heading <span class="muted">(@dumps.Count)</span></SectionToggle></h2>
         <Collapsible Open="IsOpen(heading)">
-            <div class="card dumps">
+            <div class="card dumps rom-table">
+                @RomHead()
                 @foreach (var dump in dumps.OrderBy(d => d.Status != DumpStatus.Good))
                 {
                     @Rom(game, new GameRom(dump.Name, [], dump.Regions, null, dump, [], dump.Status == DumpStatus.Good, false, GameRomKind.Dump))
@@ -699,8 +701,17 @@ else
         </Collapsible>
     };
 
-    // One of its ROMs: its name, where it came out and in what languages, enough to tell it from the others; opened, a
-    // dump's serial, files, hashes and where the library has it, and your copies of it.
+    // The Roms table's heads, as Melodex's track lists have.
+    private static RenderFragment RomHead() => __builder =>
+    {
+        <div class="rom-head small" aria-hidden="true">
+            <span></span><span>Region</span><span class="rom-wide">Languages</span><span class="rom-wide">Size</span><span>Status</span>
+        </div>
+    };
+
+    // One of its ROMs, as a row: where it came out, with what tells it from the others such as a revision; its languages,
+    // size and how good your copy is, or that you've none; and playing or getting it. Opened, when it came out, where the
+    // library has it, the dump's name and each file's hashes, a line each, copied by the button beside the line pointed at.
     private RenderFragment Rom(CatalogueGamePage game, GameRom rom) => __builder =>
     {
         var dump = rom.Dump;
@@ -709,23 +720,19 @@ else
             ? Tracker.Find(editionId).FirstOrDefault(r => dump is not null ? r.Dump?.Id == dump.Id
                 : r.Dump is null && r.Regions.Count > 0 && r.Regions.All(rom.DatRegions.Contains))
             : null;
-        <div class="dump" @key="@(rom.Dump?.Id.ToString() ?? rom.Copies.FirstOrDefault()?.FileId.ToString() ?? rom.Name)">
+        var inLibrary = dump?.Files.SelectMany(f => f.Library).Select(p => p.Entry is null ? p.Path : $"{p.Path} → {p.Entry}").ToList() ?? [];
+        var paths = inLibrary.Concat(rom.Copies.Select(c => c.Path)).Distinct().ToList();
+        var region = dump is not null ? string.Join(", ", dump.Regions) : rom.Regions.Count > 0 ? Regions.Long(rom.Regions) : "Region unknown";
+        var tags = dump is not null ? NameTags(dump) : rom.Kind == GameRomKind.Copy ? "Your copy" : null;
+        var languages = dump is { Languages.Count: > 0 } ? string.Join(", ", dump.Languages) : null;
+        var size = dump is { Files.Count: > 0 } ? Format.Size(dump.Files.Sum(f => f.Size)) : null;
+        <div class="rom-row" @key="@(rom.Dump?.Id.ToString() ?? rom.Copies.FirstOrDefault()?.FileId.ToString() ?? rom.Name)">
             <details>
-                <summary>
-                    <span class="dump-title">
-                        <span class="dump-name">@rom.Name</span>
-                        <span class="badge @(rom.Owned ? "owned" : "missing")">@(rom.Owned ? "Owned" : "Missing")</span>
-                        @Dot(rom.Copies, dump?.Status)
-                    </span>
-                    <span class="dump-line">
-                        @(dump is not null ? string.Join(", ", dump.Regions) : rom.Regions.Count > 0 ? Regions.Long(rom.Regions) : "Region unknown")
-                        @if (rom.Kind == GameRomKind.Copy)
-                        {
-                            <span class="muted"> · Your copy: no verifier lists it</span>
-                        }
-                        @if (dump?.Kinds.Where(k => k is not (DumpKind.Update or DumpKind.Dlc)).ToList() is { Count: > 0 } kinds) { <span class="muted"> · @string.Join(", ", kinds)</span> }
-                        @if (dump?.Disc is not null) { <span class="muted"> · Disc @dump.Disc</span> }
-                        @if (rom.Released is { } released) { <span class="muted"> · @Format.ReleaseDate(released)</span> }
+                <summary class="rom-cells">
+                    <span class="rom-chevron" aria-hidden="true"></span>
+                    <span class="rom-region">
+                        <span class="rom-region-name">@region</span>
+                        @if (tags is not null) { <span class="muted">@tags</span> }
                         @if (dump?.Tier is { } tier)
                         {
                             <span class="region-tier-tag @tier.ToString().ToLowerInvariant()" title="@(tier switch
@@ -735,99 +742,113 @@ else
                                 _ => "Of a region you never want: it isn't fetched",
                             })">@tier</span>
                         }
+                        @* On a phone, what the columns beside it would say. *@
+                        <span class="rom-narrow muted small">@string.Join(" · ", new[] { languages, size }.OfType<string>())</span>
                     </span>
-                    @if (dump is { Languages.Count: > 0 })
-                    {
-                        <span class="dump-line muted">@Format.Languages(dump.Languages)</span>
-                    }
+                    <span class="rom-wide @(languages is null ? "muted" : "")">@(languages ?? (rom.Kind == GameRomKind.Region ? "No known dump" : "–"))</span>
+                    <span class="rom-wide muted">@(size ?? "–")</span>
+                    <span class="rom-status">@RomStatus(rom, paths.Count > 0)</span>
                 </summary>
-                @if (dump is not null)
-                {
-                    <dl class="file-tags dump-details">
-                        @if (dump.Serial is not null)
-                        {
-                            <dt>Serial</dt>
-                            <dd>@dump.Serial</dd>
-                        }
-                        <dt>@(dump.Files.Count == 1 ? "Size" : "Files")</dt>
-                        <dd>@(dump.Files.Count == 1 ? Format.Size(dump.Files[0].Size) : $"{dump.Files.Count}, {Format.Size(dump.Files.Sum(f => f.Size))}")</dd>
-                    </dl>
-                    <div class="dump-files">
+                <div class="rom-info">
+                    @if (rom.Released is not null || dump?.Serial is not null)
+                    {
+                        <div class="rom-info-row">
+                            <span class="muted">Released</span>
+                            <span>@string.Join(" · ", new[] { rom.Released is { } released ? Format.ReleaseDate(released) : null, dump?.Serial is { } serial ? $"serial {serial}" : null }.OfType<string>())</span>
+                        </div>
+                    }
+                    @foreach (var path in paths)
+                    {
+                        @InfoRow("File", path)
+                    }
+                    @if (rom.Kind == GameRomKind.Copy)
+                    {
+                        <div class="rom-info-row"><span></span><span class="muted">Your copy: no verifier lists it.</span></div>
+                    }
+                    @if (dump is not null)
+                    {
+                        @InfoRow("Dump", dump.Name)
                         @foreach (var file in dump.Files)
                         {
-                            <div class="file">
-                                <span>@file.Name</span> <span class="muted">@Format.Size(file.Size)</span>
-                                <dl class="hashes">
-                                    @if (file.Crc32 is not null) { <dt>CRC32</dt><dd><code>@file.Crc32</code></dd> }
-                                    @if (file.Md5 is not null) { <dt>MD5</dt><dd><code>@file.Md5</code></dd> }
-                                    @if (file.Sha1 is not null) { <dt>SHA-1</dt><dd><code>@file.Sha1</code></dd> }
-                                </dl>
-                                @foreach (var place in file.Library)
-                                {
-                                    <div class="muted">In the library as <code>@place.Path@(place.Entry is null ? "" : $" → {place.Entry}")</code></div>
-                                }
-                            </div>
+                            @if (dump.Files.Count > 1)
+                            {
+                                @InfoRow("Track", file.Name, Format.Size(file.Size))
+                            }
+                            @if (file.Crc32 is not null) { @InfoRow("CRC32", file.Crc32) }
+                            @if (file.Md5 is not null) { @InfoRow("MD5", file.Md5) }
+                            @if (file.Sha1 is not null) { @InfoRow("SHA-1", file.Sha1) }
                         }
-                    </div>
-                }
-                else if (rom.Copies.Count == 0)
-                {
-                    <p class="muted small dump-files">No verifier lists a dump of it here: Get looks for it by the game's name in this region.</p>
-                }
-                @if (rom.Copies.Count > 0 && (dump is null || rom.Copies.Any(c => dump.Files.All(f => f.Library.All(p => p.FileId != c.FileId)))))
-                {
-                    <div class="dump-files">
-                        @foreach (var copy in rom.Copies)
-                        {
-                            <div class="file"><code>@copy.Path</code></div>
-                        }
-                    </div>
-                }
-            </details>
-            <div class="dump-aside">
-                @* What can be done with it: playing it, or getting it, first, by name; the rest by their icons. *@
-                <div class="dump-actions">
-                    @if (fetching is not null)
-                    {
-                        <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
                     }
-                    else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
+                    else if (rom.Copies.Count == 0)
                     {
-                        <IconButton Icon="get" Label="Get" Class="outline" Disabled="_busy"
-                                    Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
-                                    OnClick="() => GetRomAsync(rom)" />
-                    }
-                    @if (play?.PlayerUrl is not null)
-                    {
-                        <IconButton Icon="play" Label="Play" Class="outline" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
-                    }
-                    @if (play?.App is { } app)
-                    {
-                        <IconButton Icon="open" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
+                        <div class="rom-info-row"><span></span><span class="muted">No verifier lists a dump of it here: Get looks for it by the game's name in this region.</span></div>
                     }
                 </div>
+            </details>
+            @* What can be done with it, beside its row rather than in it, so pressing one doesn't open the row. *@
+            <div class="rom-actions">
+                @if (fetching is not null)
+                {
+                    <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
+                }
+                else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
+                {
+                    <IconButton Icon="get" Label="Get" Disabled="_busy"
+                                Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
+                                OnClick="() => GetRomAsync(rom)" />
+                }
+                @if (play?.PlayerUrl is not null)
+                {
+                    <IconButton Icon="play" Label="Play" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
+                }
+                @if (play?.App is { } app)
+                {
+                    <IconButton Icon="open" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
+                }
             </div>
         </div>
     };
 
-    // How good the best of your copies of a rom is, as a dot by its name, as the Library's: green verified, yellow
-    // unverified, red a bad dump. Whether it's verified isn't said while no verifier is on; a bad one is.
-    private RenderFragment Dot(IReadOnlyList<GameCopy> copies, DumpStatus? dumpStatus) => __builder =>
+    // A line of a rom's details: what it is, the text, and a button to copy it, shown while the line's pointed at.
+    private RenderFragment InfoRow(string label, string text, string? aside = null) => __builder =>
     {
-        if (copies.Count == 0)
-            return;
-        var good = copies.Count(c => c.Check != "Contradicted");
-        var status = dumpStatus == DumpStatus.Bad ? "bad" : StatusDot.Of(copies.Count, copies.Count(c => c.Check == "Confirmed"), copies.Count - good);
-        if (status != "bad" && _game?.Verifiers == false)
-            return;
-        var title = status switch
+        <div class="rom-info-row copyable">
+            <span class="muted">@label</span>
+            <span><code>@text</code>@if (aside is not null) { <span class="muted"> @aside</span> }</span>
+            <IconButton Icon="copy" Class="rom-copy" Confirm="true" Title="@($"Copy the {label.ToLowerInvariant()}")" OnClick="() => CopyAsync(text)" />
+        </div>
+    };
+
+    private async Task CopyAsync(string text) => await Js.InvokeAsync<bool>("romdexCopy", text);
+
+    // What a dump's name says beside its regions and languages, such as Rev 1, Virtual Console or Disc 2.
+    private static string? NameTags(DumpInfo dump)
+    {
+        var regions = dump.Regions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var languages = dump.Languages.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tags = System.Text.RegularExpressions.Regex.Matches(dump.Name, @"\(([^()]+)\)")
+            .Select(m => m.Groups[1].Value.Trim())
+            .Where(tag => tag.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) is var parts
+                && !parts.All(regions.Contains) && !parts.All(p => languages.Contains(p) || languages.Contains(p.Split('-')[0])))
+            .ToList();
+        return tags.Count > 0 ? string.Join(" · ", tags) : null;
+    }
+
+    // How good your copy is, as the badge on the game's own line; a grey Missing where you've none.
+    private RenderFragment RomStatus(GameRom rom, bool have) => __builder =>
+    {
+        if (rom.Copies.Count > 0 && (_game?.Verifiers != false || rom.Copies.Any(c => c.Check == "Contradicted") || rom.Dump?.Status == DumpStatus.Bad))
         {
-            "verified" when copies.FirstOrDefault(c => c.Check == "Confirmed")?.VerifiedBy is { } by => by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}",
-            "verified" => "Verified: a verifier vouches for it by its hashes",
-            "bad" => copies.FirstOrDefault(c => c.Check == "Contradicted")?.CheckedAs is { } said ? $"Bad dump: its hashes say it's {said}" : "Bad dump",
-            _ => "Unverified: no verifier knows its hashes, such as a hack's or a translation's",
-        };
-        <span class="status-dot @status" title="@title" role="img" aria-label="@title"></span>
+            @Status(rom.Copies, rom.Dump?.Status == DumpStatus.Bad ? DumpStatus.Bad : null)
+        }
+        else if (have)
+        {
+            <span class="badge status owned">Owned</span>
+        }
+        else
+        {
+            <span class="badge status none">Missing</span>
+        }
     };
 
     // How good the best of your copies is, by what their hashes say, as a badge drawn by its border: verified, unverified

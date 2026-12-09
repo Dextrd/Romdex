@@ -187,6 +187,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A game's page: the description starts with where it's from. Under it is when the game came out in a region you want,
   else the first release there is, and **More details…** opens all that's known of it in a dialog: its releases as a
   table of regions and dates, its makers, genres, credits and the rest, and its links as buttons.
+- A game's Roms, and its Updates and DLC, are a table: region (with *Rev 1* and the like), languages, size and status,
+  which is how good your copy is or a grey **Missing**, with **Play** or **Get** at the right. Opened, each has a line
+  for its release and serial, where the library has it, its dump's name and each checksum, with a copy button on the
+  line pointed at.
 
 ### Removed
 

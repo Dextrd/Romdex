@@ -125,12 +125,13 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   America, Europe, Australia and Korea. Where a verifier lists a dump of a region, the dump takes its place, such as
   *(USA)* for North America; a dump of several regions, or of the World, takes the place of each, and one of a region
   the catalogue doesn't list is added. Of a dump's revisions, only the latest is listed; **Show more** lists the
-  earlier ones, with demos, betas, prototypes and the like. Each is **Owned** or **Missing**, what you have first,
-  with a dot for how good your copy is, as in the Library: green verified, yellow unverified where a verifier is on,
-  red a bad dump, whose hashes say it's something else, which [Review](review.md#matching) lists. At its right is
-  **Play** for one you have, or **Get** for one you don't, then the rest by their icons; whether a region is one you want or a
-  fallback is beside its region; a copy that's none of the listed ROMs, such as a translation, is listed on its
-  own. Each opens to its files and checksums. A dump made for one platform that came out on another, such as a DS
+  earlier ones, with demos, betas, prototypes and the like. They're a table: each row its region, with what else its
+  dump's name says, such as *Rev 1*, and whether the region is one you want or a fallback; its languages; its size;
+  and its status: **Verified**, **Unverified** (where a verifier is on) or **Bad dump** for one you have, whose hashes
+  say it's something else, which [Review](review.md#matching) lists, else **Missing**. At its right is **Play** for one
+  you have, or **Get** for one you don't. A copy that's none of the listed ROMs, such as a translation, is listed on
+  its own. Each opens to a line each for when it came out and its serial, where the library has it, the dump's name
+  and its checksums; pointing at a line shows a button that copies it. A dump made for one platform that came out on another, such as a DS
   game's *(Wii U Virtual Console)* dump, is listed on the platform it came out on, as is your copy of it: the Wii U's
   Virtual Console, the Wii's and the 3DS's, and Nintendo Switch Online. A plain *(Virtual Console)* is the Wii's for
   the NES, SNES, Nintendo 64, Mega Drive, Master System and PC Engine, the 3DS's for the Game Boy, Game Boy
