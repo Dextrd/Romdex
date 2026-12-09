@@ -389,6 +389,29 @@ public sealed partial class CatalogueGames
         return await LookUpAsync(id, ct) is { } found ? SafeCover(found.Game.Cover) : null;
     }
 
+    /// <summary>
+    /// The catalogue's screenshots of a game, by its ID there: as kept, else looked up live, and kept with the game when
+    /// it's kept. Empty when it has none, or no catalogue is on.
+    /// </summary>
+    public async Task<(string Source, IReadOnlyList<string> Urls)> ScreenshotsAsync(string id, CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } plugin)
+            return ("", []);
+        var source = plugin.Scheme.ToUpperInvariant();
+        var row = await db.Games.FirstOrDefaultAsync(g => g.Scheme == plugin.Scheme && g.SourceId == id, ct);
+        if (row?.ScreenshotsJson is { } json)
+            return (source, JsonSerializer.Deserialize<List<string>>(json, Json) ?? []);
+        if (await plugin.GetGameAsync(id, ct) is not { Screenshots: { } shots })
+            return (source, []);
+        var urls = shots.Select(SafeCover).OfType<string>().ToList();
+        if (row is not null)
+        {
+            row.ScreenshotsJson = JsonSerializer.Serialize(urls, Json);
+            await db.SaveChangesAsync(ct);
+        }
+        return (source, urls);
+    }
+
     // Each game with the platforms of Romdex's it came out on, and whether Romdex keeps it.
     private async Task<IReadOnlyList<FoundGame>> DescribeAsync(string scheme, IReadOnlyList<CatalogueGame> games, CancellationToken ct)
     {
@@ -437,6 +460,8 @@ public sealed partial class CatalogueGames
             row.ChangedAt = game.Changed?.UtcDateTime;
             // Only an https address is fetched: a plugin can't point Romdex at a file or another scheme.
             row.CoverUrl = SafeCover(game.Cover);
+            if (game.Screenshots is { } shots)
+                row.ScreenshotsJson = JsonSerializer.Serialize(shots.Select(SafeCover).OfType<string>().ToList(), Json);
             row.LookedUpAt = now;
 
             var externalIds = (game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0)

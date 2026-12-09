@@ -101,6 +101,7 @@ else
                         }
                         @if (game.Kind != "Game") { <span class="muted">@Kind(game.Kind)</span> }
                         <span class="badge @Format.Badge(have ? TitleStatus.Owned : TitleStatus.Missing)">@(have ? "Owned" : "Missing")</span>
+                        @Status((game.Roms ?? []).SelectMany(r => r.Copies), (game.Roms ?? []).Where(r => r.Copies.Count > 0).All(r => r.Dump?.Status == DumpStatus.Bad) ? DumpStatus.Bad : null)
                         @if (game.Ignored) { <span class="badge ignored" title="Get on everything you wish for leaves it out">Ignored</span> }
                     </div>
                     @if (game.Platforms.Count > 1)
@@ -247,17 +248,20 @@ else
                         @foreach (var score in info.Scores)
                         {
                             var percent = Format.Percent(score.Score);
-                            <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")">
-                                @if (Format.ReviewerLogo(score.Reviewer) is { } logo)
+                            var logo = Format.ReviewerLogo(score.Reviewer);
+                            <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")" title="@(score.Detail is { } detail ? $"{score.Reviewer}: {detail}" : null)">
+                                @* The reviewer's logo where Romdex has one; its letters where it hasn't, or the logo won't load. *@
+                                @if (logo is not null)
                                 {
-                                    <span class="score-logo" aria-hidden="true"><img src="@logo" alt="" /></span>
+                                    <span class="score-logo" aria-hidden="true">
+                                        <img src="@logo" alt="" onerror="this.parentElement.hidden = true; this.parentElement.nextElementSibling.hidden = false" />
+                                    </span>
                                 }
-                                else
-                                {
-                                    <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true">@Format.Monogram(score.Reviewer)</span>
-                                }
-                                <span class="score-value">@score.Score</span>
-                                <span class="score-by small">@score.Reviewer</span>
+                                <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true" hidden="@(logo is not null)">@Format.Monogram(score.Reviewer)</span>
+                                <span class="score-text">
+                                    <span class="score-value">@score.Score</span>
+                                    <span class="score-by small">@score.Reviewer</span>
+                                </span>
                             </div>
                         }
                     </Carousel>
@@ -309,9 +313,11 @@ else
         {
             <div class="card dumps">
                 @foreach (var rom in listed) { @Rom(game, rom) }
-                @if (_showEarlier)
+                @if (earlier.Count > 0)
                 {
-                    @foreach (var rom in earlier) { @Rom(game, rom) }
+                    <Collapsible Open="_showEarlier">
+                        @foreach (var rom in earlier) { @Rom(game, rom) }
+                    </Collapsible>
                 }
                 @if (earlier.Count > 0)
                 {
@@ -691,6 +697,16 @@ else
                         @if (dump?.Kinds.Where(k => k is not (DumpKind.Update or DumpKind.Dlc)).ToList() is { Count: > 0 } kinds) { <span class="muted"> · @string.Join(", ", kinds)</span> }
                         @if (dump?.Disc is not null) { <span class="muted"> · Disc @dump.Disc</span> }
                         @if (rom.Released is { } released) { <span class="muted"> · @Format.ReleaseDate(released)</span> }
+                        @if (dump?.Tier is { } tier)
+                        {
+                            <span class="region-tier-tag @tier.ToString().ToLowerInvariant()" title="@(tier switch
+                            {
+                                RegionTier.Wanted => "Of a region you want",
+                                RegionTier.Fallback => "Of a fallback region",
+                                _ => "Of a region you never want: it isn't fetched",
+                            })">@tier</span>
+                        }
+                        @if (dump?.Preferred == true) { <span class="region-tier-tag" title="The one 1G1R prefers, or you chose">Preferred</span> }
                     </span>
                     @if (dump is { Languages.Count: > 0 })
                     {
@@ -741,71 +757,66 @@ else
                 }
             </details>
             <div class="dump-aside">
-                @if (rom.Owned)
-                {
-                    <span class="badge owned">Owned</span>
-                }
-                @if (rom.Copies.FirstOrDefault() is { } first)
-                {
-                    @Check(first)
-                }
-                else if (dump is { Status: DumpStatus.Good })
-                {
-                    <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
-                }
-                @if (dump?.Preferred == true) { <span class="badge neutral" title="The one 1G1R prefers, or you chose">Preferred</span> }
-                @if (dump?.Tier is { } tier)
-                {
-                    <span class="region-tier-tag @tier.ToString().ToLowerInvariant()" title="@(tier switch
+                @* Whether you have it, and how good the best copy you have is. *@
+                <div class="dump-badges">
+                    <span class="badge @(rom.Owned ? "owned" : "missing")">@(rom.Owned ? "Owned" : "Missing")</span>
+                    @Status(rom.Copies, dump?.Status)
+                </div>
+                @* What can be done with it: playing it, or getting it, first, by name; the rest by their icons. *@
+                <div class="dump-actions">
+                    @if (fetching is not null)
                     {
-                        RegionTier.Wanted => "Of a region you want",
-                        RegionTier.Fallback => "Of a fallback region",
-                        _ => "Of a region you never want: it isn't fetched",
-                    })">@tier</span>
-                }
-                @if (play?.PlayerUrl is not null)
-                {
-                    <IconButton Icon="play" Class="small" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
-                }
-                @if (play?.App is { } app)
-                {
-                    <IconButton Icon="open" Class="small" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
-                }
-                @if (fetching is not null)
-                {
-                    <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
-                }
-                else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
-                {
-                    <IconButton Icon="get" Class="small" Disabled="_busy"
-                                Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
-                                OnClick="() => GetRomAsync(rom)" />
-                }
+                        <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
+                    }
+                    else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
+                    {
+                        <IconButton Icon="get" Primary="true" Label="Get" Class="small" Disabled="_busy"
+                                    Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
+                                    OnClick="() => GetRomAsync(rom)" />
+                    }
+                    @if (play?.PlayerUrl is not null)
+                    {
+                        <IconButton Icon="play" Primary="true" Label="Play" Class="small" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
+                    }
+                    @if (play?.App is { } app)
+                    {
+                        <IconButton Icon="open" Class="small" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
+                    }
+                </div>
             </div>
         </div>
     };
 
-    // What a copy's hashes say of it. Whether it's verified isn't said while no verifier is on; that they disagree with
-    // its game is, as that's matching's.
-    private RenderFragment Check(GameCopy copy) => __builder =>
+    // How good the best of your copies is, by what their hashes say, as a badge drawn by its border: verified, unverified
+    // (no verifier knows it), or a bad dump (its hashes say it's something else, or a verifier says it's bad). Whether
+    // it's verified isn't said while no verifier is on; a bad one is, as that's matching's. Nothing for none.
+    private RenderFragment Status(IEnumerable<GameCopy> copies, DumpStatus? dumpStatus = null) => __builder =>
     {
-        if (_game?.Verifiers == false && copy.Check != "Contradicted")
+        var all = copies.ToList();
+        if (all.Count == 0)
             return;
-        switch (copy.Check)
+        var good = all.Where(c => c.Check != "Contradicted").ToList();
+        if (good.Count == 0 || dumpStatus == DumpStatus.Bad)
         {
-            case "Confirmed" when copy.VerifiedBy is { } by:
-                <a class="badge owned" href="review/unverified" title="No verifier knows its hashes, but it was marked as verified: undo it under Review → Unverified">@(by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}")</a>
-                break;
-            case "Confirmed":
-                <span class="badge owned" title="A verifier vouches for it by its hashes">Verified</span>
-                break;
-            case "Contradicted":
-                <a class="badge bad" href="review" title="@($"Its hashes say it's {copy.CheckedAs}: see Review")">Disagrees</a>
-                break;
-            default:
-                <a class="badge neutral" href="review/unverified" title="No verifier knows its hashes, such as a hack's or a translation's: replace it or mark it as verified under Review">Unverified</a>
-                break;
+            var wrong = all.FirstOrDefault(c => c.Check == "Contradicted");
+            <a class="badge status bad" href="review" title="@(wrong?.CheckedAs is { } said ? $"Its hashes say it's {said}: see Review" : "A verifier says it's a bad dump: see Review")">Bad dump</a>
+            return;
         }
+        if (_game?.Verifiers == false)
+            return;
+        if (good.FirstOrDefault(c => c.Check == "Confirmed") is { } verified)
+        {
+            if (verified.VerifiedBy is { } by && good.All(c => c.Check != "Confirmed" || c.VerifiedBy is not null))
+            {
+                <a class="badge status verified" href="review/unverified" title="No verifier knows its hashes, but it was marked as verified: undo it under Review → Unverified">@(by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}")</a>
+            }
+            else
+            {
+                <span class="badge status verified" title="A verifier vouches for it by its hashes">Verified</span>
+            }
+            return;
+        }
+        <a class="badge status unverified" href="review/unverified" title="No verifier knows its hashes, such as a hack's or a translation's: replace it or mark it as verified under Review">Unverified</a>
     };
 
     // Where a game of its series leads: the platform this one's on, else one you have it on, else the first.

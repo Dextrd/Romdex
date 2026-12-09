@@ -1,6 +1,6 @@
 @*
     Games you have, as the catalogue sees them: one for each platform, as a grid of covers or a table. Each says which
-    regions your copies are from and whether a verifier vouches for one, where one is on; with ShowPlatform, which platform it's on.
+    regions your copies are from and, where a verifier is on, whether one vouches for the best of them, by a dot; with ShowPlatform, which platform it's on.
 *@
 
 @if (Grid)
@@ -11,7 +11,7 @@
             <div class="tile-wrap" @key="edition.EditionId">
                 <a class="tile game-tile owned" href="@Href(edition)" title="@(Verifiers ? $"{edition.Name} · {Verification(edition)}" : edition.Name)">
                     <Cover Url="@edition.Cover" />
-                    <div class="tile-name"><span class="tile-name-text">@edition.Name</span><RegionDot Fit="edition.Fit" WantedMissing="edition.WantedMissing" /></div>
+                    <div class="tile-name"><span class="tile-name-text">@edition.Name</span>@if (Verifiers) { <StatusDot Files="edition.Files" Verified="edition.Verified" Bad="edition.Bad" /> }</div>
                     <div class="small tile-sub">
                         @if (Verifiers)
                         {
@@ -39,7 +39,7 @@ else
                 @foreach (var edition in Editions)
                 {
                     <tr @key="edition.EditionId">
-                        <td><a class="game-name" href="@Href(edition)"><Cover Url="@edition.Cover" /><span>@edition.Name<RegionDot Fit="edition.Fit" WantedMissing="edition.WantedMissing" /></span></a></td>
+                        <td><a class="game-name" href="@Href(edition)"><Cover Url="@edition.Cover" /><span>@edition.Name</span></a></td>
                         @if (ShowPlatform)
                         {
                             <td class="hide-narrow small nowrap"><a class="muted" href="platforms/@Uri.EscapeDataString(edition.Platform)">@edition.Platform</a></td>
@@ -48,7 +48,8 @@ else
                         <td>
                             @if (Verifiers)
                             {
-                                <span class="badge @(edition.Verified > 0 ? "owned" : "neutral")" title="@Copies(edition)">@Verification(edition)</span>
+                                var status = StatusDot.Of(edition.Files, edition.Verified, edition.Bad);
+                                <span class="badge status @status" title="@Copies(edition)">@StatusDot.Label(status)</span>
                             }
                             else
                             {
@@ -86,7 +87,7 @@ else
         return parts.Count == 0 ? "" : (Verifiers ? " · " : "") + string.Join(" · ", parts);
     }
 
-    private static string Verification(LibraryEdition edition) => edition.Verified > 0 ? "Verified" : "Unverified";
+    private static string Verification(LibraryEdition edition) => StatusDot.Label(StatusDot.Of(edition.Files, edition.Verified, edition.Bad));
 
     private static string Copies(LibraryEdition edition) =>
         $"{Format.Count(edition.Files, "file", "files")}, {(edition.Verified == edition.Files ? "all" : edition.Verified.ToString("N0"))} verified";

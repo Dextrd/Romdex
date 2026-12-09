@@ -92,8 +92,9 @@ has an address of its own, such as `/games`, so it can be bookmarked. **Scan**, 
 identifies the games in it. It runs by itself each night, as [Scheduled tasks](configuration.md#scheduled-tasks) says.
 A scan hashes each file once; later scans only hash what's new or changed.
 
-Each game in **Games** has its cover, the regions your copies are from, and, with a verifier on, **Verified** where it
-vouches for one of them or **Unverified** where it doesn't, such as a translation. Search finds a game by any of its names, such
+Each game in **Games** has its cover, the regions your copies are from, and, with a verifier on, a dot for the best
+of your copies: green where a verifier vouches for one (**Verified**), yellow where none does, such as a translation
+(**Unverified**), and red where every copy's hashes say it's something else (**Bad dump**). Search finds a game by any of its names, such
 as its Japanese title. A game's cover is the catalogue's, or, where it has none, a metadata plugin's.
 
 The button with three lines sorts a tab, and the one beside it reverses the order: platforms by name, how many games
@@ -112,20 +113,25 @@ search and sort, then its **Regions**, the region preferences for its games (see
 
 A game's page is the game on one platform, whether you have it or not, with its other platforms a click away (green
 where you have it). Its cover has what's known of the game below it, and beside them its name, **Play** and **Get**,
-what it's about and what reviewers gave it. Below them:
+what it's about and what reviewers gave it. Beside **Owned** is how good the best copy you have is: **Verified**,
+**Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
+reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
+platform; pointing at a score shows them all. What the page looks up comes in as it's found. Below them:
 
 - **Roms**: the game in each region it came out in on the platform, as the catalogue says, such as Japan, North
   America, Europe, Australia and Korea. Where a verifier lists a dump of a region, the dump takes its place, such as
   *(USA)* for North America; a dump of several regions, or of the World, takes the place of each, and one of a region
   the catalogue doesn't list is added. Of a dump's revisions, only the latest is listed; **Show more** lists the
-  earlier ones, with demos, betas, prototypes and the like. What you have is **Owned** and comes first, each copy
-  **Verified** or **Unverified** where a verifier is on, or **Disagrees** where its hashes say it's something else, which
-  [Review](review.md#matching) lists; a copy that's none of the listed ROMs, such as a translation, is listed on its
+  earlier ones, with demos, betas, prototypes and the like. Each is **Owned** or **Missing**, what you have first,
+  with how good your copy is beside it, as at the top: **Verified** or **Unverified** where a verifier is on, or **Bad
+  dump** where its hashes say it's something else, which [Review](review.md#matching) lists. Below them is **Play**
+  for one you have, or **Get** for one you don't, then the rest by their icons; whether a region is one you want or a
+  fallback is beside its region; a copy that's none of the listed ROMs, such as a translation, is listed on its
   own. Each opens to its files and checksums. A dump made for one platform that came out on another, such as a DS
   game's *(Wii U Virtual Console)* dump, is listed on the platform it came out on, as is your copy of it: the Wii U's
   Virtual Console, the Wii's and the 3DS's, and Nintendo Switch Online. A plain *(Virtual Console)* is the Wii's for
-  the NES, SNES, Nintendo 64, Mega Drive, Master System and PC Engine, and the 3DS's for the Game Boy, Game Boy
-  Color and Game Gear.
+  the NES, SNES, Nintendo 64, Mega Drive, Master System and PC Engine, the 3DS's for the Game Boy, Game Boy
+  Color and Game Gear, and the Wii U's for the Game Boy Advance and the DS.
 - **Get** on one of the Roms gets that one: a dump by its name, then by the game's name in its regions; a region no
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.

@@ -17,10 +17,10 @@ public sealed class IgdbFactory : IPluginFactory
     {
         Id = PluginId,
         Name = "IGDB",
-        Version = "0.2.0",
+        Version = "0.3.0",
         Type = PluginType.Catalogue,
         ContractVersion = ContractVersions.Catalogue.ToString(),
-        Description = "Lists the games IGDB has on each of your platforms, with where and when each came out, its other names and its cover. It needs a Twitch "
+        Description = "Lists the games IGDB has on each of your platforms, with where and when each came out, its other names, its cover and its screenshots. It needs a Twitch "
                       + "developer app of your own: any Twitch account with two-factor authentication on can make one, for free, for "
                       + "non-commercial use. Data from IGDB.com.",
         Homepage = "https://www.igdb.com",
@@ -88,7 +88,7 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
     private const string GameFields =
         "fields id,name,slug,game_type,category,parent_game,version_parent,updated_at,platforms,alternative_names.name,alternative_names.comment,"
         + "release_dates.platform,release_dates.date,release_dates.y,release_dates.m,release_dates.date_format,release_dates.category,release_dates.human,"
-        + "release_dates.release_region,release_dates.region,release_dates.status,cover.image_id;";
+        + "release_dates.release_region,release_dates.region,release_dates.status,cover.image_id,screenshots.image_id;";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -210,7 +210,7 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
             : null;
         return new CatalogueGame(id, String(g, "name") ?? id, kind, releases, names,
             Reference(g, "parent_game")?.ToString(CultureInfo.InvariantCulture), Reference(g, "version_parent")?.ToString(CultureInfo.InvariantCulture),
-            ids, changed, Cover(g));
+            ids, changed, Cover(g), Screenshots(g));
     }
 
     /// <summary>Where IGDB serves its images, by their IDs and a size.</summary>
@@ -221,6 +221,13 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
         g.TryGetProperty("cover", out var cover) && cover.ValueKind == JsonValueKind.Object && String(cover, "image_id") is { Length: > 0 } image
             ? $"{ImageUrl}/t_cover_big/{Uri.EscapeDataString(image)}.jpg"
             : null;
+
+    // Its screenshots at IGDB's big screenshot size (889 by 500), by their images' IDs.
+    private static IReadOnlyList<string> Screenshots(JsonElement g) =>
+        g.TryGetProperty("screenshots", out var shots) && shots.ValueKind == JsonValueKind.Array
+            ? shots.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.Object).Select(s => String(s, "image_id")).OfType<string>().Where(i => i.Length > 0)
+                .Select(i => $"{ImageUrl}/t_screenshot_big/{Uri.EscapeDataString(i)}.jpg").ToList()
+            : [];
 
     // As precisely as its format says: a date in a quarter, or one only of its year, is its year. Many of IGDB's older
     // dates have no format, or one of its old codes only, so the date IGDB writes for people, such as Sep 17, 2002,

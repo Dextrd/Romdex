@@ -49,7 +49,7 @@ else
                 {
                     <tr @key="item.Id">
                         <td>
-                            <a class="game-name" href="@Href(item)"><Cover Url="@item.Cover" /><span>@item.Name<RegionDot Fit="item.Fit" WantedMissing="item.WantedMissing" /></span></a>
+                            <a class="game-name" href="@Href(item)"><Cover Url="@item.Cover" /><span>@item.Name</span></a>
                         </td>
                         <td class="muted small">
                             <a href="platforms/@Uri.EscapeDataString(item.Platform)">@item.PlatformName</a>

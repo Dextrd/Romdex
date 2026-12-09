@@ -1,0 +1,35 @@
+@*
+    Whether a verifier vouches for the best copy you have of a game, as a dot that says it when pointed at, as Melodex's
+    quality dots do: green for verified, yellow for unverified (such as a hack, or one no verifier knows), red for a bad
+    dump, every copy's hashes saying it's something else. Nothing for a game you don't have.
+*@
+@if (Files > 0)
+{
+    var status = Of(Files, Verified, Bad);
+    <span class="status-dot @status" title="@Describe(status, Files, Verified)" role="img" aria-label="@Label(status)"></span>
+}
+
+@code {
+    [Parameter] public int Files { get; set; }
+
+    [Parameter] public int Verified { get; set; }
+
+    [Parameter] public int Bad { get; set; }
+
+    /// <summary>The best of the copies: <c>verified</c>, <c>unverified</c> or <c>bad</c>.</summary>
+    public static string Of(int files, int verified, int bad) => verified > 0 ? "verified" : bad >= files ? "bad" : "unverified";
+
+    public static string Label(string status) => status switch
+    {
+        "verified" => "Verified",
+        "bad" => "Bad dump",
+        _ => "Unverified",
+    };
+
+    private static string Describe(string status, int files, int verified) => status switch
+    {
+        "verified" => files == 1 ? "Verified: a verifier vouches for your copy" : $"Verified: a verifier vouches for {(verified == files ? "every one" : verified.ToString("N0"))} of your {files:N0} copies",
+        "bad" => "Bad dump: its hashes say it's something else",
+        _ => "Unverified: no verifier knows your copy, such as a hack or a translation",
+    };
+}

@@ -422,6 +422,27 @@ public sealed class PlayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_games_page_has_the_catalogues_screenshots_with_or_without_a_metadata_plugin()
+    {
+        var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("gb/Pixel Pond (USA).gb", pond[0].Data);
+        _catalogue.Games.Add(new CatalogueGame("Pixel Pond", "Pixel Pond", CatalogueGameKind.Game,
+            [new CatalogueRelease("GB", CatalogueRegions.NorthAmerica, "1998")],
+            Screenshots: ["https://cdn.thegamesdb.net/igdb/1.jpg", "file:///etc/passwd", "https://cdn.thegamesdb.net/igdb/2.jpg"]));
+        await SetUpAsync();
+        await EditionAsync("Pixel Pond");
+
+        // Only https addresses, served by Romdex as any picture is.
+        var info = await AboutAsync("Pixel Pond");
+        Assert.Equal([("screenshot", "IGDB"), ("screenshot", "IGDB")], info.Images.Select(i => (i.Kind, i.Source)));
+        using var client = _factory.CreateSignedInClient();
+        foreach (var image in info.Images)
+            Assert.Equal(FakeServices.Png, await client.GetByteArrayAsync(image.Url));
+        Assert.Equal(["/igdb/1.jpg", "/igdb/2.jpg"], _services.Pictures);
+    }
+
+    [Fact]
     public async Task A_games_page_has_libretros_pictures_of_the_dump_the_library_has()
     {
         var pond = _dats.Dump(GameBoy, "Pixel Pond (USA)", [".gb"]);

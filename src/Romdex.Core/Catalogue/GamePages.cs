@@ -100,7 +100,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
             if (scheme is not null)
                 keptIds.TryAdd(scheme, catalogueId);
             return new GameDetailsCache.EditionAbout(kept.Id, kept.Key, keptIds,
-                links.Where(l => l.EditionId == kept.Id).Select(l => l.TitleId).ToList(), links.Where(l => l.EditionId != kept.Id).Select(l => l.TitleId).ToList());
+                links.Where(l => l.EditionId == kept.Id).Select(l => l.TitleId).ToList(), links.Where(l => l.EditionId != kept.Id).Select(l => l.TitleId).ToList(),
+                CatalogueId: catalogueId);
         }
         if (await games.LookUpAsync(catalogueId, ct) is not { } found
             || found.Platforms.FirstOrDefault(p => p.Equals(platform, StringComparison.OrdinalIgnoreCase)) is not { } key)
@@ -112,7 +113,7 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var titles = await dumps.FindTitlesAsync(key, found.Game.Name, otherNames, ids.GetValueOrDefault("igdb"), ct);
         var made = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes($"{scheme}:{catalogueId}:{key}")));
         var platformId = found.PlatformOf?.FirstOrDefault(p => p.Value == key).Key;
-        return new GameDetailsCache.EditionAbout(made, key, ids, titles, Name: found.Game.Name,
+        return new GameDetailsCache.EditionAbout(made, key, ids, titles, Name: found.Game.Name, CatalogueId: catalogueId,
             Regions: found.Game.Releases.Where(r => r.PlatformId == platformId && r.Region is not null).Select(r => r.Region!).Distinct().ToList());
     }
 

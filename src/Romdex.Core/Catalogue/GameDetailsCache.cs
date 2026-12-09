@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Romdex.Client;
 using Romdex.Contracts.Plugins.Metadata;
+using Romdex.Contracts.Plugins.Catalogue;
 using Romdex.Core.Data;
 using Romdex.Core.Plugins;
 
@@ -16,7 +17,7 @@ namespace Romdex.Core.Catalogue;
 /// a lookup that found little, such as by a DAT's checksums a source didn't know, isn't kept as all there is. What's
 /// new replaces what's kept as it comes; what a lookup didn't find stays as it was.
 /// </summary>
-public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDetailsCache> logger) : IDisposable
+public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDetailsCache> logger) : IDisposable
 {
     /// <summary>
     /// How soon a game's page can be opened again without it being looked up again: what's kept is the answer within it,
@@ -25,7 +26,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
     public static readonly TimeSpan CheckedLately = TimeSpan.FromMinutes(10);
 
     // Changed when what's kept of a game changes, such as when its series' games were added, so it's looked up again.
-    private const int KeptVersion = 4;
+    private const int KeptVersion = 5;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -60,8 +61,9 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
     /// </param>
     /// <param name="Name">The catalogue's name for a game Romdex doesn't keep, to find pictures of by; a kept one's is read.</param>
     /// <param name="Regions">The catalogue's regions a game Romdex doesn't keep came out in on the platform.</param>
+    /// <param name="CatalogueId">The catalogue's ID for the game, for its screenshots.</param>
     public sealed record EditionAbout(Guid Key, string Platform, IReadOnlyDictionary<string, string> Ids, IReadOnlyList<Guid> TitleIds,
-        IReadOnlyList<Guid>? OtherTitleIds = null, string? Name = null, IReadOnlyList<string>? Regions = null);
+        IReadOnlyList<Guid>? OtherTitleIds = null, string? Name = null, IReadOnlyList<string>? Regions = null, string? CatalogueId = null);
 
     // What's looked up about one game: its platform's names, the IDs, links and description it's found by, what to ask
     // for its pictures by, and where its pictures are served.
@@ -71,7 +73,8 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
         Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<GameImageQuery?>> Images,
         string ImagePath,
         IReadOnlySet<string> Self,
-        Func<CoverCache, CancellationToken, Task>? LookUp = null);
+        Func<CoverCache, CancellationToken, Task>? LookUp = null,
+        Func<IServiceProvider, CancellationToken, Task<IReadOnlyList<GameImage>>>? Shots = null);
 
     private Func<RomdexDbContext, CancellationToken, Task<Subject?>> EditionSubject(EditionAbout edition) => (db, ct) =>
     {
@@ -138,8 +141,26 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                 {
                     logger.LogInformation("Couldn't look up a game for now: {Message}", e.Message);
                 }
+            },
+            // The catalogue's own screenshots of it, where a metadata plugin has none.
+            async (services, c) =>
+            {
+                if (edition.CatalogueId is not { } id)
+                    return [];
+                try
+                {
+                    var (source, urls) = await services.GetRequiredService<CatalogueGames>().ScreenshotsAsync(id, c);
+                    return urls.Select(u => new GameImage(ScreenshotKind, u, source)).ToList();
+                }
+                catch (Exception e) when (e is CatalogueUnavailableException or HttpRequestException)
+                {
+                    logger.LogInformation("Couldn't ask the catalogue for a game's screenshots for now: {Message}", e.Message);
+                    return [];
+                }
             }));
     };
+
+    private const string ScreenshotKind = "screenshot";
 
     private async Task<GameInfo> FindOnceAsync(Guid key, Func<RomdexDbContext, CancellationToken, Task<Subject?>> find)
     {
@@ -151,7 +172,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
             var plugins = await scope.ServiceProvider.GetRequiredService<MetadataPlugins>().GetAllAsync(ct);
-            if (plugins.Count == 0 || await find(db, ct) is not { } subject)
+            if (await find(db, ct) is not { } subject)
                 return GameInfo.Empty;
             var system = subject.System;
 
@@ -169,7 +190,8 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
                 await lookUp(scope.ServiceProvider.GetRequiredService<CoverCache>(), ct);
 
             // Each plugin's details as they come, where nothing was kept; what was kept stays until they're all in.
-            var (details, images) = await DetailsAsync(db, key, (await subject.Art(ct)).Ids, plugins, subject.Images, soFar =>
+            var (details, images) = await DetailsAsync(db, key, (await subject.Art(ct)).Ids, plugins, subject.Images,
+                subject.Shots is { } shots ? c => shots(scope.ServiceProvider, c) : null, soFar =>
             {
                 if (keptDetails is null)
                     _soFar[key] = Info(subject.ImagePath, soFar, keptImages, links, description, system);
@@ -207,7 +229,7 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
     // asked all at once, and what they've said so far is told as each answers.
     private async Task<(GameDetails?, IReadOnlyList<GameImage>)> DetailsAsync(RomdexDbContext db, Guid key, IReadOnlyDictionary<string, string> ids,
         IReadOnlyList<(PluginInstance Instance, IMetadataPlugin Plugin)> plugins, Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<GameImageQuery?>> query,
-        Action<GameDetails?> found, CancellationToken ct)
+        Func<CancellationToken, Task<IReadOnlyList<GameImage>>>? shots, Action<GameDetails?> found, CancellationToken ct)
     {
         var idsJson = JsonSerializer.Serialize(new
         {
@@ -257,8 +279,11 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
             if (images.Count == 0 && Read<List<GameImage>>(about.ImagesJson) is { Count: > 0 } pictured)
                 images = pictured;
         }
-        // Each kind from the first plugin that has it, which may have several, such as screenshots.
+        // Each kind from the first plugin that has it, which may have several, such as screenshots; then the catalogue's
+        // own screenshots, which are of the game as it's played rather than of one dump.
         images = images.GroupBy(i => i.Kind).SelectMany(kind => kind.Where(i => i.Source == kind.First().Source)).DistinctBy(i => i.Url).ToList();
+        if (shots is not null)
+            images = [.. images, .. (await shots(ct)).Where(s => images.All(i => i.Url != s.Url))];
         (about.LookedUpAt, about.IdsJson, about.Error) = (now, idsJson, error);
         about.DetailsJson = merged is null ? null : JsonSerializer.Serialize(merged, Json);
         about.ImagesJson = JsonSerializer.Serialize(images, Json);
@@ -380,6 +405,37 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
         return mine.Count == 0 ? null : string.Join(" · ", mine.Select(p => p.Score));
     }
 
+    /// <summary>
+    /// One score of what a reviewer gave the game on the platform: of reviews in several years, such as
+    /// <c>9.75/10 (1996) · 9/10 (2007)</c>, the last given by a year after the platform's release, else the first; of
+    /// several reviewers' scores out of the same, such as <c>9.5/10, 9/10, 9.5/10, 9.5/10</c>, their average.
+    /// </summary>
+    /// <param name="released">The year the game came out on the platform, if it's known.</param>
+    public static string Settle(string score, int? released)
+    {
+        var parts = score.Split(" · ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var dated = parts.Select(p => (Match: Dated().Match(p), Part: p)).ToList();
+        if (dated.Count > 1 && dated.All(d => d.Match.Success))
+        {
+            var byYear = dated.Select(d => (Year: int.Parse(d.Match.Groups["year"].Value, System.Globalization.CultureInfo.InvariantCulture),
+                Score: d.Match.Groups["score"].Value.Trim())).OrderBy(d => d.Year).ToList();
+            score = (released is { } year && byYear.LastOrDefault(d => d.Year <= year + 1) is { Score: not null } nearest ? nearest : byYear[0]).Score;
+        }
+        var each = score.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(p => OutOf().Match(p)).ToList();
+        if (each.Count > 1 && each.All(m => m.Success) && each.Select(m => m.Groups["of"].Value).Distinct().Count() == 1)
+        {
+            var average = each.Average(m => double.Parse(m.Groups["n"].Value, System.Globalization.CultureInfo.InvariantCulture));
+            score = $"{Math.Round(average, 2).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}/{each[0].Groups["of"].Value}";
+        }
+        return score;
+    }
+
+    [GeneratedRegex(@"^(?<score>.+?)\s*\((?<year>(?:19|20)\d\d)\)$")]
+    private static partial Regex Dated();
+
+    [GeneratedRegex(@"^(?<n>\d+(?:\.\d+)?)\s*/\s*(?<of>\d+)$")]
+    private static partial Regex OutOf();
+
     // One platform's part of a score: "(GC & Xbox) 4.8/10", "4.8/10 (GC)" or "GC: 4.8/10", with its platforms; none
     // when it names none, such as "8/10 (Japan)".
     private static (IReadOnlyList<string>? Platforms, string Score) Tagged(string part)
@@ -404,6 +460,8 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
         var here = released.Where(r => r.Platform is { } platform && IsSystem(platform, system)).ToList();
         if (here.Count > 0)
             released = here;
+        // The year it first came out on the platform, for the review of it then.
+        var year = here.Select(r => r.Date is { Length: >= 4 } d && int.TryParse(d[..4], out var y) ? y : (int?)null).Min();
         var (summary, source, url) = details?.Summary is { } text ? (text, details.Source, details.SourceUrl)
             : description is not null ? (description, "Hasheous, written by AI", (string?)null)
             : (null, null, null);
@@ -418,7 +476,9 @@ public sealed class GameDetailsCache(IServiceScopeFactory scopes, ILogger<GameDe
             released.OrderBy(r => r.Date, StringComparer.Ordinal).Select(r => new ReleaseDate(r.Region, r.Date, here.Count > 0 ? null : r.Platform)).ToList(),
             details?.Developers ?? [], details?.Publishers ?? [], details?.Genres ?? [], details?.Modes ?? [], details?.Series ?? [],
             (details?.Credits ?? []).Select(c => new Credit(c.Role, c.Names)).ToList(),
-            (details?.Scores ?? []).Select(s => ScoreHere(s.Reviewer, s.Score, system) is { } score ? new ReviewScore(s.Reviewer, score) : null).OfType<ReviewScore>().ToList(),
+            (details?.Scores ?? []).Select(s => ScoreHere(s.Reviewer, s.Score, system) is { } score
+                ? Settle(score, year) is var one && one != score ? new ReviewScore(s.Reviewer, one, score) : new ReviewScore(s.Reviewer, score)
+                : null).OfType<ReviewScore>().ToList(),
             allLinks.OrderBy(l => l.Site, StringComparer.OrdinalIgnoreCase).ToList(),
             (details?.Ratings ?? []).Select(r => new AgeRating(r.Board, r.Rating, r.Name)).ToList(),
             // Served by the core, which fetches and keeps each the first time it's shown.

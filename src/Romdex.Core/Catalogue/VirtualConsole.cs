@@ -19,11 +19,12 @@ public static partial class VirtualConsole
     ];
 
     // A plain (Virtual Console), on the platforms whose games were sold so on only one: the Wii's for the home
-    // consoles, the 3DS's for the handhelds.
+    // consoles, the 3DS's for the older handhelds, and the Wii U's for the Game Boy Advance's and the DS's, which only it sold.
     private static readonly Dictionary<string, string> Plain = new(StringComparer.Ordinal)
     {
         ["NES"] = "Wii", ["SNES"] = "Wii", ["N64"] = "Wii", ["MD"] = "Wii", ["SMS"] = "Wii", ["PCE"] = "Wii", ["PCECD"] = "Wii",
         ["GB"] = "3DS", ["GBC"] = "3DS", ["GG"] = "3DS",
+        ["GBA"] = "Wii U", ["DS"] = "Wii U",
     };
 
     /// <summary>
@@ -32,9 +33,9 @@ public static partial class VirtualConsole
     /// </summary>
     public static string? HostOf(string dumpName, string? platform)
     {
-        foreach (Match tag in Bracket().Matches(dumpName))
+        // A tag may be one of a list, such as (Virtual Console, Switch Online).
+        foreach (var text in Bracket().Matches(dumpName).SelectMany(m => m.Groups[1].Value.Split(',', StringSplitOptions.TrimEntries)))
         {
-            var text = tag.Groups[1].Value.Trim();
             foreach (var (pattern, host) in Tags)
                 if (pattern.IsMatch(text))
                     return host == platform ? null : host;

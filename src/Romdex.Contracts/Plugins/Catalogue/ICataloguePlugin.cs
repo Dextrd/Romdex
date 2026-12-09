@@ -66,6 +66,10 @@ public sealed record CataloguePage(IReadOnlyList<CatalogueGame> Games, string? N
 /// <param name="Ids">Its IDs, by scheme, lowercased: the source's own and any it knows elsewhere, such as an IGDB slug.</param>
 /// <param name="Changed">When the source last changed it, if it says.</param>
 /// <param name="Cover">Where its cover is, as an absolute https address; null when the source has none. Since 1.1.</param>
+/// <param name="Screenshots">
+/// Pictures of it being played, as absolute https addresses; empty when the source has none, null when it doesn't say.
+/// Since 1.2.
+/// </param>
 public sealed record CatalogueGame(
     string Id,
     string Name,
@@ -76,7 +80,8 @@ public sealed record CatalogueGame(
     string? VersionOfId = null,
     IReadOnlyDictionary<string, string>? Ids = null,
     DateTimeOffset? Changed = null,
-    string? Cover = null);
+    string? Cover = null,
+    IReadOnlyList<string>? Screenshots = null);
 
 /// <summary>Another name a game has.</summary>
 /// <param name="Name">The name.</param>

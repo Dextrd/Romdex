@@ -102,7 +102,9 @@ public sealed class LibraryIdentifierTests : IDisposable
     [InlineData("Paper Plane (USA) (Wii Virtual Console)", "N64", "Wii")]
     [InlineData("Paper Plane (Europe) (Switch Online)", "NES", "Switch")]
     [InlineData("Paper Plane (USA)", "NES", null)]
-    [InlineData("Paper Plane (USA) (Virtual Console)", "GBA", null)]
+    [InlineData("Paper Plane (USA) (Virtual Console)", "GBA", "Wii U")]
+    [InlineData("Paper Plane (USA) (Virtual Console, Switch Online)", "SNES", "Wii")]
+    [InlineData("Paper Plane (USA) (Switch Online, Virtual Console)", "SNES", "Switch")]
     public void A_dump_s_tags_say_which_platform_it_came_out_on(string name, string platform, string? host) =>
         Assert.Equal(host, VirtualConsole.HostOf(name, platform));
 

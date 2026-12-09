@@ -231,8 +231,10 @@ public sealed record ReleaseDate(string? Region, string Date, string? Platform);
 /// <summary>Who made a game in one role, such as its director or composer.</summary>
 public sealed record Credit(string Role, IReadOnlyList<string> Names);
 
-/// <summary>What a reviewer gave a game, as they wrote it, such as <c>88/100</c>.</summary>
-public sealed record ReviewScore(string Reviewer, string Score);
+/// <summary>What a reviewer gave a game, such as <c>88/100</c>.</summary>
+/// <param name="Score">One score: of several reviewers', their average; of several years', the one nearest the platform's release.</param>
+/// <param name="Detail">What the reviewer gave, as written, where it was several scores; else null.</param>
+public sealed record ReviewScore(string Reviewer, string Score, string? Detail = null);
 
 /// <summary>A page about a game on another site.</summary>
 public sealed record GameLink(string Site, string Url);
@@ -321,8 +323,9 @@ public sealed record LibraryPlatform(string Key, string Name, int Games, int Ver
 /// <param name="Fit">How well your copies fit the platform's region tiers, as its dot shows; null when no copy's region is known.</param>
 /// <param name="WantedMissing">Wanted regions it came out in that you have no copy from.</param>
 /// <param name="Starred">You starred it, as you see stars: the game's, or with each platform rated separately, this platform's.</param>
+/// <param name="Bad">Of your files, how many their hashes say are another game.</param>
 public sealed record LibraryEdition(Guid EditionId, Guid GameId, string Name, string Platform, IReadOnlyList<string> Regions, int Files, int Verified, string? Cover,
-    string CatalogueId = "", RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null, bool Starred = false);
+    string CatalogueId = "", RegionFit? Fit = null, IReadOnlyList<string>? WantedMissing = null, bool Starred = false, int Bad = 0);
 
 /// <summary>A page of the games you have.</summary>
 /// <param name="Verifiers">Whether a verifier is on: without one, whether a copy is verified isn't said.</param>

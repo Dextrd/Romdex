@@ -57,6 +57,11 @@ public class Game
     public DateTime? ChangedAt { get; set; }
     /// <summary>Where the catalogue keeps its cover, if it has one: fetched and kept the first time it's shown.</summary>
     public string? CoverUrl { get; set; }
+    /// <summary>
+    /// Where the catalogue keeps its screenshots, as a JSON list of addresses: shown on its pages. Null until a catalogue
+    /// that says was asked.
+    /// </summary>
+    public string? ScreenshotsJson { get; set; }
     /// <summary>When it was last looked up in the catalogue.</summary>
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
     /// <summary>A game no catalogue has, made from what a DAT says of a file the library has, such as a prototype.</summary>

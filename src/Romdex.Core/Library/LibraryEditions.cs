@@ -14,7 +14,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
     // An edition you have, with what's known of your copies of it: each copy's regions, the DATs' where they said, else
     // the catalogue's.
     private sealed record Held(Guid EditionId, Guid GameId, string CatalogueId, string Name, string OtherNamesJson, string Platform, IReadOnlyList<string> Regions,
-        int Files, int Verified, DateTime AddedAt, bool HasCover, IReadOnlyList<IReadOnlyList<string>> Copies);
+        int Files, int Verified, DateTime AddedAt, bool HasCover, IReadOnlyList<IReadOnlyList<string>> Copies, int Bad);
 
     private async Task<List<Held>> HeldAsync(CancellationToken ct)
     {
@@ -31,7 +31,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
             .Select(g => new Held(g.Key, g.First().GameId, g.First().SourceId, g.First().Name, g.First().OtherNamesJson, g.First().Platform,
                 Order(g.SelectMany(l => l.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries))),
                 g.Count(), g.Count(l => l.Check == LinkCheck.Confirmed), g.Max(l => l.LinkedAt), g.First().CoverUrl is not null,
-                g.Select(l => FineRegions(l.DatRegions, l.Regions)).Where(r => r.Count > 0).ToList()))
+                g.Select(l => FineRegions(l.DatRegions, l.Regions)).Where(r => r.Count > 0).ToList(), g.Count(l => l.Check == LinkCheck.Contradicted)))
             .ToList();
     }
 
@@ -161,7 +161,7 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
                 var (fit, missing) = LibraryViewBuilder.FitOf(released[h.EditionId].ToList(), h.Copies, tiers[h.Platform]);
                 return new LibraryEdition(h.EditionId, h.GameId, h.Name, h.Platform, h.Regions, h.Files, h.Verified,
                     h.HasCover || looked || titled.Contains(h.EditionId) ? Api.LibraryEndpoints.EditionCoverPath(h.EditionId) : null, h.CatalogueId,
-                    fit, missing, stars.Contains(h.EditionId));
+                    fit, missing, stars.Contains(h.EditionId), h.Bad);
             }).ToList(),
             all.Count, await Plugins.IndexPlugins.AnyOnAsync(db, ct));
     }

@@ -154,6 +154,20 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   scores are, and the Roms heading counts only the roms listed. A wish is for the whole game: the region list beside
   Wishlist is gone, and Get fetches the region your preferences put first.
 
+- A game's page: the Roms each say **Owned** or **Missing**, with how good your copy is beside it, and **Play** or
+  **Get** below, named, with the rest as icons. Wanted, fallback and preferred are beside the region. The best of your
+  copies is said beside **Owned** at the top too, as **Verified**, **Unverified** or **Bad dump**, drawn by its border.
+  What the page finds rises in as it comes, the Roms' details and **Show more** slide open, and **Show more** is centred.
+- The dots in the Library say how good the best of your copies is, not their regions: green verified, yellow
+  unverified, red a bad dump.
+- IGDB's screenshots of a game are on its page (catalogue contract 1.2), with or without a metadata plugin on.
+- A reviewer's several scores, such as a magazine's four reviewers', are shown as their average, and reviews from
+  several years as the one nearest the game's release on the platform. Review tiles are smaller, and a reviewer whose
+  logo won't load shows its letters rather than a blank.
+- Wishes made for one region are for the whole game now.
+- A Game Boy Advance or DS dump tagged plain *(Virtual Console)* is the Wii U's, as is one tagged with a list, such as
+  *(Virtual Console, Switch Online)*, by its first.
+
 ### Removed
 
 - The pages of DAT titles and systems, the Library's and Review's views from before the catalogue, and linking a file to

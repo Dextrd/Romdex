@@ -135,6 +135,18 @@ public sealed class DumpNamesTests
     public void A_score_for_several_systems_is_the_one_for_this(string score, string system, string expected) =>
         Assert.Equal(expected, GameDetailsCache.ScoreHere(score, SystemNames.Names(system)));
 
+    [Theory]
+    [InlineData("9.5/10, 9.5/10, 9.5/10, 9.5/10", null, "9.5/10")]
+    [InlineData("10/10, 10/10, 10/10, 9/10", null, "9.75/10")]
+    [InlineData("9.75/10 (1996) · 9/10 (2007)", 1996, "9.75/10")]
+    [InlineData("9.75/10 (1996) · 9/10 (2007)", 2006, "9/10")]
+    [InlineData("9.75/10 (1996) · 9/10 (2007)", 2015, "9/10")]
+    [InlineData("9.75/10 (1996) · 9/10 (2007)", null, "9.75/10")]
+    [InlineData("8/10, 4/5", null, "8/10, 4/5")]
+    [InlineData("88/100", 1996, "88/100")]
+    public void Several_reviewers_or_years_scores_are_one(string score, int? released, string expected) =>
+        Assert.Equal(expected, GameDetailsCache.Settle(score, released));
+
     [Fact]
     public void A_score_only_for_other_systems_is_not_shown() =>
         Assert.Null(GameDetailsCache.ScoreHere("(PS2) D− · (GC & Xbox) C+", SystemNames.Names("Sega - Dreamcast")));

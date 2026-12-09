@@ -28,7 +28,8 @@ any game. Only the first that's on is used. Setup asks for one first.
   Twitch account with two-factor authentication on can register one, free, at
   [dev.twitch.tv/console](https://dev.twitch.tv/console): a Confidential client, with `https://localhost` as its redirect URL
   (it's never used) and any category. Give the plugin
-  its client ID and client secret. Data from IGDB.com, for non-commercial use.
+  its client ID and client secret. Data from IGDB.com, for non-commercial use. Its screenshots of a game are shown on
+  the game's page, after any a metadata plugin has, with or without one on.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,
