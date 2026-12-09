@@ -395,7 +395,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
     /// </summary>
     public static string? ScoreHere(string score, IReadOnlyList<string> system)
     {
-        var parts = score.Split(" · ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(Tagged).ToList();
+        var parts = Parts(score).Select(Tagged).ToList();
         if (parts.All(p => p.Platforms is null))
             return score;
         var mine = parts.Where(p => p.Platforms?.Any(t => system.Contains(t, StringComparer.OrdinalIgnoreCase)) == true).ToList();
@@ -413,7 +413,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
     /// <param name="released">The year the game came out on the platform, if it's known.</param>
     public static string Settle(string score, int? released)
     {
-        var parts = score.Split(" · ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var parts = Parts(score);
         var dated = parts.Select(p => (Match: Dated().Match(p), Part: p)).ToList();
         if (dated.Count > 1 && dated.All(d => d.Match.Success))
         {
@@ -429,6 +429,11 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
         }
         return score;
     }
+
+    // A score's parts, as Wikipedia's lines of it are joined, without what ended each line, such as a comma before the
+    // next: "9.75/10 (1996), · 9/10 (2007)" is "9.75/10 (1996)" and "9/10 (2007)".
+    private static string[] Parts(string score) =>
+        score.Split(" · ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(p => p.TrimEnd(',', ';', ' ')).Where(p => p.Length > 0).ToArray();
 
     [GeneratedRegex(@"^(?<score>.+?)\s*\((?<year>(?:19|20)\d\d)\)$")]
     private static partial Regex Dated();

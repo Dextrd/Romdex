@@ -269,12 +269,12 @@ label { display: inline-flex; align-items: center; gap: .4rem; }
 
 /* Status badges */
 .badge {
-    display: inline-block; padding: .2rem .7rem; border-radius: 999px; font-size: .78rem; font-weight: 600; line-height: 1.3; white-space: nowrap;
+    display: inline-block; padding: .2rem .7rem; border: 1px solid transparent; border-radius: 999px; font-size: .78rem; font-weight: 600; line-height: 1.3; white-space: nowrap;
 }
-.badge.complete, .badge.owned { color: var(--owned); background: var(--owned-bg); }
-.badge.partial { color: var(--partial); background: var(--partial-bg); }
+.badge.complete, .badge.owned { color: var(--owned); background: var(--owned-bg); border-color: color-mix(in srgb, var(--owned) 35%, transparent); }
+.badge.partial { color: var(--partial); background: var(--partial-bg); border-color: color-mix(in srgb, var(--partial) 35%, transparent); }
 .badge.covered, .badge.ownedElsewhere { color: var(--covered); background: var(--covered-bg); }
-.badge.missing { color: var(--missing); background: var(--missing-bg); }
+.badge.missing { color: var(--missing); background: var(--missing-bg); border-color: color-mix(in srgb, var(--missing) 35%, transparent); }
 .badge.neutral, .badge.ignored, .badge.elsewhere { color: var(--muted); background: var(--bg); border: 1px solid var(--border); }
 
 /* A file's quality, "FLAC 16/44.1": a small tag, coloured by how good it is. */
@@ -1711,10 +1711,17 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .dump > details[open] > summary::before { transform: rotate(45deg); top: .3rem; }
 .dump-name { font-weight: 600; overflow-wrap: anywhere; }
 .dump-line { font-size: .85rem; }
-/* At its right: whether you have it and how good your copy is, then what can be done with it. */
-.dump-aside { display: flex; flex-direction: column; align-items: flex-end; gap: .45rem; flex: none; }
-.dump-badges, .dump-actions { display: flex; gap: .4rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
-.dump-actions:not(:has(*)) { display: none; }
+/* Its name, whether you have it and how good your copy is; at its right, what can be done with it, in small buttons:
+   playing or getting it named and outlined in the accent, the rest by their icons. */
+.dump-title { display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .5rem; }
+.dump-title .status-dot { margin: 0; }
+.dump-aside { display: flex; flex: none; }
+.dump-actions { display: flex; gap: .35rem; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.dump-actions .icon-button { min-width: 1.75rem; height: 1.75rem; font-size: .8rem; }
+.dump-actions .icon-button svg { width: .85rem; height: .85rem; }
+.dump-actions .icon-button:has(span:not(.spinner)) { padding: 0 .7rem 0 .55rem; }
+.icon-button.outline { border-color: var(--accent); color: var(--accent); background: transparent; }
+.icon-button.outline:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .dump-line .region-tier-tag { margin-left: .4rem; vertical-align: .05rem; }
 /* A dump's details slide open and shut, where the browser can. */
 .dump > details { interpolate-size: allow-keywords; }
@@ -1734,7 +1741,7 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .dump-overrides .override > div { min-width: 0; }
 @media (max-width: 640px) {
     .dump { flex-direction: column; gap: .4rem; }
-    .dump-aside { padding-left: 1.1rem; flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .dump-aside { padding-left: 1.1rem; }
 }
 /* Earlier revisions and other versions of a game's ROMs, shown when asked for. */
 .dumps > .dumps-more { display: flex; margin: .7rem auto; }
@@ -1773,7 +1780,11 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 @media (max-width: 640px) { .age-rating { height: 3.25rem; } }
 .game-main .known-as { margin: -.35rem 0 0; }
 .game-meta { gap: .5rem .9rem; }
-.game-actions { margin-top: .25rem; }
+.game-actions { margin-top: .25rem; align-items: flex-end; }
+/* The game's other platforms, beside what's done with it, their bottoms in line with the buttons'. */
+.game-actions > .versions.game-versions { margin: 0; min-width: 0; max-width: 100%; }
+.game-actions > .versions.game-versions .consoles { display: flex; width: max-content; }
+.game-actions .game-rating { align-self: center; }
 /* Your rating, at the right, away from what's done with the game; under the rest where there's no room. */
 .game-actions .game-rating { margin-left: auto; }
 .game-links { margin-top: .15rem; }
@@ -1851,7 +1862,8 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .score-logo, .score-icon { height: 2rem; flex: none; display: inline-flex; align-items: center; border-radius: 6px; }
 .score-logo[hidden], .score-icon[hidden] { display: none; }
 .score-logo { max-width: 4.5rem; padding: .25rem .4rem; background: #fff; }
-.score-logo img { display: block; max-height: 1.4rem; max-width: 100%; }
+/* A logo drawn without a size of its own, as some SVGs are, is given its height, and its width follows. */
+.score-logo img { display: block; height: 1.3rem; width: auto; max-width: 3.7rem; object-fit: contain; }
 .score-icon {
     min-width: 2rem; padding: 0 .45rem; justify-content: center; background: hsl(var(--hue) 45% 38%); color: #fff;
     font-size: .72rem; font-weight: 800; letter-spacing: .03em;
@@ -2073,3 +2085,5 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
     .game-page :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .tile-wrap, .dump, .age-rating, .game-links) { animation: none; }
     .dump > details::details-content { transition: none; }
 }
+/* Room above a row that lifts its tiles on hover, inside a section that opens and shuts. */
+:is(.game-reviews, .game-images) .collapsible-inner { padding-top: 4px; margin-top: -4px; }

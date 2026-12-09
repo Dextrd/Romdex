@@ -112,7 +112,7 @@ search and sort, then its **Regions**, the region preferences for its games (see
 ### A game's page
 
 A game's page is the game on one platform, whether you have it or not, with its other platforms a click away (green
-where you have it). Its cover has what's known of the game below it, and beside them its name, **Play** and **Get**,
+where you have it). Its cover has what's known of the game below it, and beside them its name, **Play** and **Get** with its other platforms beside them,
 what it's about and what reviewers gave it. Beside **Owned** is how good the best copy you have is: **Verified**,
 **Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
 reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
@@ -123,9 +123,9 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   *(USA)* for North America; a dump of several regions, or of the World, takes the place of each, and one of a region
   the catalogue doesn't list is added. Of a dump's revisions, only the latest is listed; **Show more** lists the
   earlier ones, with demos, betas, prototypes and the like. Each is **Owned** or **Missing**, what you have first,
-  with how good your copy is beside it, as at the top: **Verified** or **Unverified** where a verifier is on, or **Bad
-  dump** where its hashes say it's something else, which [Review](review.md#matching) lists. Below them is **Play**
-  for one you have, or **Get** for one you don't, then the rest by their icons; whether a region is one you want or a
+  with a dot for how good your copy is, as in the Library: green verified, yellow unverified where a verifier is on,
+  red a bad dump, whose hashes say it's something else, which [Review](review.md#matching) lists. At its right is
+  **Play** for one you have, or **Get** for one you don't, then the rest by their icons; whether a region is one you want or a
   fallback is beside its region; a copy that's none of the listed ROMs, such as a translation, is listed on its
   own. Each opens to its files and checksums. A dump made for one platform that came out on another, such as a DS
   game's *(Wii U Virtual Console)* dump, is listed on the platform it came out on, as is your copy of it: the Wii U's

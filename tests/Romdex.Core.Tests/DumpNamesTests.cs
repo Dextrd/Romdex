@@ -131,6 +131,8 @@ public sealed class DumpNamesTests
     [InlineData("(Genesis) 9/10 · (SNES) 8/10", "Sega - Mega Drive - Genesis", "9/10")]
     [InlineData("4/10, 2/10", "Nintendo - GameCube", "4/10, 2/10")]
     [InlineData("8/10 (Japan)", "Nintendo - GameCube", "8/10 (Japan)")]
+    [InlineData("9.4/10 (N64), · 7.5/10 (Wii)", "Nintendo - Nintendo 64", "9.4/10")]
+    [InlineData("9.4/10 (N64),", "Nintendo - Nintendo 64", "9.4/10")]
     [InlineData("(PS2) 7/10 · 8/10", "Nintendo - GameCube", "8/10")]
     public void A_score_for_several_systems_is_the_one_for_this(string score, string system, string expected) =>
         Assert.Equal(expected, GameDetailsCache.ScoreHere(score, SystemNames.Names(system)));
@@ -142,6 +144,7 @@ public sealed class DumpNamesTests
     [InlineData("9.75/10 (1996) · 9/10 (2007)", 2006, "9/10")]
     [InlineData("9.75/10 (1996) · 9/10 (2007)", 2015, "9/10")]
     [InlineData("9.75/10 (1996) · 9/10 (2007)", null, "9.75/10")]
+    [InlineData("9.75/10 (1996), · 9/10 (2007)", 1996, "9.75/10")]
     [InlineData("8/10, 4/5", null, "8/10, 4/5")]
     [InlineData("88/100", 1996, "88/100")]
     public void Several_reviewers_or_years_scores_are_one(string score, int? released, string expected) =>

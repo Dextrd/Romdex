@@ -104,17 +104,6 @@ else
                         @Status((game.Roms ?? []).SelectMany(r => r.Copies), (game.Roms ?? []).Where(r => r.Copies.Count > 0).All(r => r.Dump?.Status == DumpStatus.Bad) ? DumpStatus.Bad : null)
                         @if (game.Ignored) { <span class="badge ignored" title="Get on everything you wish for leaves it out">Ignored</span> }
                     </div>
-                    @if (game.Platforms.Count > 1)
-                    {
-                        @* The game on every platform it's on, green where you have it: picking one opens its page. *@
-                        var owned = (game.Have ?? []).ToHashSet();
-                        var shown = _picked ?? game.Platform;
-                        <div class="versions">
-                            <Segmented T="string" Value="shown" Label="Platform" Class="@($"consoles {(owned.Contains(shown) ? "have" : "")}")"
-                                       Options="@game.Platforms.Select(p => (p, p, (string?)$"{p} · {(owned.Contains(p) ? "Owned" : "Missing")}")).ToList()"
-                                       OptionClass="@(p => owned.Contains(p) ? "have" : null)" OnChange="PickPlatform" />
-                        </div>
-                    }
                 </div>
                 @if (rating is not null)
                 {
@@ -166,6 +155,17 @@ else
                 {
                     <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
                                 Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
+                }
+                @if (game.Platforms.Count > 1)
+                {
+                    @* The game on every platform it's on, green where you have it: picking one opens its page. *@
+                    var owned = (game.Have ?? []).ToHashSet();
+                    var shown = _picked ?? game.Platform;
+                    <div class="versions game-versions">
+                        <Segmented T="string" Value="shown" Label="Platform" Class="@($"consoles {(owned.Contains(shown) ? "have" : "")}")"
+                                   Options="@game.Platforms.Select(p => (p, p, (string?)$"{p} · {(owned.Contains(p) ? "Owned" : "Missing")}")).ToList()"
+                                   OptionClass="@(p => owned.Contains(p) ? "have" : null)" OnChange="PickPlatform" />
+                    </div>
                 }
                 @* Your rating, to the right, away from what's done with the game. *@
                 <span class="rating game-rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
@@ -242,7 +242,10 @@ else
             @if (info is { Scores.Count: > 0 })
             {
                 <section class="game-reviews">
-                    <h2 class="section">Reviews</h2>
+                    <h2 class="section">
+                        <SectionToggle Open="IsOpen(ReviewsSection)" OnToggle="() => ToggleAsync(ReviewsSection)">Reviews <span class="muted">(@info.Scores.Count)</span></SectionToggle>
+                    </h2>
+                    <Collapsible Open="IsOpen(ReviewsSection)">
                     @* A row that scrolls sideways, by its arrows or a swipe, fading out where there's more. *@
                     <Carousel Label="Reviews">
                         @foreach (var score in info.Scores)
@@ -260,29 +263,38 @@ else
                                 <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true" hidden="@(logo is not null)">@Format.Monogram(score.Reviewer)</span>
                                 <span class="score-text">
                                     <span class="score-value">@score.Score</span>
-                                    <span class="score-by small">@score.Reviewer</span>
+                                    <span class="score-by small" title="@score.Reviewer">@score.Reviewer</span>
                                 </span>
                             </div>
                         }
                     </Carousel>
+                    </Collapsible>
                 </section>
             }
 
             @if (info is { Images.Count: > 0 })
             {
                 <section class="game-images">
-                    <h2 class="section">Screenshots</h2>
+                    <h2 class="section">
+                        <SectionToggle Open="IsOpen(ScreenshotsSection)" OnToggle="() => ToggleAsync(ScreenshotsSection)">Screenshots <span class="muted">(@info.Images.Count)</span></SectionToggle>
+                    </h2>
+                    <Collapsible Open="IsOpen(ScreenshotsSection)">
                     <Carousel TrackClass="shots" Label="Screenshots">
                         @foreach (var image in info.Images)
                         {
                             <button type="button" class="shot" title="See it bigger" @onclick="() => _viewing = image">
                                 @* One its source no longer has is left out, and the row with it when none are left. *@
                                 <img src="@image.Url" alt="@ImageName(image)" loading="lazy" onerror="this.closest('.shot').hidden = true" />
-                                <span class="shot-label small">@ImageName(image)</span>
+                                @* Only a label that says something: a title screen, not every screenshot. *@
+                                @if (image.Kind != "screenshot")
+                                {
+                                    <span class="shot-label small">@ImageName(image)</span>
+                                }
                             </button>
                         }
                     </Carousel>
                     <p class="muted small">From @string.Join(", ", info.Images.Select(i => i.Source).Distinct())</p>
+                    </Collapsible>
                 </section>
             }
         </div>
@@ -647,10 +659,10 @@ else
 
     // The page's sections, each opened and closed by its title, as Melodex's song page's are: its ROMs start open, its
     // updates and DLC shut. What you open or close is kept, for every game.
-    private const string SectionsKey = "game.sections", RomsSection = "roms";
+    private const string SectionsKey = "game.sections", RomsSection = "roms", ReviewsSection = "reviews", ScreenshotsSection = "screenshots";
     private Dictionary<string, bool> _sections = [];
 
-    private bool IsOpen(string section) => _sections.TryGetValue(section, out var open) ? open : section == RomsSection;
+    private bool IsOpen(string section) => _sections.TryGetValue(section, out var open) ? open : section is RomsSection or ReviewsSection or ScreenshotsSection;
 
     private Task ToggleAsync(string section)
     {
@@ -687,7 +699,11 @@ else
         <div class="dump" @key="@(rom.Dump?.Id.ToString() ?? rom.Copies.FirstOrDefault()?.FileId.ToString() ?? rom.Name)">
             <details>
                 <summary>
-                    <span class="dump-name">@rom.Name</span>
+                    <span class="dump-title">
+                        <span class="dump-name">@rom.Name</span>
+                        <span class="badge @(rom.Owned ? "owned" : "missing")">@(rom.Owned ? "Owned" : "Missing")</span>
+                        @Dot(rom.Copies, dump?.Status)
+                    </span>
                     <span class="dump-line">
                         @(dump is not null ? string.Join(", ", dump.Regions) : rom.Regions.Count > 0 ? Regions.Long(rom.Regions) : "Region unknown")
                         @if (rom.Kind == GameRomKind.Copy)
@@ -706,7 +722,6 @@ else
                                 _ => "Of a region you never want: it isn't fetched",
                             })">@tier</span>
                         }
-                        @if (dump?.Preferred == true) { <span class="region-tier-tag" title="The one 1G1R prefers, or you chose">Preferred</span> }
                     </span>
                     @if (dump is { Languages.Count: > 0 })
                     {
@@ -757,11 +772,6 @@ else
                 }
             </details>
             <div class="dump-aside">
-                @* Whether you have it, and how good the best copy you have is. *@
-                <div class="dump-badges">
-                    <span class="badge @(rom.Owned ? "owned" : "missing")">@(rom.Owned ? "Owned" : "Missing")</span>
-                    @Status(rom.Copies, dump?.Status)
-                </div>
                 @* What can be done with it: playing it, or getting it, first, by name; the rest by their icons. *@
                 <div class="dump-actions">
                     @if (fetching is not null)
@@ -770,21 +780,41 @@ else
                     }
                     else if (!rom.Owned && CanGet && (dump is not null || rom.Kind == GameRomKind.Region))
                     {
-                        <IconButton Icon="get" Primary="true" Label="Get" Class="small" Disabled="_busy"
+                        <IconButton Icon="get" Label="Get" Class="outline" Disabled="_busy"
                                     Title="@(dump is not null ? $"Get {dump.Name}: by its name, else by the game's name in its regions" : $"Get it in {Regions.Name(rom.Regions[0])}, by the game's name")"
                                     OnClick="() => GetRomAsync(rom)" />
                     }
                     @if (play?.PlayerUrl is not null)
                     {
-                        <IconButton Icon="play" Primary="true" Label="Play" Class="small" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
+                        <IconButton Icon="play" Label="Play" Class="outline" Title="@(play.Bios is { } bios ? $"Play it in the browser, with {bios}" : "Play it in the browser")" OnClick="() => Play(play)" />
                     }
                     @if (play?.App is { } app)
                     {
-                        <IconButton Icon="open" Class="small" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
+                        <IconButton Icon="open" Title="@(_opening.GetValueOrDefault(play.DumpId) ?? $"Open in {app}, with its saves and states")" OnClick="() => OpenInAppAsync(play)" />
                     }
                 </div>
             </div>
         </div>
+    };
+
+    // How good the best of your copies of a rom is, as a dot by its name, as the Library's: green verified, yellow
+    // unverified, red a bad dump. Whether it's verified isn't said while no verifier is on; a bad one is.
+    private RenderFragment Dot(IReadOnlyList<GameCopy> copies, DumpStatus? dumpStatus) => __builder =>
+    {
+        if (copies.Count == 0)
+            return;
+        var good = copies.Count(c => c.Check != "Contradicted");
+        var status = dumpStatus == DumpStatus.Bad ? "bad" : StatusDot.Of(copies.Count, copies.Count(c => c.Check == "Confirmed"), copies.Count - good);
+        if (status != "bad" && _game?.Verifiers == false)
+            return;
+        var title = status switch
+        {
+            "verified" when copies.FirstOrDefault(c => c.Check == "Confirmed")?.VerifiedBy is { } by => by == Auth.Status?.Username ? "Verified by you" : $"Verified by {by}",
+            "verified" => "Verified: a verifier vouches for it by its hashes",
+            "bad" => copies.FirstOrDefault(c => c.Check == "Contradicted")?.CheckedAs is { } said ? $"Bad dump: its hashes say it's {said}" : "Bad dump",
+            _ => "Unverified: no verifier knows its hashes, such as a hack's or a translation's",
+        };
+        <span class="status-dot @status" title="@title" role="img" aria-label="@title"></span>
     };
 
     // How good the best of your copies is, by what their hashes say, as a badge drawn by its border: verified, unverified

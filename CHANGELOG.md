@@ -168,6 +168,15 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A Game Boy Advance or DS dump tagged plain *(Virtual Console)* is the Wii U's, as is one tagged with a list, such as
   *(Virtual Console, Switch Online)*, by its first.
 
+- A game's page: the other platforms sit beside the buttons, in line with their bottoms. Reviews and Screenshots open
+  and close. A reviewer's whole name shows when pointed at; screenshots are no longer each labelled *Screenshot*. Each
+  of the Roms has its Owned or Missing badge and a status dot by its name, and small buttons at its right, Play or Get
+  outlined in the accent; Preferred is no longer shown. Owned and Missing badges have a border, so they're the size of
+  the status badges.
+- Fixed: a review score Wikipedia ends a line of with a comma, such as Game Informer's two for Super Mario 64, or
+  GameSpot's tagged *(N64)*, is read as the others are; logos drawn without a size of their own, such as EGM's and
+  Famitsu's, show.
+
 ### Removed
 
 - The pages of DAT titles and systems, the Library's and Review's views from before the catalogue, and linking a file to
