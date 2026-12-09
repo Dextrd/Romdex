@@ -184,6 +184,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A game's page: Reviews and Screenshots say where they're from at the right of their titles while open, linked to the
   game's page there where Romdex has it; the description's scrollbar is the page's, a little way from the text, and
   its foot no longer fades once there's no more below.
+- A game's page: a line under the description says who made it, its genres and when it first came out, with where the
+  description is from; **Details** opens all that's known of it over the page, its releases as a table of regions and
+  dates. Escape or a click elsewhere closes it.
 
 ### Removed
 

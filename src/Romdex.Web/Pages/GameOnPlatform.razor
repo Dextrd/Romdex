@@ -85,10 +85,7 @@ else
                         }
                         else
                         {
-                            var made = info.Developers.Concat(info.Publishers).Distinct().Take(2).ToList();
                             @if (year is not null) { <span>@year</span> }
-                            @if (made.Count > 0) { <span class="muted">@string.Join(" · ", made)</span> }
-                            @if (info.Genres.Count > 0) { <span class="muted">@Capitalised(info.Genres[0])</span> }
                         }
                         @if (game.Kind != "Game") { <span class="muted">@Kind(game.Kind)</span> }
                         <span class="badge @Format.Badge(have ? TitleStatus.Owned : TitleStatus.Missing)">@(have ? "Owned" : "Missing")</span>
@@ -193,14 +190,51 @@ else
                             <p>@paragraph</p>
                         }
                     </div>
-                    <div class="game-summary-foot small">
-                        @if (info.SummarySource is { } source)
+                </div>
+            }
+            @if (info is not null && !(loading && info.Summary is null))
+            {
+                var all = Facts(info, game.OtherNames);
+                @* A line of what's known of it under the description, with where that's from; the rest under Details. *@
+                <div class="game-strip small">
+                    <span class="game-strip-facts">
+                        @foreach (var (label, value) in StripFacts(info))
                         {
-                            <span class="muted">
-                                From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }
-                            </span>
+                            <span class="strip-fact"><span class="muted">@label</span> @value</span>
                         }
-                    </div>
+                    </span>
+                    @if (all.Count > 0)
+                    {
+                        <button type="button" class="strip-details" aria-haspopup="dialog" aria-expanded="@(_detailsOpen ? "true" : "false")"
+                                @onclick="() => _detailsOpen = !_detailsOpen">Details</button>
+                    }
+                    @if (info.SummarySource is { } source)
+                    {
+                        <span class="muted strip-source">
+                            From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }
+                        </span>
+                    }
+                    @if (_detailsOpen && all.Count > 0)
+                    {
+                        <div class="menu-backdrop" @onclick="() => _detailsOpen = false"></div>
+                        <div class="details-pop" role="dialog" aria-label="Details" tabindex="-1" @ref="_details" @onkeydown="CloseDetailsOnEscape">
+                            <div class="details-pop-head">
+                                <strong>Details</strong>
+                                <button type="button" class="details-pop-close" aria-label="Close" @onclick="() => _detailsOpen = false">×</button>
+                            </div>
+                            <dl class="game-facts">
+                                @foreach (var fact in all)
+                                {
+                                    <dt>@fact.Label</dt>
+                                    <dd>
+                                        <ul class="fact-list @(fact.Table ? "table" : null)">
+                                            @foreach (var line in fact.Items) { @FactItem(line, fact.Table) }
+                                        </ul>
+                                    </dd>
+                                }
+                            </dl>
+                        </div>
+                    }
                 </div>
             }
 
@@ -371,6 +405,9 @@ else
     private readonly CancellationTokenSource _gone = new();
     private ElementReference _summary;
     private ElementReference _lightbox;
+    // The details, open over the page, and focused when they open so Escape closes them.
+    private bool _detailsOpen, _focusDetails;
+    private ElementReference _details;
     // The summary the description last started scrolling through.
     private string? _scrolling;
     private Screenshot? _viewing;
@@ -394,7 +431,7 @@ else
     {
         // The same game on another platform is mostly the same page: what's known of it stays until this one's is in.
         var sameGame = _game is { } before && CatalogueId == before.CatalogueId;
-        (_game, _notFound, _error, _actionError, _showEarlier) = (null, false, null, null, false);
+        (_game, _notFound, _error, _actionError, _showEarlier, _detailsOpen) = (null, false, null, null, false, false);
         if (!sameGame)
         {
             _info = null;
@@ -491,6 +528,13 @@ else
         }
         else if (_viewing is null)
             _focusViewing = false;
+        if (_detailsOpen && !_focusDetails)
+        {
+            _focusDetails = true;
+            await _details.FocusAsync();
+        }
+        else if (!_detailsOpen)
+            _focusDetails = false;
         // A new summary scrolls through itself from the top.
         if (_info?.Summary is { } summary && summary != _scrolling)
         {
@@ -851,6 +895,83 @@ else
     // The game's page on a site, from its links, such as its IGDB page for IGDB's screenshots.
     private static string? SiteUrl(GameInfo info, string site) =>
         info.Links.FirstOrDefault(l => l.Site.Equals(site, StringComparison.OrdinalIgnoreCase))?.Url;
+
+    private void CloseDetailsOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+            _detailsOpen = false;
+    }
+
+    // An entry of the details: its values each on a line of their own; as a table, each with what it's for first, such
+    // as a release's region before its date.
+    private sealed record Fact(string Label, IReadOnlyList<FactLine> Items, bool Table = false);
+    private sealed record FactLine(string Text, string? Tag = null, string? Url = null);
+
+    // Everything known about the game, in the order people look for it.
+    private static List<Fact> Facts(GameInfo info, IReadOnlyList<string> otherNames)
+    {
+        var facts = new List<Fact>();
+        void Add(string one, string many, IReadOnlyList<string> values)
+        {
+            if (values.Count > 0)
+                facts.Add(new(values.Count == 1 ? one : many, values.Select(v => new FactLine(Capitalised(v))).ToList()));
+        }
+        if (info.Released.Count > 0)
+            facts.Add(new("Released", info.Released.Select(r => new FactLine(Format.ReleaseDate(r.Date),
+                r.Region is null && r.Platform is null ? null : string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>()))).ToList(),
+                Table: info.Released.Any(r => r.Region is not null || r.Platform is not null)));
+        if (otherNames.Count > 0)
+            facts.Add(new("Also known as", otherNames.Select(n => new FactLine(n)).ToList()));
+        Add("Developer", "Developers", info.Developers);
+        Add("Publisher", "Publishers", info.Publishers);
+        Add("Genre", "Genres", info.Genres);
+        Add("Mode", "Modes", info.Modes);
+        Add("Series", "Series", info.Series);
+        foreach (var credit in info.Credits)
+            Add(credit.Role, credit.Role + "s", credit.Names);
+        if (info.Links.Count > 0)
+            facts.Add(new(info.Links.Count == 1 ? "Link" : "Links", info.Links.Select(l => new FactLine(l.Site, Url: l.Url)).ToList()));
+        return facts;
+    }
+
+    // The few of them that fit on a line: who made it, its genres and when it first came out, the first of each with how
+    // many more there are.
+    private static List<(string Label, string Value)> StripFacts(GameInfo info)
+    {
+        var facts = new List<(string, string)>();
+        static string FirstOf(IReadOnlyList<string> values) => Capitalised(values[0]) + (values.Count > 1 ? $" +{values.Count - 1}" : "");
+        if (info.Developers.Count > 0)
+            facts.Add(("Developer", FirstOf(info.Developers)));
+        if (info.Publishers.Count > 0 && !info.Publishers.SequenceEqual(info.Developers))
+            facts.Add(("Publisher", FirstOf(info.Publishers)));
+        if (info.Genres.Count > 0)
+            facts.Add((info.Genres.Count == 1 ? "Genre" : "Genres", string.Join(", ", info.Genres.Take(2).Select(Capitalised)) + (info.Genres.Count > 2 ? $" +{info.Genres.Count - 2}" : "")));
+        if (info.Released.OrderBy(r => r.Date, StringComparer.Ordinal).FirstOrDefault() is { } first)
+            facts.Add(("Released", Format.ReleaseDate(first.Date) + (first.Region is { } region ? $" ({region})" : "")));
+        return facts;
+    }
+
+    private static RenderFragment FactItem(FactLine line, bool table) => __builder =>
+    {
+        <li>
+            @if (table)
+            {
+                <span class="fact-tag">@line.Tag</span>
+            }
+            @if (line.Url is { } url)
+            {
+                <a href="@url" target="_blank" rel="noopener noreferrer">@line.Text</a>
+            }
+            else
+            {
+                <span>@line.Text</span>
+            }
+            @if (!table && line.Tag is { } tag)
+            {
+                <span class="fact-tag">@tag</span>
+            }
+        </li>
+    };
 
     private static string? FirstYear(CatalogueGamePage game) =>
         game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];
