@@ -55,12 +55,11 @@ else
                 <a href="search">Search</a> <span> / </span><span>@game.PlatformName</span>
             }
         </p>
-        @if (game.Platforms.Count > 1)
-        {
+        @{
             var owned = (game.Have ?? []).ToHashSet();
             var shown = _picked ?? game.Platform;
             <nav class="page-tabs game-platforms" aria-label="Platform">
-                @foreach (var platform in game.Platforms)
+                @foreach (var platform in game.Platforms.DefaultIfEmpty(game.Platform))
                 {
                     var p = platform;
                     <a href="games/@Uri.EscapeDataString(game.CatalogueId)/@Uri.EscapeDataString(p)" class="@(p == shown ? "active" : null) @(owned.Contains(p) ? "have" : null)"
@@ -73,27 +72,73 @@ else
        and what reviewers gave it. *@
     <div class="game-page">
         <Cover Url="@game.Cover" Keep="true" />
-        @if (info is not null && Facts(info, game.OtherNames) is { Count: > 0 } facts)
-        {
-            <dl class="game-facts">
-                @foreach (var (label, value) in facts)
+        @* What's known of the game, each entry's first few lines until asked for the rest; then the rest of its series. *@
+        <div class="game-side">
+            @if (info is not null && Facts(info, game.OtherNames) is { Count: > 0 } facts)
+            {
+                <dl class="game-facts">
+                    @foreach (var fact in facts)
+                    {
+                        var label = fact.Label;
+                        var open = _factsOpen.Contains(label);
+                        <dt>@label</dt>
+                        <dd>
+                            <ul class="fact-list">
+                                @foreach (var item in fact.Items.Take(FactLines)) { @FactItem(item) }
+                            </ul>
+                            @if (fact.Items.Count > FactLines)
+                            {
+                                <Collapsible Open="open">
+                                    <ul class="fact-list">
+                                        @foreach (var item in fact.Items.Skip(FactLines)) { @FactItem(item) }
+                                    </ul>
+                                </Collapsible>
+                                <button type="button" class="link-button small fact-more" aria-expanded="@(open ? "true" : "false")"
+                                        @onclick="() => { if (!_factsOpen.Remove(label)) _factsOpen.Add(label); }">
+                                    @(open ? "Show less" : $"Show more ({fact.Items.Count - FactLines})…")
+                                </button>
+                            }
+                        </dd>
+                    }
+                </dl>
+            }
+            else if (loading)
+            {
+                @* Looked up the first time the page is shown, which can take a few seconds. *@
+                <dl class="game-facts" aria-busy="true">
+                    @for (var i = 0; i < 4; i++)
+                    {
+                        <dt><span class="placeholder short"></span></dt>
+                        <dd><span class="placeholder" style="width: @(5 + i * 2)rem"></span></dd>
+                    }
+                </dl>
+            }
+            @if (info is { InSeries.Count: > 0 })
+            {
+                @* The rest of its series that Romdex keeps, on any platform, as a list: the first few until asked for the rest. *@
+                @foreach (var series in info.InSeries)
                 {
-                    <dt>@label</dt>
-                    <dd>@value</dd>
+                    var name = series.Name;
+                    var open = _seriesOpen.Contains(name);
+                    <section class="game-series" @key="name">
+                        <h2 class="section">More of @name</h2>
+                        <div class="card series-list">
+                            @foreach (var other in series.Games.Take(SeriesRows)) { @SeriesRow(other, game.Platform) }
+                            @if (series.Games.Count > SeriesRows)
+                            {
+                                <Collapsible Open="open">
+                                    @foreach (var other in series.Games.Skip(SeriesRows)) { @SeriesRow(other, game.Platform) }
+                                </Collapsible>
+                                <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(open ? "true" : "false")"
+                                        @onclick="() => { if (!_seriesOpen.Remove(name)) _seriesOpen.Add(name); }">
+                                    @(open ? "Show less" : $"Show more ({series.Games.Count - SeriesRows})") <span class="chevron down @(open ? "open" : "")"></span>
+                                </button>
+                            }
+                        </div>
+                    </section>
                 }
-            </dl>
-        }
-        else if (loading)
-        {
-            @* Looked up the first time the page is shown, which can take a few seconds. *@
-            <dl class="game-facts" aria-busy="true">
-                @for (var i = 0; i < 4; i++)
-                {
-                    <dt><span class="placeholder short"></span></dt>
-                    <dd><span class="placeholder" style="width: @(5 + i * 2)rem"></span></dd>
-                }
-            </dl>
-        }
+            }
+        </div>
         <div class="game-main">
             @{ var rating = info is null ? null : Format.Rating(info.Ratings, Auth.Status?.Appearance?.Ratings ?? RatingBoard.Auto, _language); }
             <div class="game-title">
@@ -288,19 +333,42 @@ else
                     </Collapsible>
                 </section>
             }
-            @if (info?.Links is { Count: > 0 } links)
-            {
-                <section class="game-links-section">
-                    <h2 class="section">Links</h2>
-                    <div class="ids game-links">
-                    @foreach (var link in links)
-                    {
-                        <a href="@link.Url" target="_blank" rel="noopener noreferrer"><code>@link.Site</code></a>
-                    }
-                    </div>
-                </section>
-            }
 
+            @{ var listed = roms.Where(r => !r.Earlier).ToList();
+            var earlier = roms.Where(r => r.Earlier).ToList(); }
+            <h2 class="section">
+                <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
+                    Roms <span class="muted">(@listed.Count)</span>
+                </SectionToggle>
+            </h2>
+            <Collapsible Open="IsOpen(RomsSection)">
+                @if (roms.Count == 0)
+                {
+                    <div class="empty card">The catalogue doesn't say where it came out on @game.PlatformName, and no verifier lists a dump of it.</div>
+                }
+                else
+                {
+                    <div class="card dumps">
+                        @foreach (var rom in listed) { @Rom(game, rom) }
+                        @if (earlier.Count > 0)
+                        {
+                            <Collapsible Open="_showEarlier">
+                                @foreach (var rom in earlier) { @Rom(game, rom) }
+                            </Collapsible>
+                        }
+                        @if (earlier.Count > 0)
+                        {
+                            @* Earlier revisions of those listed, and demos, betas, prototypes and the like. *@
+                            <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showEarlier ? "true" : "false")" @onclick="() => _showEarlier = !_showEarlier"
+                                    title="Earlier revisions, and demos, betas, prototypes and the like">
+                                @(_showEarlier ? "Show less" : $"Show more ({earlier.Count})") <span class="chevron down @(_showEarlier ? "open" : "")"></span>
+                            </button>
+                        }
+                    </div>
+                }
+            </Collapsible>
+            @AddOns(game, "Updates", updates)
+            @AddOns(game, "DLC", dlc)
         </div>
     </div>
 
@@ -313,66 +381,6 @@ else
         </div>
     }
 
-    var listed = roms.Where(r => !r.Earlier).ToList();
-    var earlier = roms.Where(r => r.Earlier).ToList();
-    <h2 class="section">
-        <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
-            Roms <span class="muted">(@listed.Count)</span>
-        </SectionToggle>
-    </h2>
-    <Collapsible Open="IsOpen(RomsSection)">
-        @if (roms.Count == 0)
-        {
-            <div class="empty card">The catalogue doesn't say where it came out on @game.PlatformName, and no verifier lists a dump of it.</div>
-        }
-        else
-        {
-            <div class="card dumps">
-                @foreach (var rom in listed) { @Rom(game, rom) }
-                @if (earlier.Count > 0)
-                {
-                    <Collapsible Open="_showEarlier">
-                        @foreach (var rom in earlier) { @Rom(game, rom) }
-                    </Collapsible>
-                }
-                @if (earlier.Count > 0)
-                {
-                    @* Earlier revisions of those listed, and demos, betas, prototypes and the like. *@
-                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showEarlier ? "true" : "false")" @onclick="() => _showEarlier = !_showEarlier"
-                            title="Earlier revisions, and demos, betas, prototypes and the like">
-                        @(_showEarlier ? "Show less" : $"Show more ({earlier.Count})") <span class="chevron down @(_showEarlier ? "open" : "")"></span>
-                    </button>
-                }
-            </div>
-        }
-    </Collapsible>
-    @AddOns(game, "Updates", updates)
-    @AddOns(game, "DLC", dlc)
-
-    @if (info is { InSeries.Count: > 0 })
-    {
-        @* The rest of its series that Romdex keeps, on any platform. *@
-        @foreach (var series in info.InSeries)
-        {
-            <section class="game-series">
-                <h2 class="section">More of @series.Name</h2>
-                <Carousel @key="series.Name" TrackClass="series-track" Label="@($"Games in {series.Name}")">
-                    @foreach (var other in series.Games)
-                    {
-                        var owned = other.Have is { Count: > 0 };
-                        <div class="tile-wrap" @key="other.Id">
-                            <a class="tile game-tile @(owned ? "owned" : "missing")" href="@SeriesHref(other, game.Platform)"
-                               title="@($"{other.Name} · {(owned ? "In your library" : "Not in your library")}")">
-                                <Cover Url="@other.Cover" />
-                                <div class="tile-name"><span class="tile-name-text">@other.Name</span></div>
-                                <div class="small tile-sub">@string.Join(" · ", other.Platforms.Take(4))@(other.Platforms.Count > 4 ? "…" : "")</div>
-                            </a>
-                        </div>
-                    }
-                </Carousel>
-            </section>
-        }
-    }
 }
 
 @code {
@@ -402,6 +410,9 @@ else
     private Screenshot? _viewing;
     private bool _focusViewing;
     private bool _showEarlier;
+    // The sidebar's entries and series lists opened past their first few lines.
+    private readonly HashSet<string> _factsOpen = [], _seriesOpen = [];
+    private const int FactLines = 3, SeriesRows = 5;
 
     // The browser's language, for whose age ratings to show by default; the same for the whole visit.
     private static string? _language;
@@ -856,20 +867,24 @@ else
 
     private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    // What's known about the game, as labels and values, in the order people look for them.
-    private static List<(string Label, string Value)> Facts(GameInfo info, IReadOnlyList<string> otherNames)
+    // One line of an entry in the sidebar: a value, what it's for (a release's region) and where it links to.
+    private sealed record Fact(string Label, IReadOnlyList<FactLine> Items);
+    private sealed record FactLine(string Text, string? Tag = null, string? Url = null);
+
+    // What's known about the game, each value on a line of its own, in the order people look for them.
+    private static List<Fact> Facts(GameInfo info, IReadOnlyList<string> otherNames)
     {
-        var facts = new List<(string, string)>();
+        var facts = new List<Fact>();
         void Add(string one, string many, IReadOnlyList<string> values)
         {
             if (values.Count > 0)
-                facts.Add((values.Count == 1 ? one : many, string.Join(", ", values.Select(Capitalised))));
+                facts.Add(new(values.Count == 1 ? one : many, values.Select(v => new FactLine(Capitalised(v))).ToList()));
         }
         if (info.Released.Count > 0)
-            facts.Add(("Released", string.Join("\n", info.Released.Select(r =>
-                $"{Format.ReleaseDate(r.Date)}{(r.Region is null && r.Platform is null ? "" : $" ({string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>())})")}"))));
+            facts.Add(new("Released", info.Released.Select(r => new FactLine(Format.ReleaseDate(r.Date),
+                r.Region is null && r.Platform is null ? null : string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>()))).ToList()));
         if (otherNames.Count > 0)
-            facts.Add(("Also known as", string.Join("\n", otherNames)));
+            facts.Add(new("Also known as", otherNames.Select(n => new FactLine(n)).ToList()));
         Add("Developer", "Developers", info.Developers);
         Add("Publisher", "Publishers", info.Publishers);
         Add("Genre", "Genres", info.Genres);
@@ -877,8 +892,42 @@ else
         Add("Series", "Series", info.Series);
         foreach (var credit in info.Credits)
             Add(credit.Role, credit.Role + "s", credit.Names);
+        if (info.Links.Count > 0)
+            facts.Add(new(info.Links.Count == 1 ? "Link" : "Links", info.Links.Select(l => new FactLine(l.Site, Url: l.Url)).ToList()));
         return facts;
     }
+
+    private static RenderFragment FactItem(FactLine line) => __builder =>
+    {
+        <li>
+            @if (line.Url is { } url)
+            {
+                <a href="@url" target="_blank" rel="noopener noreferrer">@line.Text</a>
+            }
+            else
+            {
+                <span>@line.Text</span>
+            }
+            @if (line.Tag is { } tag)
+            {
+                <span class="fact-tag">@tag</span>
+            }
+        </li>
+    };
+
+    // A game of the series as a line of a list: its cover, its name and its platforms, faded where you don't have it.
+    private static RenderFragment SeriesRow(CatalogueGameResult other, string platform) => __builder =>
+    {
+        var owned = other.Have is { Count: > 0 };
+        <a class="series-row @(owned ? "owned" : "missing")" href="@SeriesHref(other, platform)" @key="other.Id"
+           title="@($"{other.Name} · {(owned ? "In your library" : "Not in your library")}")">
+            <Cover Url="@other.Cover" />
+            <span class="series-row-text">
+                <span class="series-row-name">@other.Name</span>
+                <span class="small muted series-row-sub">@string.Join(" · ", other.Platforms.Take(4))@(other.Platforms.Count > 4 ? "…" : "")</span>
+            </span>
+        </a>
+    };
 
     private static string? FirstYear(CatalogueGamePage game) =>
         game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];

@@ -113,11 +113,12 @@ search and sort, then its **Regions**, the region preferences for its games (see
 
 A game's page is the game on one platform, whether you have it or not, with its other platforms a click away: tabs at
 the top right, on the line of where you came from, green where you have it. Its cover has what's known of the game
-below it, other names it goes by among them, and beside them its name, **Play** and **Get**, what it's about and what
-reviewers gave it, with its screenshots and links to it elsewhere below. Beside **Owned** is how good the best copy you have is: **Verified**,
+below it, each value on a line of its own, such as the other names it goes by, its release in each region and links to
+it elsewhere, an entry's first three until **Show more**; then the rest of its series, as a list. Beside them are its
+name, **Play** and **Get**, what it's about, what reviewers gave it, its screenshots and its Roms. Beside **Owned** is how good the best copy you have is: **Verified**,
 **Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
 reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
-platform; pointing at a score shows them all. What the page looks up comes in as it's found. Below them:
+platform; pointing at a score shows them all. What the page looks up comes in as it's found. Its sections:
 
 - **Roms**: the game in each region it came out in on the platform, as the catalogue says, such as Japan, North
   America, Europe, Australia and Korea. Where a verifier lists a dump of a region, the dump takes its place, such as
@@ -137,8 +138,8 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
 - **Updates** and **DLC**, where a verifier lists some.
-- **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
-  the page is opened. Only what their tiles show is kept.
+- **More of** its series, under what's known of it: the other games of it, five at a time, from Wikipedia, found in the catalogue by their names the first time
+  the page is opened. Only what their rows show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
   separately** under **Settings → Appearance**, for games that differ by platform.

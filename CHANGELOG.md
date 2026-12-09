@@ -177,7 +177,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   GameSpot's tagged *(N64)*, is read as the others are; logos drawn without a size of their own, such as EGM's and
   Famitsu's, show.
 - A game's page: its platforms are tabs at the top right, on the line of where you came from, green where you have it.
-  The other names it goes by are with what's known of it, under its cover, and its links are below its screenshots.
+  A game on one platform has its one tab. What's known of the game, under its cover, has each value on a line of its
+  own, a release with its region beside it, and its links among them; an entry longer than three lines shows the rest
+  on **Show more**. The rest of its series is a list below, and the Roms are beside them, below the screenshots.
 
 ### Removed
 
