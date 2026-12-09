@@ -26,7 +26,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
     public static readonly TimeSpan CheckedLately = TimeSpan.FromMinutes(10);
 
     // Changed when what's kept of a game changes, such as when its series' games were added, so it's looked up again.
-    private const int KeptVersion = 5;
+    private const int KeptVersion = 6;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -179,10 +179,10 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
             // What's kept, at once, while the game is looked up again.
             var (_, links, description) = await subject.Art(ct);
             var kept = await db.GameAbout.AsNoTracking().FirstOrDefaultAsync(a => a.TitleId == key, ct);
-            var keptDetails = Read<GameDetails>(kept?.DetailsJson);
+            var keptDetails = ReadFound(kept?.DetailsJson);
             var keptImages = Read<List<GameImage>>(kept?.ImagesJson) ?? [];
             var series = new Series(scope.ServiceProvider, subject.Self);
-            _soFar[key] = Info(subject.ImagePath, keptDetails, keptImages, links, description, system) with { InSeries = await series.OfAsync(keptDetails, ct) };
+            _soFar[key] = Info(subject.ImagePath, keptDetails, keptImages, links, description, system) with { InSeries = await series.OfAsync(keptDetails?.Details, ct) };
 
             // What the game's copies and dumps are found as, looked up first where they're due, for the IDs its details
             // are found by.
@@ -196,7 +196,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
                 if (keptDetails is null)
                     _soFar[key] = Info(subject.ImagePath, soFar, keptImages, links, description, system);
             }, ct);
-            return Info(subject.ImagePath, details, images, links, description, system) with { InSeries = await series.OfAsync(details, ct, search: true) };
+            return Info(subject.ImagePath, details, images, links, description, system) with { InSeries = await series.OfAsync(details?.Details, ct, search: true) };
         }
         catch (OperationCanceledException)
         {
@@ -227,9 +227,9 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
     // The plugins' details and pictures, kept from last time when it was within CheckedLately and the game is known by
     // the same IDs with the same plugins on; else asked again. The first plugin to say each thing wins. The plugins are
     // asked all at once, and what they've said so far is told as each answers.
-    private async Task<(GameDetails?, IReadOnlyList<GameImage>)> DetailsAsync(RomdexDbContext db, Guid key, IReadOnlyDictionary<string, string> ids,
+    private async Task<(Found?, IReadOnlyList<GameImage>)> DetailsAsync(RomdexDbContext db, Guid key, IReadOnlyDictionary<string, string> ids,
         IReadOnlyList<(PluginInstance Instance, IMetadataPlugin Plugin)> plugins, Func<IReadOnlyDictionary<string, string>, CancellationToken, Task<GameImageQuery?>> query,
-        Func<CancellationToken, Task<IReadOnlyList<GameImage>>>? shots, Action<GameDetails?> found, CancellationToken ct)
+        Func<CancellationToken, Task<IReadOnlyList<GameImage>>>? shots, Action<Found?> found, CancellationToken ct)
     {
         var idsJson = JsonSerializer.Serialize(new
         {
@@ -240,7 +240,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
         var about = await db.GameAbout.FindAsync([key], ct);
         var now = DateTime.UtcNow;
         if (about is not null && about.IdsJson == idsJson && about.ImagesJson is not null && about.LookedUpAt > now - CheckedLately)
-            return (Read<GameDetails>(about.DetailsJson), Read<List<GameImage>>(about.ImagesJson) ?? []);
+            return (ReadFound(about.DetailsJson), Read<List<GameImage>>(about.ImagesJson) ?? []);
 
         about ??= db.GameAbout.Add(new GameAbout { TitleId = key }).Entity;
         var game = await query(ids, ct);
@@ -257,7 +257,7 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
                     lock (gate)
                     {
                         answers[i] = details;
-                        found(Merge(answers.OfType<GameDetails>().ToList()));
+                        found(Merge(answers.OfType<GameDetails>().Select(Found.Of).ToList()));
                     }
                 if (game is not null)
                     pictures[i] = await p.Plugin.ImagesAsync(game, ct);
@@ -268,13 +268,13 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
                 error = e.Message;
             }
         }));
-        var merged = Merge(answers.OfType<GameDetails>().ToList());
+        var merged = Merge(answers.OfType<GameDetails>().Select(Found.Of).ToList());
         // A box is the game's cover, not one of its pictures (CoverCache).
         var images = pictures.Where(p => p is not null).SelectMany(p => p).Where(i => i.Kind != CoverCache.BoxKind).ToList();
         // What was found before fills in what a lookup that failed didn't find, until it can be looked up again.
         if (error is not null)
         {
-            if (Read<GameDetails>(about.DetailsJson) is { } before)
+            if (ReadFound(about.DetailsJson) is { } before)
                 merged = Merge(merged is null ? [before] : [merged, before]);
             if (images.Count == 0 && Read<List<GameImage>>(about.ImagesJson) is { Count: > 0 } pictured)
                 images = pictured;
@@ -315,15 +315,27 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
         return new GameImageQuery(title.System, dumps, ids);
     }
 
-    private static GameDetails? Merge(IReadOnlyList<GameDetails> all)
+    // The details with where their reviews are from, which may not be where the rest is from: to credit them.
+    internal sealed record Found(GameDetails Details, string? ScoresSource = null, string? ScoresUrl = null)
     {
-        if (all.Count == 0)
+        public static Found Of(GameDetails details) => details.Scores is { Count: > 0 }
+            ? new(details, details.Source, details.SourceUrl)
+            : new(details);
+    }
+
+    private static Found? ReadFound(string? json) => Read<Found>(json) is { Details: not null } found ? found : null;
+
+    private static Found? Merge(IReadOnlyList<Found> found)
+    {
+        if (found.Count == 0)
             return null;
+        var all = found.Select(f => f.Details).ToList();
         IReadOnlyList<T>? First<T>(Func<GameDetails, IReadOnlyList<T>?> pick) => all.Select(pick).FirstOrDefault(l => l is { Count: > 0 });
         var summary = all.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d.Summary));
-        return new GameDetails(summary?.Source ?? all[0].Source, summary?.SourceUrl ?? all[0].SourceUrl, summary?.Summary,
+        var scored = found.FirstOrDefault(f => f.Details.Scores is { Count: > 0 });
+        return new Found(new GameDetails(summary?.Source ?? all[0].Source, summary?.SourceUrl ?? all[0].SourceUrl, summary?.Summary,
             First(d => d.Released), First(d => d.Developers), First(d => d.Publishers), First(d => d.Genres), First(d => d.Modes), First(d => d.Series),
-            First(d => d.Credits), First(d => d.Scores), First(d => d.Ratings), First(d => d.SeriesGames));
+            First(d => d.Credits), First(d => d.Scores), First(d => d.Ratings), First(d => d.SeriesGames)), scored?.ScoresSource, scored?.ScoresUrl);
     }
 
     private static T? Read<T>(string? json) where T : class
@@ -457,9 +469,10 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
         return (null, part);
     }
 
-    private static GameInfo Info(string imagePath, GameDetails? details, IReadOnlyList<GameImage> images, IReadOnlyDictionary<string, string> links,
+    private static GameInfo Info(string imagePath, Found? found, IReadOnlyList<GameImage> images, IReadOnlyDictionary<string, string> links,
         string? description, IReadOnlyList<string> system)
     {
+        var details = found?.Details;
         // The releases on this platform, where the plugins say which were where.
         var released = details?.Released ?? [];
         var here = released.Where(r => r.Platform is { } platform && IsSystem(platform, system)).ToList();
@@ -487,7 +500,11 @@ public sealed partial class GameDetailsCache(IServiceScopeFactory scopes, ILogge
             allLinks.OrderBy(l => l.Site, StringComparer.OrdinalIgnoreCase).ToList(),
             (details?.Ratings ?? []).Select(r => new AgeRating(r.Board, r.Rating, r.Name)).ToList(),
             // Served by the core, which fetches and keeps each the first time it's shown.
-            images.Select((image, i) => new Screenshot(image.Kind, $"{imagePath}/{i}", image.Source)).ToList());
+            images.Select((image, i) => new Screenshot(image.Kind, $"{imagePath}/{i}", image.Source)).ToList())
+        {
+            ScoresSource = found?.ScoresSource,
+            ScoresUrl = found?.ScoresUrl,
+        };
     }
 
     // The games of each series the game is in, as tiles: those kept, else found by searching the catalogue for the

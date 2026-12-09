@@ -116,7 +116,7 @@ the top right, on the line of where you came from, green where you have it. Besi
 and **Get**, and what it's about, which fills the room down to the cover's foot and, where it's longer, scrolls
 through itself slowly, fading back to the top at the end; pointing at it or scrolling it stops that for a few
 seconds, and with reduced motion it doesn't move on its own. Below them, the full width, are its reviews, screenshots
-and Roms, and the rest of its series. Beside **Owned** is how good the best copy you have is: **Verified**,
+and Roms, and the rest of its series; Reviews and Screenshots say where they're from at the right of their titles. Beside **Owned** is how good the best copy you have is: **Verified**,
 **Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
 reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
 platform; pointing at a score shows them all. What the page looks up comes in as it's found. Its sections:

@@ -206,6 +206,12 @@ public sealed record GameInfo(
 
     /// <summary>Still being looked up: this is what's been found so far, and asking again gives more.</summary>
     public bool Loading { get; init; }
+
+    /// <summary>Where the reviews' scores are from, to credit it, such as <c>Wikipedia</c>; null where there are none.</summary>
+    public string? ScoresSource { get; init; }
+
+    /// <summary>The page they're from, where known.</summary>
+    public string? ScoresUrl { get; init; }
 }
 
 /// <summary>The games of a series, such as <c>Sonic the Hedgehog</c>, as Search lists games.</summary>

@@ -262,6 +262,7 @@ public sealed class PlayTests : IDisposable
         Assert.Equal(["Rana Croak"], Assert.Single(info.Credits, c => c.Role == "Composer").Names);
         Assert.Equal([("Metacritic", "81/100"), ("Famitsu", "32/40"), ("IGN", "8.5/10 · 7/10"), ("Frog Monthly", "4/5")],
             info.Scores.Select(s => (s.Reviewer, s.Score)));
+        Assert.Equal("Wikipedia", info.ScoresSource);
         // Ratings by their boards' marks; one the page has no mark for is left out.
         Assert.Equal([new AgeRating("ESRB", "e", "Everyone"), new AgeRating("PEGI", "7", "PEGI 7")], info.Ratings);
         Assert.Empty(info.Images);
@@ -292,6 +293,8 @@ public sealed class PlayTests : IDisposable
         var info = await AboutAsync("Pixel Pond");
         Assert.Equal("TheGamesDB", info.SummarySource);
         Assert.Contains(info.Scores, s => s.Reviewer == "Metacritic");
+        // Each credited to where it's from: the scores to Wikipedia, though the summary is TheGamesDB's.
+        Assert.Equal(("Wikipedia", "https://en.wikipedia.org/wiki/Pixel_Pond"), (info.ScoresSource, info.ScoresUrl));
         Assert.Contains(info.Links, l => l.Site == "IGDB");
         Assert.Equal(1, _services.Lookups);
     }

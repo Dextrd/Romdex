@@ -53,6 +53,8 @@ window.romdexGame = {
             last = now;
             const room = element.scrollHeight - element.clientHeight;
             element.classList.toggle('scrolls', room > 2);
+            // Faded at the foot only while there's more below.
+            element.classList.toggle('at-end', element.scrollTop >= room - 1);
             if (reduce.matches || room <= 2)
                 return;
             if (hovered || element.matches(':focus-visible') || now < pausedUntil) {

@@ -212,8 +212,12 @@ else
         @if (info is { Scores.Count: > 0 })
         {
             <section class="game-reviews">
-                <h2 class="section">
+                <h2 class="section with-source">
                     <SectionToggle Open="IsOpen(ReviewsSection)" OnToggle="() => ToggleAsync(ReviewsSection)">Reviews <span class="muted">(@info.Scores.Count)</span></SectionToggle>
+                    @if (IsOpen(ReviewsSection) && info.ScoresSource is { } scoresSource)
+                    {
+                        @Source([(scoresSource, info.ScoresUrl ?? SiteUrl(info, scoresSource))])
+                    }
                 </h2>
                 <Collapsible Open="IsOpen(ReviewsSection)">
                 @* A row that scrolls sideways, by its arrows or a swipe, fading out where there's more. *@
@@ -245,8 +249,12 @@ else
         @if (info is { Images.Count: > 0 })
         {
             <section class="game-images">
-                <h2 class="section">
+                <h2 class="section with-source">
                     <SectionToggle Open="IsOpen(ScreenshotsSection)" OnToggle="() => ToggleAsync(ScreenshotsSection)">Screenshots <span class="muted">(@info.Images.Count)</span></SectionToggle>
+                    @if (IsOpen(ScreenshotsSection))
+                    {
+                        @Source(info.Images.Select(i => i.Source).Distinct().Select(source => (source, SiteUrl(info, source))).ToList())
+                    }
                 </h2>
                 <Collapsible Open="IsOpen(ScreenshotsSection)">
                 <Carousel TrackClass="shots" Label="Screenshots">
@@ -263,7 +271,6 @@ else
                         </button>
                     }
                 </Carousel>
-                <p class="muted small">From @string.Join(", ", info.Images.Select(i => i.Source).Distinct())</p>
                 </Collapsible>
             </section>
         }
@@ -819,6 +826,31 @@ else
     };
 
     private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    // Where a section's contents are from, each linked to its page about the game where there's one.
+    private static RenderFragment Source(IReadOnlyList<(string Name, string? Url)> sources) => __builder =>
+    {
+        <span class="section-source">
+            From
+            @for (var i = 0; i < sources.Count; i++)
+            {
+                var (name, url) = sources[i];
+                @(i == 0 ? "" : i == sources.Count - 1 ? " and " : ", ")
+                @if (url is not null)
+                {
+                    <a href="@url" target="_blank" rel="noopener noreferrer">@name</a>
+                }
+                else
+                {
+                    <span>@name</span>
+                }
+            }
+        </span>
+    };
+
+    // The game's page on a site, from its links, such as its IGDB page for IGDB's screenshots.
+    private static string? SiteUrl(GameInfo info, string site) =>
+        info.Links.FirstOrDefault(l => l.Site.Equals(site, StringComparison.OrdinalIgnoreCase))?.Url;
 
     private static string? FirstYear(CatalogueGamePage game) =>
         game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];

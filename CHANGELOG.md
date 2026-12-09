@@ -181,6 +181,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   slowly, pausing while it's pointed at or scrolled, in place of **Show more**; below, the full width, are its
   reviews, screenshots, Roms and series. What was listed under the cover (its releases, makers, genres and links) is
   left out for now.
+- A game's page: Reviews and Screenshots say where they're from at the right of their titles while open, linked to the
+  game's page there where Romdex has it; the description's scrollbar is the page's, a little way from the text, and
+  its foot no longer fades once there's no more below.
 
 ### Removed
 
