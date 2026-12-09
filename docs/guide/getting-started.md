@@ -138,7 +138,7 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
 - **Updates** and **DLC**, where a verifier lists some.
-- **More of** its series, under what's known of it: the other games of it, five at a time, from Wikipedia, found in the catalogue by their names the first time
+- **More of** its series, under what's known of it: the other games of it, the first five until **Show more**, from Wikipedia, found in the catalogue by their names the first time
   the page is opened. Only what their rows show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
