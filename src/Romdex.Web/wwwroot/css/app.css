@@ -1763,15 +1763,14 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .scan-menu a:hover { background: var(--bg); }
 .scan-menu .small { white-space: normal; }
 
-/* A game's page: its cover with what's known of it and the rest of its series below; beside them, its name, what can
-   be done with it, what it's about, its reviews, screenshots and roms. On a phone, one after another: the cover, the
-   rest, then the sidebar. */
+/* A game's page: its cover, and beside it its name, what can be done with it and what it's about, the description
+   filling the room down to the cover's foot. Below them, the full width, its reviews, screenshots, roms and series. On
+   a phone, one after the other. */
 .game-page {
-    display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 1rem 1.75rem;
-    grid-template-areas: "cover main" "side main"; margin-bottom: 1.25rem;
+    display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1rem 1.75rem;
+    grid-template-areas: "cover main"; margin-bottom: 1.25rem;
 }
 .game-page > .cover { grid-area: cover; width: 100%; }
-.game-side { grid-area: side; align-self: start; display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .game-main { grid-area: main; display: flex; flex-direction: column; gap: .55rem; min-width: 0; }
 .game-main h1 { margin: 0; }
 /* The title with its age rating in the corner opposite. */
@@ -1794,14 +1793,22 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .game-links a:hover { text-decoration: none; }
 .game-links a:hover code { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 800px) {
-    .game-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "cover" "main" "side"; }
+    .game-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "cover" "main"; }
     .game-page > .cover { width: 180px; }
 }
 /* The summary's first lines, fading out, until it's opened downwards to show the rest. */
-.game-summary { margin-top: .6rem; }
+/* Its height is the room left beside the cover (none of its own, so it never makes the row taller), and at least a few
+   lines; on a phone, about ten. Faded at an edge with more past it. */
+.game-summary { margin-top: .6rem; flex: 1 1 auto; height: 0; min-height: 7.5rem; display: flex; flex-direction: column; }
 .game-summary .placeholder { max-width: none; }
-.game-summary-text { height: auto; overflow: hidden; interpolate-size: allow-keywords; transition: height .35s ease; }
-.game-summary.clamped .game-summary-text { height: 9.4em; mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.game-summary-text { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; transition: opacity .45s ease; outline-offset: 4px; }
+.game-summary-text.scrolls { mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent); }
+.game-summary-text.scrolls.scrolled { mask-image: linear-gradient(to bottom, transparent, #000 1.5rem, #000 calc(100% - 2rem), transparent); }
+.game-summary-text.fading { opacity: 0; }
+@media (max-width: 800px) {
+    .game-summary { height: auto; flex: none; min-height: 0; }
+    .game-summary-text { max-height: 15.5rem; }
+}
 .game-summary-text p { margin: 0 0 .75rem; line-height: 1.55; }
 .game-summary-text p:last-child { margin-bottom: 0; }
 .game-summary-foot { display: flex; align-items: center; gap: 1rem; margin-top: .35rem; }
@@ -1816,33 +1823,14 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .chevron.left { transform: rotate(135deg); }
 .chevron.right { transform: rotate(-45deg); }
 @media (prefers-reduced-motion: reduce) { .game-summary-text { transition: none; } }
+.game-sections > section > h2.section, .game-sections > h2.section { margin-top: 1.5rem; }
+.game-sections > :first-child > h2.section { margin-top: .5rem; }
 .game-facts {
     display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .75rem 1rem; margin: 0; padding: .9rem 1.1rem;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); font-size: .88rem;
 }
 .game-facts dt { color: var(--muted); }
-.game-facts dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
-/* Each value on a line of its own, set apart a little: an alternative name, a release with its region beside it. */
-.fact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
-.fact-list li { line-height: 1.35; padding-left: .75rem; text-indent: -.75rem; }
-.fact-list + .collapsible .fact-list { padding-top: .3rem; }
-.fact-tag { margin-left: .45rem; color: var(--muted); font-size: .78rem; }
-.fact-more { display: block; margin-top: .3rem; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .8rem; cursor: pointer; }
-.fact-more:hover { text-decoration: underline; }
-/* The rest of a game's series, as a list under what's known of it. */
-.game-side .game-series h2.section { margin: .25rem 0 .5rem; }
-.series-list { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
-.series-row { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: .7rem; align-items: center; padding: .45rem .8rem; color: var(--text); text-decoration: none; }
-.series-row + .series-row, .series-list > .collapsible.open { border-top: 1px solid var(--border); }
-.series-row:hover { background: var(--bg); text-decoration: none; }
-.series-row .cover { width: 2.4rem; border-radius: 4px; }
-.series-row-text { display: flex; flex-direction: column; min-width: 0; }
-.series-row-name, .series-row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.series-row-name { font-weight: 600; font-size: .9rem; }
-.series-row.missing .cover { filter: grayscale(1); opacity: .45; transition: filter .2s, opacity .2s; }
-.series-row.missing .series-row-name { color: var(--muted); font-weight: 500; }
-.series-row.missing:hover .cover { filter: none; opacity: 1; }
-.series-list > .dumps-more { display: flex; margin: .55rem auto; }
+.game-facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 /* Reviews: a row that scrolls sideways between its arrows, fading out at an edge with more past it. Each is coloured
    green, amber or red where it reads as a score, with its reviewer's badge. */
 .game-reviews h2.section { margin-top: 1rem; }
@@ -2101,11 +2089,11 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
 /* What a game's page shows as it comes in, such as its reviews and screenshots once looked up, rises in rather than
    popping up. Only what's newly drawn does: what's already there stays still. */
 @keyframes rise-in { from { opacity: 0; transform: translateY(.4rem); } }
-.game-page :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .series-row, .dump, .age-rating, .game-links) {
+.game-content :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .tile-wrap, .dump, .age-rating, .game-links) {
     animation: rise-in .35s ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
-    .game-page :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .series-row, .dump, .age-rating, .game-links) { animation: none; }
+    .game-content :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .tile-wrap, .dump, .age-rating, .game-links) { animation: none; }
     .dump > details::details-content { transition: none; }
 }
 /* Room above a row that lifts its tiles on hover, inside a section that opens and shuts. */

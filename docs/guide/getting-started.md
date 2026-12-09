@@ -112,10 +112,11 @@ search and sort, then its **Regions**, the region preferences for its games (see
 ### A game's page
 
 A game's page is the game on one platform, whether you have it or not, with its other platforms a click away: tabs at
-the top right, on the line of where you came from, green where you have it. Its cover has what's known of the game
-below it, each value on a line of its own, such as the other names it goes by, its release in each region and links to
-it elsewhere, an entry's first three until **Show more**; then the rest of its series, as a list. Beside them are its
-name, **Play** and **Get**, what it's about, what reviewers gave it, its screenshots and its Roms. Beside **Owned** is how good the best copy you have is: **Verified**,
+the top right, on the line of where you came from, green where you have it. Beside its cover are its name, **Play**
+and **Get**, and what it's about, which fills the room down to the cover's foot and, where it's longer, scrolls
+through itself slowly, fading back to the top at the end; pointing at it or scrolling it stops that for a few
+seconds, and with reduced motion it doesn't move on its own. Below them, the full width, are its reviews, screenshots
+and Roms, and the rest of its series. Beside **Owned** is how good the best copy you have is: **Verified**,
 **Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
 reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
 platform; pointing at a score shows them all. What the page looks up comes in as it's found. Its sections:
@@ -138,16 +139,16 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
 - **Updates** and **DLC**, where a verifier lists some.
-- **More of** its series, under what's known of it: the other games of it, the first five until **Show more**, from Wikipedia, found in the catalogue by their names the first time
-  the page is opened. Only what their rows show is kept.
+- **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
+  the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
   separately** under **Settings → Appearance**, for games that differ by platform.
 - **Wishlist**, to put the game on your wishlist, whatever its region. See
   [Your wishlist](downloads-and-filing.md#your-wishlist).
 - **Ignore**, for a game you never want: getting everything you wish for leaves it out.
-- What it's about, when the metadata plugins know: when it came out, who made it, its genres and series, its age
-  rating, links to it on other sites, reviews and screenshots. See [Metadata](plugins.md#metadata).
+- What it's about, when the metadata plugins know: a description, its age rating, reviews and screenshots. Its
+  release dates, makers, genres and links are looked up too, but not shown for now. See [Metadata](plugins.md#metadata).
 
 **Play** plays a copy in the browser, and **Open in RomM** opens it there: see
 [Playing, covers and apps](playing-and-apps.md).

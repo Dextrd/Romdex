@@ -70,75 +70,9 @@ else
     </div>
     @* The cover with what's known of the game below it; beside them, its name, what can be done with it, what it's about
        and what reviewers gave it. *@
+    <div class="game-content">
     <div class="game-page">
         <Cover Url="@game.Cover" Keep="true" />
-        @* What's known of the game, each entry's first few lines until asked for the rest; then the rest of its series. *@
-        <div class="game-side">
-            @if (info is not null && Facts(info, game.OtherNames) is { Count: > 0 } facts)
-            {
-                <dl class="game-facts">
-                    @foreach (var fact in facts)
-                    {
-                        var label = fact.Label;
-                        var open = _factsOpen.Contains(label);
-                        <dt>@label</dt>
-                        <dd>
-                            <ul class="fact-list">
-                                @foreach (var item in fact.Items.Take(FactLines)) { @FactItem(item) }
-                            </ul>
-                            @if (fact.Items.Count > FactLines)
-                            {
-                                <Collapsible Open="open">
-                                    <ul class="fact-list">
-                                        @foreach (var item in fact.Items.Skip(FactLines)) { @FactItem(item) }
-                                    </ul>
-                                </Collapsible>
-                                <button type="button" class="link-button small fact-more" aria-expanded="@(open ? "true" : "false")"
-                                        @onclick="() => { if (!_factsOpen.Remove(label)) _factsOpen.Add(label); }">
-                                    @(open ? "Show less" : $"Show more ({fact.Items.Count - FactLines})…")
-                                </button>
-                            }
-                        </dd>
-                    }
-                </dl>
-            }
-            else if (loading)
-            {
-                @* Looked up the first time the page is shown, which can take a few seconds. *@
-                <dl class="game-facts" aria-busy="true">
-                    @for (var i = 0; i < 4; i++)
-                    {
-                        <dt><span class="placeholder short"></span></dt>
-                        <dd><span class="placeholder" style="width: @(5 + i * 2)rem"></span></dd>
-                    }
-                </dl>
-            }
-            @if (info is { InSeries.Count: > 0 })
-            {
-                @* The rest of its series that Romdex keeps, on any platform, as a list: the first few until asked for the rest. *@
-                @foreach (var series in info.InSeries)
-                {
-                    var name = series.Name;
-                    var open = _seriesOpen.Contains(name);
-                    <section class="game-series" @key="name">
-                        <h2 class="section">More of @name</h2>
-                        <div class="card series-list">
-                            @foreach (var other in series.Games.Take(SeriesRows)) { @SeriesRow(other, game.Platform) }
-                            @if (series.Games.Count > SeriesRows)
-                            {
-                                <Collapsible Open="open">
-                                    @foreach (var other in series.Games.Skip(SeriesRows)) { @SeriesRow(other, game.Platform) }
-                                </Collapsible>
-                                <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(open ? "true" : "false")"
-                                        @onclick="() => { if (!_seriesOpen.Remove(name)) _seriesOpen.Add(name); }">
-                                    @(open ? "Show less" : $"Show more ({series.Games.Count - SeriesRows})") <span class="chevron down @(open ? "open" : "")"></span>
-                                </button>
-                            }
-                        </div>
-                    </section>
-                }
-            }
-        </div>
         <div class="game-main">
             @{ var rating = info is null ? null : Format.Rating(info.Ratings, Auth.Status?.Appearance?.Ratings ?? RatingBoard.Auto, _language); }
             <div class="game-title">
@@ -250,8 +184,10 @@ else
             else if (info?.Summary is { } summary)
             {
                 @* Its first few lines, and the rest when asked for. *@
-                <div class="game-summary @(_summaryLong != false && !_summaryOpen ? "clamped" : "")">
-                    <div class="game-summary-text" id="game-summary-text" @ref="_summary">
+                @* In the room beside the cover, scrolling down through itself slowly, and back to the top, while it isn't being read
+                   or scrolled by hand (game.js). *@
+                <div class="game-summary">
+                    <div class="game-summary-text" id="game-summary-text" tabindex="0" @ref="_summary">
                         @foreach (var paragraph in summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
                         {
                             <p>@paragraph</p>
@@ -264,112 +200,135 @@ else
                                 From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }
                             </span>
                         }
-                        @if (_summaryLong == true)
-                        {
-                            <button type="button" class="summary-toggle" aria-expanded="@(_summaryOpen ? "true" : "false")" aria-controls="game-summary-text"
-                                    @onclick="() => _summaryOpen = !_summaryOpen">
-                                @(_summaryOpen ? "Show less" : "Show more") <span class="chevron down @(_summaryOpen ? "open" : "")"></span>
-                            </button>
-                        }
                     </div>
                 </div>
             }
 
-            @if (info is { Scores.Count: > 0 })
-            {
-                <section class="game-reviews">
-                    <h2 class="section">
-                        <SectionToggle Open="IsOpen(ReviewsSection)" OnToggle="() => ToggleAsync(ReviewsSection)">Reviews <span class="muted">(@info.Scores.Count)</span></SectionToggle>
-                    </h2>
-                    <Collapsible Open="IsOpen(ReviewsSection)">
-                    @* A row that scrolls sideways, by its arrows or a swipe, fading out where there's more. *@
-                    <Carousel Label="Reviews">
-                        @foreach (var score in info.Scores)
-                        {
-                            var percent = Format.Percent(score.Score);
-                            var logo = Format.ReviewerLogo(score.Reviewer);
-                            <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")" title="@(score.Detail is { } detail ? $"{score.Reviewer}: {detail}" : null)">
-                                @* The reviewer's logo where Romdex has one; its letters where it hasn't, or the logo won't load. *@
-                                @if (logo is not null)
-                                {
-                                    <span class="score-logo" aria-hidden="true">
-                                        <img src="@logo" alt="" onerror="this.parentElement.hidden = true; this.parentElement.nextElementSibling.hidden = false" />
-                                    </span>
-                                }
-                                <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true" hidden="@(logo is not null)">@Format.Monogram(score.Reviewer)</span>
-                                <span class="score-text">
-                                    <span class="score-value">@score.Score</span>
-                                    <span class="score-by small" title="@score.Reviewer">@score.Reviewer</span>
+        </div>
+    </div>
+
+    @* Below the cover and what's beside it, the full width: its reviews, screenshots, roms, and the rest of its series. *@
+    <div class="game-sections">
+        @if (info is { Scores.Count: > 0 })
+        {
+            <section class="game-reviews">
+                <h2 class="section">
+                    <SectionToggle Open="IsOpen(ReviewsSection)" OnToggle="() => ToggleAsync(ReviewsSection)">Reviews <span class="muted">(@info.Scores.Count)</span></SectionToggle>
+                </h2>
+                <Collapsible Open="IsOpen(ReviewsSection)">
+                @* A row that scrolls sideways, by its arrows or a swipe, fading out where there's more. *@
+                <Carousel Label="Reviews">
+                    @foreach (var score in info.Scores)
+                    {
+                        var percent = Format.Percent(score.Score);
+                        var logo = Format.ReviewerLogo(score.Reviewer);
+                        <div class="score @(percent is { } p ? Format.ScoreBadge(p) : "")" title="@(score.Detail is { } detail ? $"{score.Reviewer}: {detail}" : null)">
+                            @* The reviewer's logo where Romdex has one; its letters where it hasn't, or the logo won't load. *@
+                            @if (logo is not null)
+                            {
+                                <span class="score-logo" aria-hidden="true">
+                                    <img src="@logo" alt="" onerror="this.parentElement.hidden = true; this.parentElement.nextElementSibling.hidden = false" />
                                 </span>
+                            }
+                            <span class="score-icon" style="--hue: @Format.Hue(score.Reviewer)" aria-hidden="true" hidden="@(logo is not null)">@Format.Monogram(score.Reviewer)</span>
+                            <span class="score-text">
+                                <span class="score-value">@score.Score</span>
+                                <span class="score-by small" title="@score.Reviewer">@score.Reviewer</span>
+                            </span>
+                        </div>
+                    }
+                </Carousel>
+                </Collapsible>
+            </section>
+        }
+
+        @if (info is { Images.Count: > 0 })
+        {
+            <section class="game-images">
+                <h2 class="section">
+                    <SectionToggle Open="IsOpen(ScreenshotsSection)" OnToggle="() => ToggleAsync(ScreenshotsSection)">Screenshots <span class="muted">(@info.Images.Count)</span></SectionToggle>
+                </h2>
+                <Collapsible Open="IsOpen(ScreenshotsSection)">
+                <Carousel TrackClass="shots" Label="Screenshots">
+                    @foreach (var image in info.Images)
+                    {
+                        <button type="button" class="shot" title="See it bigger" @onclick="() => _viewing = image">
+                            @* One its source no longer has is left out, and the row with it when none are left. *@
+                            <img src="@image.Url" alt="@ImageName(image)" loading="lazy" onerror="this.closest('.shot').hidden = true" />
+                            @* Only a label that says something: a title screen, not every screenshot. *@
+                            @if (image.Kind != "screenshot")
+                            {
+                                <span class="shot-label small">@ImageName(image)</span>
+                            }
+                        </button>
+                    }
+                </Carousel>
+                <p class="muted small">From @string.Join(", ", info.Images.Select(i => i.Source).Distinct())</p>
+                </Collapsible>
+            </section>
+        }
+
+        @{ var listed = roms.Where(r => !r.Earlier).ToList();
+        var earlier = roms.Where(r => r.Earlier).ToList(); }
+        <h2 class="section">
+            <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
+                Roms <span class="muted">(@listed.Count)</span>
+            </SectionToggle>
+        </h2>
+        <Collapsible Open="IsOpen(RomsSection)">
+            @if (roms.Count == 0)
+            {
+                <div class="empty card">The catalogue doesn't say where it came out on @game.PlatformName, and no verifier lists a dump of it.</div>
+            }
+            else
+            {
+                <div class="card dumps">
+                    @foreach (var rom in listed) { @Rom(game, rom) }
+                    @if (earlier.Count > 0)
+                    {
+                        <Collapsible Open="_showEarlier">
+                            @foreach (var rom in earlier) { @Rom(game, rom) }
+                        </Collapsible>
+                    }
+                    @if (earlier.Count > 0)
+                    {
+                        @* Earlier revisions of those listed, and demos, betas, prototypes and the like. *@
+                        <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showEarlier ? "true" : "false")" @onclick="() => _showEarlier = !_showEarlier"
+                                title="Earlier revisions, and demos, betas, prototypes and the like">
+                            @(_showEarlier ? "Show less" : $"Show more ({earlier.Count})") <span class="chevron down @(_showEarlier ? "open" : "")"></span>
+                        </button>
+                    }
+                </div>
+            }
+        </Collapsible>
+        @AddOns(game, "Updates", updates)
+        @AddOns(game, "DLC", dlc)
+
+        @if (info is { InSeries.Count: > 0 })
+        {
+            @* The rest of its series that Romdex keeps, on any platform. *@
+            @foreach (var series in info.InSeries)
+            {
+                <section class="game-series">
+                    <h2 class="section">More of @series.Name</h2>
+                    <Carousel @key="series.Name" TrackClass="series-track" Label="@($"Games in {series.Name}")">
+                        @foreach (var other in series.Games)
+                        {
+                            var owned = other.Have is { Count: > 0 };
+                            <div class="tile-wrap" @key="other.Id">
+                                <a class="tile game-tile @(owned ? "owned" : "missing")" href="@SeriesHref(other, game.Platform)"
+                                   title="@($"{other.Name} · {(owned ? "In your library" : "Not in your library")}")">
+                                    <Cover Url="@other.Cover" />
+                                    <div class="tile-name"><span class="tile-name-text">@other.Name</span></div>
+                                    <div class="small tile-sub">@string.Join(" · ", other.Platforms.Take(4))@(other.Platforms.Count > 4 ? "…" : "")</div>
+                                </a>
                             </div>
                         }
                     </Carousel>
-                    </Collapsible>
                 </section>
             }
-
-            @if (info is { Images.Count: > 0 })
-            {
-                <section class="game-images">
-                    <h2 class="section">
-                        <SectionToggle Open="IsOpen(ScreenshotsSection)" OnToggle="() => ToggleAsync(ScreenshotsSection)">Screenshots <span class="muted">(@info.Images.Count)</span></SectionToggle>
-                    </h2>
-                    <Collapsible Open="IsOpen(ScreenshotsSection)">
-                    <Carousel TrackClass="shots" Label="Screenshots">
-                        @foreach (var image in info.Images)
-                        {
-                            <button type="button" class="shot" title="See it bigger" @onclick="() => _viewing = image">
-                                @* One its source no longer has is left out, and the row with it when none are left. *@
-                                <img src="@image.Url" alt="@ImageName(image)" loading="lazy" onerror="this.closest('.shot').hidden = true" />
-                                @* Only a label that says something: a title screen, not every screenshot. *@
-                                @if (image.Kind != "screenshot")
-                                {
-                                    <span class="shot-label small">@ImageName(image)</span>
-                                }
-                            </button>
-                        }
-                    </Carousel>
-                    <p class="muted small">From @string.Join(", ", info.Images.Select(i => i.Source).Distinct())</p>
-                    </Collapsible>
-                </section>
-            }
-
-            @{ var listed = roms.Where(r => !r.Earlier).ToList();
-            var earlier = roms.Where(r => r.Earlier).ToList(); }
-            <h2 class="section">
-                <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
-                    Roms <span class="muted">(@listed.Count)</span>
-                </SectionToggle>
-            </h2>
-            <Collapsible Open="IsOpen(RomsSection)">
-                @if (roms.Count == 0)
-                {
-                    <div class="empty card">The catalogue doesn't say where it came out on @game.PlatformName, and no verifier lists a dump of it.</div>
-                }
-                else
-                {
-                    <div class="card dumps">
-                        @foreach (var rom in listed) { @Rom(game, rom) }
-                        @if (earlier.Count > 0)
-                        {
-                            <Collapsible Open="_showEarlier">
-                                @foreach (var rom in earlier) { @Rom(game, rom) }
-                            </Collapsible>
-                        }
-                        @if (earlier.Count > 0)
-                        {
-                            @* Earlier revisions of those listed, and demos, betas, prototypes and the like. *@
-                            <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showEarlier ? "true" : "false")" @onclick="() => _showEarlier = !_showEarlier"
-                                    title="Earlier revisions, and demos, betas, prototypes and the like">
-                                @(_showEarlier ? "Show less" : $"Show more ({earlier.Count})") <span class="chevron down @(_showEarlier ? "open" : "")"></span>
-                            </button>
-                        }
-                    </div>
-                }
-            </Collapsible>
-            @AddOns(game, "Updates", updates)
-            @AddOns(game, "DLC", dlc)
-        </div>
+        }
+    </div>
     </div>
 
     @if (_viewing is { } viewing)
@@ -405,14 +364,11 @@ else
     private readonly CancellationTokenSource _gone = new();
     private ElementReference _summary;
     private ElementReference _lightbox;
-    private bool? _summaryLong;
-    private bool _summaryOpen;
+    // The summary the description last started scrolling through.
+    private string? _scrolling;
     private Screenshot? _viewing;
     private bool _focusViewing;
     private bool _showEarlier;
-    // The sidebar's entries and series lists opened past their first few lines.
-    private readonly HashSet<string> _factsOpen = [], _seriesOpen = [];
-    private const int FactLines = 3, SeriesRows = 5;
 
     // The browser's language, for whose age ratings to show by default; the same for the whole visit.
     private static string? _language;
@@ -434,7 +390,7 @@ else
         (_game, _notFound, _error, _actionError, _showEarlier) = (null, false, null, null, false);
         if (!sameGame)
         {
-            (_info, _summaryLong, _summaryOpen) = (null, null, false);
+            _info = null;
         }
         _viewing = null;
         _opening.Clear();
@@ -499,8 +455,6 @@ else
                     return;
                 if (!(keepBefore && _info is not null && info is { Loading: true }))
                 {
-                    if (info?.Summary != _info?.Summary)
-                        _summaryLong = null;
                     _info = info;
                     await InvokeAsync(StateHasChanged);
                 }
@@ -530,12 +484,11 @@ else
         }
         else if (_viewing is null)
             _focusViewing = false;
-        // Only a summary longer than its first few lines can be shown in full.
-        if (_info?.Summary is not null && _summaryLong is null)
+        // A new summary scrolls through itself from the top.
+        if (_info?.Summary is { } summary && summary != _scrolling)
         {
-            _summaryLong = await Js.InvokeAsync<bool>("romdexGame.overflows", _summary);
-            if (_summaryLong == true)
-                StateHasChanged();
+            _scrolling = summary;
+            await Js.InvokeVoidAsync("romdexGame.autoScroll", _summary);
         }
     }
 
@@ -866,68 +819,6 @@ else
     };
 
     private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
-
-    // One line of an entry in the sidebar: a value, what it's for (a release's region) and where it links to.
-    private sealed record Fact(string Label, IReadOnlyList<FactLine> Items);
-    private sealed record FactLine(string Text, string? Tag = null, string? Url = null);
-
-    // What's known about the game, each value on a line of its own, in the order people look for them.
-    private static List<Fact> Facts(GameInfo info, IReadOnlyList<string> otherNames)
-    {
-        var facts = new List<Fact>();
-        void Add(string one, string many, IReadOnlyList<string> values)
-        {
-            if (values.Count > 0)
-                facts.Add(new(values.Count == 1 ? one : many, values.Select(v => new FactLine(Capitalised(v))).ToList()));
-        }
-        if (info.Released.Count > 0)
-            facts.Add(new("Released", info.Released.Select(r => new FactLine(Format.ReleaseDate(r.Date),
-                r.Region is null && r.Platform is null ? null : string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>()))).ToList()));
-        if (otherNames.Count > 0)
-            facts.Add(new("Also known as", otherNames.Select(n => new FactLine(n)).ToList()));
-        Add("Developer", "Developers", info.Developers);
-        Add("Publisher", "Publishers", info.Publishers);
-        Add("Genre", "Genres", info.Genres);
-        Add("Mode", "Modes", info.Modes);
-        Add("Series", "Series", info.Series);
-        foreach (var credit in info.Credits)
-            Add(credit.Role, credit.Role + "s", credit.Names);
-        if (info.Links.Count > 0)
-            facts.Add(new(info.Links.Count == 1 ? "Link" : "Links", info.Links.Select(l => new FactLine(l.Site, Url: l.Url)).ToList()));
-        return facts;
-    }
-
-    private static RenderFragment FactItem(FactLine line) => __builder =>
-    {
-        <li>
-            @if (line.Url is { } url)
-            {
-                <a href="@url" target="_blank" rel="noopener noreferrer">@line.Text</a>
-            }
-            else
-            {
-                <span>@line.Text</span>
-            }
-            @if (line.Tag is { } tag)
-            {
-                <span class="fact-tag">@tag</span>
-            }
-        </li>
-    };
-
-    // A game of the series as a line of a list: its cover, its name and its platforms, faded where you don't have it.
-    private static RenderFragment SeriesRow(CatalogueGameResult other, string platform) => __builder =>
-    {
-        var owned = other.Have is { Count: > 0 };
-        <a class="series-row @(owned ? "owned" : "missing")" href="@SeriesHref(other, platform)" @key="other.Id"
-           title="@($"{other.Name} · {(owned ? "In your library" : "Not in your library")}")">
-            <Cover Url="@other.Cover" />
-            <span class="series-row-text">
-                <span class="series-row-name">@other.Name</span>
-                <span class="small muted series-row-sub">@string.Join(" · ", other.Platforms.Take(4))@(other.Platforms.Count > 4 ? "…" : "")</span>
-            </span>
-        </a>
-    };
 
     private static string? FirstYear(CatalogueGamePage game) =>
         game.Releases.Where(r => r.Date is not null).Select(r => r.Date!).Order(StringComparer.Ordinal).FirstOrDefault()?[..4];
