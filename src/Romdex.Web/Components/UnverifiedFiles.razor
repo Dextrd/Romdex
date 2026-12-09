@@ -2,6 +2,7 @@
 @inject AuthState Auth
 @inject RequestTracker Tracker
 @inject Notices Notices
+@inject Preferences Prefs
 
 @*
     Review's Unverified tab: files matched to their game whose hashes no verifier knows, such as a hack, a translation, a
@@ -10,11 +11,19 @@
     it is, so it counts as verified everywhere; Defer takes it off the list. What was marked as verified is listed below,
     to undo.
 *@
-<div class="library-bar review-bar">
-    <div class="toolbar one-line">
-        <input class="filter" type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
-    </div>
-</div>
+<FilterBar Class="review-bar" Filter="@_filter" FilterChanged="f => _filter = f" Hint="Filter by file, path or game" Sorts="SortOptions" Sort="@_sort"
+           Descending="_descending" OnSort="SortAsync" OnReverse="ReverseAsync">
+    @if (Shown.Count > 0)
+    {
+        var all = Shown.Count == _page!.Items.Count;
+        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Label="@(all ? "Replace all" : "Replace these")"
+                    Title="@($"Replace {(all ? "every one" : "every one the filter shows")} a verifier has a copy of in its region: fetch it, and delete the old one once it's in")"
+                    Disabled="@(_busy || !Shown.Any(Replaceable))" OnClick="() => _bulk = Bulk.Replace" />
+        <IconButton Icon="defer" Requires="@UserPermissions.Review" Label="@(all ? "Defer all" : "Defer these")"
+                    Title="@($"Defer {(all ? "every one here" : "every one the filter shows")}: keep them as they are, off this list")"
+                    Disabled="_busy" OnClick="() => _bulk = Bulk.Defer" />
+    }
+</FilterBar>
 
 @if (_page is null)
 {
@@ -26,7 +35,11 @@ else
     {
         <div class="empty card">Every file matched to a game is one a verifier knows, or one you marked as verified.</div>
     }
-    @foreach (var file in _page.Items.Where(f => Matches(f.Path, f.Game.Name)))
+    else if (Shown.Count == 0)
+    {
+        <div class="empty card">None matches the filter.</div>
+    }
+    @foreach (var file in Shown)
     {
         var game = file.Game;
         <div class="card review-item matching" @key="file.FileId">
@@ -106,6 +119,27 @@ else
     }
 }
 
+@if (_bulk is { } bulk)
+{
+    var count = bulk == Bulk.Replace ? Shown.Count(Replaceable) : Shown.Count;
+    <Dialog Title="@($"{(bulk == Bulk.Replace ? "Replace" : "Defer")} {count:N0} {(count == 1 ? "file" : "files")}?")" OnClose="() => _bulk = null">
+        <p>
+            @if (bulk == Bulk.Replace)
+            {
+                <text>A verifier's copy of each is fetched, in the same region, and the old file is deleted once it's in and verifies. Those no verifier has a copy of stay as they are.</text>
+            }
+            else
+            {
+                <text>They're kept as they are, off this list. Put any back from Matching's Deferred list.</text>
+            }
+        </p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _bulk = null">Cancel</button>
+            <button class="primary" disabled="@(_busy || count == 0)" @onclick="() => BulkAsync(bulk)">@(bulk == Bulk.Replace ? "Replace" : "Defer")</button>
+        </div>
+    </Dialog>
+}
+
 @if (_verifying is { } verifying)
 {
     <Dialog Title="@($"Mark {System.IO.Path.GetFileName(verifying.Path)} as verified?")" OnClose="() => _verifying = null">
@@ -131,7 +165,104 @@ else
     private UnverifiedFile? _verifying;
     private readonly HashSet<Guid> _fetching = [];
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    private enum Bulk { Replace, Defer }
+
+    private static readonly IReadOnlyList<(string Key, string Label)> SortOptions = [("name", "File"), ("game", "Game"), ("platform", "Platform")];
+
+    private string _sort = "name";
+    private bool _descending;
+    private Bulk? _bulk;
+
+    // The files the filter shows, sorted.
+    private IReadOnlyList<UnverifiedFile> Shown
+    {
+        get
+        {
+            if (_page is null)
+                return [];
+            var shown = _page.Items.Where(f => Matches(f.Path, f.Game.Name, f.Game.Platform));
+            var sorted = _sort switch
+            {
+                "game" => shown.OrderBy(f => f.Game.Name, StringComparer.OrdinalIgnoreCase),
+                "platform" => shown.OrderBy(f => f.Game.Platform, StringComparer.OrdinalIgnoreCase),
+                _ => shown.OrderBy(f => System.IO.Path.GetFileName(f.Path), StringComparer.OrdinalIgnoreCase),
+            };
+            var list = sorted.ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            if (_descending)
+                list.Reverse();
+            return list;
+        }
+    }
+
+    private bool Replaceable(UnverifiedFile file) => file.Replacement is not null && !_fetching.Contains(file.FileId);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _sort = await Prefs.GetAsync("review.unverified.sort", "name");
+        _descending = await Prefs.GetAsync("review.unverified.descending", false);
+        await LoadAsync();
+    }
+
+    private async Task SortAsync(string sort)
+    {
+        _sort = sort;
+        await Prefs.SetAsync("review.unverified.sort", sort);
+    }
+
+    private async Task ReverseAsync()
+    {
+        _descending = !_descending;
+        await Prefs.SetAsync("review.unverified.descending", _descending);
+    }
+
+    private async Task BulkAsync(Bulk bulk)
+    {
+        var files = bulk == Bulk.Replace ? Shown.Where(Replaceable).ToList() : Shown.ToList();
+        _busy = true;
+        _bulk = null;
+        var done = 0;
+        string? failed = null;
+        try
+        {
+            foreach (var file in files)
+            {
+                try
+                {
+                    if (bulk == Bulk.Replace)
+                    {
+                        _fetching.Add(file.FileId);
+                        var fetch = await Api.GetEditionAsync(file.Game.EditionId, dumpId: file.Replacement!.Id, replaces: [file.FileId]);
+                        Tracker.Asked(file.Replacement.Name, fetch, System.IO.Path.GetFileName(file.Path));
+                        if (fetch.Download is null)
+                        {
+                            _fetching.Remove(file.FileId);
+                            failed ??= $"{file.Game.Name}: {string.Join(" ", fetch.Problems)}";
+                            continue;
+                        }
+                    }
+                    else
+                        await Api.DeferFileAsync(file.FileId);
+                    done++;
+                }
+                catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+                {
+                    _fetching.Remove(file.FileId);
+                    failed ??= $"{file.Game.Name}: {e.Message}";
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+        var past = bulk == Bulk.Replace ? "being fetched to replace what you have" : "deferred";
+        Say(failed is null ? $"{done:N0} {(done == 1 ? "is" : "are")} {past}" : $"{done:N0} of {files.Count:N0} {past}; not the rest, such as {failed}", error: failed is not null);
+        if (bulk == Bulk.Defer)
+        {
+            await LoadAsync();
+            await OnChanged.InvokeAsync();
+        }
+    }
 
     private async Task LoadAsync()
     {

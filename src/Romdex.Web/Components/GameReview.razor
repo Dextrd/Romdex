@@ -1,6 +1,7 @@
 @inject RomdexClient Api
 @inject AuthState Auth
 @inject Notices Notices
+@inject Preferences Prefs
 
 @*
     Review's Matching tab, as Melodex's is: one list of files whose game is in doubt, each beside the game it most likely
@@ -9,13 +10,25 @@
     the game they say. Accept the suggestion, or search the catalogue; either asks which region it is, the one the file's
     name or hashes say first. A match made here is never changed by Romdex.
 *@
-<div class="toolbar">
-    <span class="spacer"></span>
+<FilterBar Class="review-bar" Filter="@_filter" FilterChanged="f => _filter = f" Hint="Filter by file, path, platform or game" Sorts="SortOptions" Sort="@_sort"
+           Descending="_descending" OnSort="SortAsync" OnReverse="ReverseAsync">
+    @if (MayReview && Shown.Count > 0)
+    {
+        var all = Shown.Count == (_page?.Items.Count ?? 0);
+        <IconButton Icon="approve" Primary="true" Label="@(all ? "Accept all" : "Accept these")" Disabled="@(_busy || Shown.All(f => Acceptable(f) is null))"
+                    Title="@($"Accept the suggestion for {(all ? "every one" : "every one the filter shows")} that has one, in the region its name says")"
+                    OnClick="() => _bulk = Bulk.Accept" />
+        <IconButton Icon="defer" Label="@(all ? "Defer all" : "Defer these")" Disabled="_busy"
+                    Title="@($"Defer {(all ? "every one here" : "every one the filter shows")}: each scan still matches them")" OnClick="() => _bulk = Bulk.Defer" />
+        <IconButton Icon="hide" Label="@(all ? "Hide all" : "Hide these")" Disabled="@(_busy || Shown.All(f => f.Linked is not null))"
+                    Title="@($"Hide {(all ? "every one here" : "every one the filter shows")} not linked to a game: not games, such as system software or homebrew")"
+                    OnClick="() => _bulk = Bulk.Hide" />
+    }
     @if (Auth.May(UserPermissions.Scan))
     {
         <IconButton Icon="retry" Label="Match again" Title="Match files no game was found for again, asking the catalogue about their names now, and check every match by its hashes" OnClick="IdentifyAsync" />
     }
-</div>
+</FilterBar>
 
 @if (_summary is { } summary)
 {
@@ -33,9 +46,13 @@ else if (_page.Items.Count == 0)
 {
     <div class="empty card">Every file is matched to its game, and no file's hashes say it's another.</div>
 }
+else if (Shown.Count == 0)
+{
+    <div class="empty card">None matches the filter.</div>
+}
 else
 {
-    @foreach (var file in _page.Items)
+    @foreach (var file in Shown)
     {
         <div class="card review-item matching" @key="file.FileId">
             <div>
@@ -94,6 +111,32 @@ else
     {
         <p class="muted small">Showing @_page.Items.Count.ToString("N0") of @_page.Total.ToString("N0").</p>
     }
+}
+
+@if (_bulk is { } bulk)
+{
+    var count = bulk switch { Bulk.Accept => Shown.Count(f => Acceptable(f) is not null), Bulk.Hide => Shown.Count(f => f.Linked is null), _ => Shown.Count };
+    var verb = bulk switch { Bulk.Accept => "Accept", Bulk.Hide => "Hide", _ => "Defer" };
+    <Dialog Title="@($"{verb} {count:N0} {(count == 1 ? "file" : "files")}?")" OnClose="() => _bulk = null">
+        <p>
+            @switch (bulk)
+            {
+                case Bulk.Accept:
+                    <text>Each is matched to the game suggested for it, in the region its name says, or the one region the game came out in; with neither, without a region. Romdex never changes a match made here.</text>
+                    break;
+                case Bulk.Hide:
+                    <text>They're taken off this list as not games. Put any back from the Hidden list below.</text>
+                    break;
+                default:
+                    <text>They're taken off this list; each scan still matches them. Put any back from the Deferred list below.</text>
+                    break;
+            }
+        </p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _bulk = null">Cancel</button>
+            <button class="primary" disabled="@(_busy || count == 0)" @onclick="() => BulkAsync(bulk)">@verb</button>
+        </div>
+    </Dialog>
 }
 
 @if (_linking is { } linking)
@@ -215,12 +258,121 @@ else
     private int _search;
     private GameReviewFile? _searchedFor;
 
+    private enum Bulk { Accept, Defer, Hide }
+
+    private static readonly IReadOnlyList<(string Key, string Label)> SortOptions =
+        [("name", "File"), ("game", "Suggestion"), ("confidence", "How sure"), ("platform", "Platform")];
+
+    private string _filter = "", _sort = "name";
+    private bool _descending;
+    private Bulk? _bulk;
+
     private bool MayReview => Auth.May(UserPermissions.Review);
+
+    // The files the filter shows, sorted.
+    private IReadOnlyList<GameReviewFile> Shown
+    {
+        get
+        {
+            if (_page is null)
+                return [];
+            var words = _filter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var shown = _page.Items.Where(f => words.All(w =>
+                f.Path.Contains(w, StringComparison.OrdinalIgnoreCase) || f.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                || (PlatformOf(f)?.Contains(w, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (f.Suggestion?.Name.Contains(w, StringComparison.OrdinalIgnoreCase) ?? false)));
+            IOrderedEnumerable<GameReviewFile> sorted = _sort switch
+            {
+                "game" => shown.OrderBy(f => f.Suggestion?.Name ?? "\uffff", StringComparer.OrdinalIgnoreCase),
+                "confidence" => shown.OrderByDescending(f => f.Suggestion?.Confidence ?? -1),
+                "platform" => shown.OrderBy(f => PlatformOf(f) ?? "\uffff", StringComparer.OrdinalIgnoreCase),
+                _ => shown.OrderBy(f => System.IO.Path.GetFileName(f.Path), StringComparer.OrdinalIgnoreCase),
+            };
+            var list = sorted.ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            if (_descending)
+                list.Reverse();
+            return list;
+        }
+    }
+
+    // What accepting a file's suggestion links it as, without asking: its platform, and the region its name says, or the
+    // one the game came out in. Null when there's nothing to accept.
+    private static (string CatalogueId, string Platform, string? Region)? Acceptable(GameReviewFile file) =>
+        file.Suggestion is { } s && PlatformOf(file) is { } platform
+            ? (s.CatalogueId, platform, file.Regions.Count > 0 ? string.Join(',', file.Regions) : s.Regions.Distinct().Count() == 1 ? s.Regions[0] : null)
+            : null;
+
+    private async Task SortAsync(string sort)
+    {
+        _sort = sort;
+        await Prefs.SetAsync("review.matching.sort", sort);
+    }
+
+    private async Task ReverseAsync()
+    {
+        _descending = !_descending;
+        await Prefs.SetAsync("review.matching.descending", _descending);
+    }
+
+    private async Task BulkAsync(Bulk bulk)
+    {
+        var files = bulk switch
+        {
+            Bulk.Accept => Shown.Where(f => Acceptable(f) is not null).ToList(),
+            Bulk.Hide => Shown.Where(f => f.Linked is null).ToList(),
+            _ => Shown.ToList(),
+        };
+        _busy = true;
+        var done = 0;
+        string? failed = null;
+        try
+        {
+            foreach (var file in files)
+            {
+                try
+                {
+                    switch (bulk)
+                    {
+                        case Bulk.Accept:
+                            var (id, platform, region) = Acceptable(file)!.Value;
+                            await Api.LinkFileGameAsync(file.FileId, new LinkFileRequest(id, platform, region));
+                            break;
+                        case Bulk.Hide:
+                            await Api.HideFileAsync(file.FileId);
+                            break;
+                        default:
+                            await Api.DeferFileAsync(file.FileId);
+                            break;
+                    }
+                    done++;
+                }
+                catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+                {
+                    failed ??= $"{System.IO.Path.GetFileName(file.Path)}: {e.Message}";
+                }
+            }
+        }
+        finally
+        {
+            _busy = false;
+            _bulk = null;
+        }
+        var past = bulk switch { Bulk.Accept => "matched", Bulk.Hide => "hidden", _ => "deferred" };
+        Say(failed is null ? $"{done:N0} {(done == 1 ? "file is" : "files are")} {past}"
+            : $"{done:N0} of {files.Count:N0} {past}; couldn't do the rest, such as {failed}", error: failed is not null);
+        await LoadAsync();
+        await OnChanged.InvokeAsync();
+    }
 
     // The file's platform: as its folders or DAT say, else its match's.
     private static string? PlatformOf(GameReviewFile file) => file.Platform ?? file.Linked?.Platform;
 
-    protected override Task OnInitializedAsync() => LoadAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        _sort = await Prefs.GetAsync("review.matching.sort", "name");
+        _descending = await Prefs.GetAsync("review.matching.descending", false);
+        await LoadAsync();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

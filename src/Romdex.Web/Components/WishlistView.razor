@@ -12,18 +12,17 @@
     can fetch it, or taken off; all of them at once with Get them all, by hand or on a schedule. What the library has
     now isn't on it.
 *@
-<div class="toolbar">
-    <input class="filter" type="search" placeholder="Filter by game or platform" aria-label="Filter" @bind="_filter" @bind:event="oninput" />
+<FilterBar Filter="@_filter" FilterChanged="f => _filter = f" Hint="Filter by game or platform" Spacer="false">
     <SortMenu Options="SortOptions" Value="@_sort" Descending="_descending" DirectionHint="@DirectionHint"
               OnChange="@(key => SortAsync(key, key == "newest"))" OnReverse="() => SortAsync(_sort, !_descending)" />
     @if (_error is not null) { <span class="error small" title="@_error">@_error</span> }
     <span class="spacer"></span>
     @if (Wishlist.CanFetch && Wishlist.Loaded && Shown.Count > 0)
     {
-        <IconButton Icon="get" Requires="@UserPermissions.Download" Label="Get them all" Disabled="_getting"
+        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Label="Get them all" Disabled="_getting"
                     Title="Ask for everything on your wishlist, as Get does for each" OnClick="GetAllAsync" />
     }
-</div>
+</FilterBar>
 <p class="muted small">
     Games you'd like, kept until your library has them in the region you wished for, or any when you didn't say.
     @if (!Wishlist.CanFetch) { <span>Nothing can fetch them now: turn on a retriever that searches in <a href="settings/plugins">Plugins</a> to get them.</span> }

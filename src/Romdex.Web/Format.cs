@@ -97,7 +97,8 @@ public static class Format
 
     /// <summary>
     /// A review score out of 100, where it can be read as one: <c>88/100</c>, <c>8.5/10</c>, <c>32/40</c>, <c>4/5</c>,
-    /// <c>80%</c>; several, as one reviewer's of several versions, are averaged. Null for one like <c>A-</c>.
+    /// <c>80%</c>; several, as one reviewer's of several versions, are averaged; or a letter grade, such as <c>A-</c>.
+    /// Null for one that's neither.
     /// </summary>
     public static double? Percent(string score)
     {
@@ -105,7 +106,22 @@ public static class Format
         var values = parts.Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
                                        / (m.Groups[3].Success ? 100 : double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)))
             .Where(v => v is >= 0 and <= 1).ToList();
-        return values.Count == 0 ? null : values.Average() * 100;
+        return values.Count == 0 ? Grade(score) : values.Average() * 100;
+    }
+
+    // A letter grade, such as B+ or A−, as Metacritic converts them: A+ and A are 100, then each step down 8⅓ less, to F at 0.
+    private static double? Grade(string score)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(score.Trim(), @"^(?:Grade:?\s*)?([A-DF])\s*([+\-\u2212\u2013]?)$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success)
+            return null;
+        var letter = char.ToUpperInvariant(match.Groups[1].Value[0]);
+        if (letter == 'F')
+            return 0;
+        // A, B, C and D, each with its plus and minus: A+ and A at the top.
+        var step = (letter - 'A') * 3 + (match.Groups[2].Value switch { "+" => 0, "" => 1, _ => 2 });
+        return Math.Max(0, 100 - Math.Max(0, step - 1) * 100.0 / 12);
     }
 
     /// <summary>How a score is coloured: green for a good one, amber for a middling one, red for a poor one.</summary>

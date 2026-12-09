@@ -1,0 +1,84 @@
+@*
+    The bar over a list, as Melodex's Library and Review have: what's before the filter (such as how it's laid out), a box
+    to filter it, how it's sorted, and then the rest, such as the buttons that act on every one shown, at the right. On
+    one line where there's room: the filter box gives way first, to a button that opens it below.
+*@
+<div class="library-bar @Class">
+    <div class="toolbar one-line">
+        @Leading
+        <input class="filter" type="search" placeholder="@Hint" aria-label="@Hint" value="@Filter" @oninput="ChangedAsync" />
+        <button class="icon-button filter-toggle @(_open || Filter.Trim().Length > 0 ? "on" : "")" type="button" title="@Hint" aria-label="@Hint"
+                aria-expanded="@(_open ? "true" : "false")" @onclick="ToggleAsync">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+        </button>
+        @if (Sorts.Count > 0)
+        {
+            <SortMenu Options="Sorts" Value="@Sort" Descending="Descending" DirectionHint="@(DirectionHint ?? (Descending ? "Reversed: click to put it back" : "Click to reverse"))"
+                      OnChange="OnSort" OnReverse="OnReverse" />
+        }
+        @if (Spacer)
+        {
+            <span class="spacer"></span>
+        }
+        @ChildContent
+    </div>
+    @if (_open)
+    {
+        <div class="filter-drop">
+            <input type="search" placeholder="@Hint" aria-label="@Hint" value="@Filter" @oninput="ChangedAsync" @ref="_drop" />
+        </div>
+    }
+</div>
+
+@code {
+    /// <summary>What the list is filtered by.</summary>
+    [Parameter] public string Filter { get; set; } = "";
+
+    [Parameter] public EventCallback<string> FilterChanged { get; set; }
+
+    /// <summary>What the filter box says it filters by.</summary>
+    [Parameter] public string Hint { get; set; } = "Filter by name or path";
+
+    /// <summary>The ways the list can be sorted; none for a list that can't be.</summary>
+    [Parameter] public IReadOnlyList<(string Key, string Label)> Sorts { get; set; } = [];
+
+    [Parameter] public string Sort { get; set; } = "";
+
+    [Parameter] public bool Descending { get; set; }
+
+    [Parameter] public string? DirectionHint { get; set; }
+
+    [Parameter] public EventCallback<string> OnSort { get; set; }
+
+    [Parameter] public EventCallback OnReverse { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>What's before the filter, such as how the list is laid out.</summary>
+    [Parameter] public RenderFragment? Leading { get; set; }
+
+    /// <summary>Whether what follows is pushed to the right.</summary>
+    [Parameter] public bool Spacer { get; set; } = true;
+
+    /// <summary>What follows: such as the buttons that act on every one shown.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool _open, _focus;
+    private ElementReference _drop;
+
+    private Task ChangedAsync(ChangeEventArgs e) => FilterChanged.InvokeAsync(e.Value?.ToString() ?? "");
+
+    private void ToggleAsync()
+    {
+        _open = !_open;
+        _focus = _open;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus)
+            return;
+        _focus = false;
+        await _drop.FocusAsync();
+    }
+}

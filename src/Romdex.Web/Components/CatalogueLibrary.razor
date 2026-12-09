@@ -11,20 +11,20 @@
 *@
 @if (View == "games")
 {
-    <div class="library-bar">
-        <div class="toolbar one-line">
-            <input class="filter" type="search" placeholder="Search games" aria-label="Search games" value="@_query" @oninput="SearchAsync" />
+    @* As Melodex's browse bar: how it's laid out where Melodex picks artists, albums or tracks, then the filter. *@
+    <FilterBar Filter="@_query" FilterChanged="SearchAsync" Hint="Filter by game or platform" Spacer="false">
+        <Leading><LayoutToggle Value="@_layout" OnChange="l => _layout = l" /></Leading>
+        <ChildContent>
+            <IconButton Icon="@(_starred ? "starred" : "star")" On="_starred"
+                        Title="@(_starred ? "Show every game, starred or not" : "Only the games you starred")" OnClick="StarredAsync" />
             <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
                       OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
-            <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
-            <IconButton Icon="@(_starred ? "starred" : "star")" On="_starred" Label="Starred"
-                        Title="@(_starred ? "Show every game" : "Only the games you starred")" OnClick="StarredAsync" />
             @if (_page is { Total: > 0 } shown)
             {
                 <span class="muted small count">@Format.Count(shown.Total, "game", "games")</span>
             }
-        </div>
-    </div>
+        </ChildContent>
+    </FilterBar>
     @if (_page is null)
     {
         <Loading />
@@ -55,21 +55,28 @@ else if (_platforms.Count == 0)
 }
 else
 {
-    <div class="toolbar">
-        <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
-                  OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
-        <LayoutToggle Value="@_layout" OnChange="l => _layout = l" />
-        @if (_status is not null)
-        {
-            <span class="muted small">
-                @Format.Count(_status.Files, "file", "files"), @Format.Size(_status.Bytes)@(_status.ScannedAt is { } at ? $", scanned {Format.Ago(at)}" : ", not scanned yet")
-                @if (_status.ToReview > 0)
-                {
-                    <span> · <a href="review">@_status.ToReview.ToString("N0") to review</a></span>
-                }
-            </span>
-        }
-    </div>
+    <FilterBar Filter="@_platformFilter" FilterChanged="f => _platformFilter = f" Hint="Filter by platform" Spacer="false">
+        <Leading><LayoutToggle Value="@_layout" OnChange="l => _layout = l" /></Leading>
+        <ChildContent>
+            <SortMenu Options="SortMenuOptions" Value="@CurrentSort.Key" Descending="_descending" DirectionHint="@DirectionHint"
+                      OnChange="key => SortAsync(key, null)" OnReverse="() => SortAsync(CurrentSort.Key, !_descending)" />
+            <span class="muted small count">@Format.Count(SortedPlatforms.Count(), "platform", "platforms")</span>
+        </ChildContent>
+    </FilterBar>
+    @if (_status is not null)
+    {
+        <p class="muted small">
+            @Format.Count(_status.Files, "file", "files"), @Format.Size(_status.Bytes)@(_status.ScannedAt is { } at ? $", scanned {Format.Ago(at)}" : ", not scanned yet")
+            @if (_status.ToReview > 0)
+            {
+                <span> · <a href="review">@_status.ToReview.ToString("N0") to review</a></span>
+            }
+        </p>
+    }
+    @if (!SortedPlatforms.Any())
+    {
+        <div class="empty card">Nothing matches.</div>
+    }
     @if (_layout == GameLayout.Grid)
     {
         @* Each platform with libretro's drawing of its console, as Melodex shows each artist with a picture. *@
@@ -150,6 +157,7 @@ else
     private List<LibraryEdition> _editions = [];
     private LibraryStatus? _status;
     private string _query = "";
+    private string _platformFilter = "";
     private int _search;
     private string _layout = GameLayout.Grid;
     private string _sort = "name";
@@ -176,7 +184,9 @@ else
         get
         {
             var text = StringComparer.CurrentCultureIgnoreCase;
-            var all = _platforms ?? [];
+            var words = _platformFilter.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            var all = (_platforms ?? []).Where(p => words.All(w => p.Name.Contains(w, StringComparison.CurrentCultureIgnoreCase)
+                || p.Key.Contains(w, StringComparison.CurrentCultureIgnoreCase)));
             var ordered = CurrentSort.Key switch
             {
                 "games" => _descending ? all.OrderByDescending(p => p.Games) : all.OrderBy(p => p.Games),
@@ -247,9 +257,9 @@ else
             await LoadEditionsAsync(PageSize);
     }
 
-    private async Task SearchAsync(ChangeEventArgs e)
+    private async Task SearchAsync(string query)
     {
-        _query = e.Value as string ?? "";
+        _query = query;
         var search = ++_search;
         await Task.Delay(250);
         if (search == _search)

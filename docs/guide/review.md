@@ -68,7 +68,13 @@ platform nothing says needs a search, which asks the platform too.
 
 **Defer** takes a file off the list, as it is; each scan still matches it. **Hide** takes a file that isn't a game,
 such as system software or homebrew, out of Romdex altogether, though it stays in your library folder. Both are listed
-below, to **put back**.
+below, under **Deferred** and **Hidden**, each closed until you open it: **put back** one, or hide a deferred one
+instead, or defer a hidden one.
+
+As in Melodex, each tab has a bar to filter and sort its list, with buttons at its right that act on every file listed:
+**Accept all**, **Defer all** and **Hide all** here (**Accept these** and so on while a filter is on). Accept all
+accepts each suggestion in the region the file's name says, or the one region the game came out in, or without a
+region; a file whose platform nothing says is left for you.
 
 A link you make is never changed by Romdex.
 
@@ -85,6 +91,8 @@ verified as, and when. Its game isn't in doubt here, only the copy.
   take verified copies only. It's your own verifier, in a way. What you marked is listed below, to **undo**.
 - **Defer** keeps a file as it is, off the list.
 
+**Replace all** and **Defer all**, at the right of the bar, do the same for every file listed.
+
 ## Corrupted
 
 Copies that are broken, whatever game they are:
@@ -95,7 +103,8 @@ Copies that are broken, whatever game they are:
   tool to be read, such as `chdman` for a CHD, isn't listed: a note says how many wait for one.
 
 **Replace** (or **Get**) fetches a whole copy; once it's filed and verifies, the file it replaces is deleted, unless it
-holds another game too.
+holds another game too. **Replace all**, at the right of the bar, does so for every one listed that there's a whole copy
+of.
 
 ## Couldn't fetch
 

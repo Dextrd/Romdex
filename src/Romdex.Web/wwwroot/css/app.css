@@ -1766,6 +1766,8 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .game-main .known-as { margin: -.35rem 0 0; }
 .game-meta { gap: .5rem .9rem; }
 .game-actions { margin-top: .25rem; }
+/* Your rating, at the right, away from what's done with the game; under the rest where there's no room. */
+.game-actions .game-rating { margin-left: auto; }
 .game-links { margin-top: .15rem; }
 .game-links a:hover { text-decoration: none; }
 .game-links a:hover code { border-color: var(--accent); color: var(--accent); }

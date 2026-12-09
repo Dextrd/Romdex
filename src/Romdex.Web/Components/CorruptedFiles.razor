@@ -9,11 +9,15 @@
     such as a disc missing a track) and unreadable (damaged, or waiting for a tool such as chdman). Replace fetches a
     whole copy; Keep as it is counts an incomplete one as whole.
 *@
-<div class="library-bar review-bar">
-    <div class="toolbar one-line">
-        <input class="filter" type="search" placeholder="Filter by name or path" aria-label="Filter by name or path" @bind="_filter" @bind:event="oninput" />
-    </div>
-</div>
+<FilterBar Class="review-bar" Filter="@_filter" FilterChanged="f => _filter = f" Hint="Filter by file, path or game">
+    @if (Replaceable.Count > 0)
+    {
+        var all = _filter.Trim().Length == 0;
+        <IconButton Icon="get" Primary="true" Requires="@UserPermissions.Download" Label="@(all ? "Replace all" : "Replace these")"
+                    Title="@($"Replace {(all ? "every one" : "every one the filter shows")} there's a verified copy of: fetch it whole, and delete what's here once it's in")"
+                    Disabled="_busy" OnClick="() => _confirm = true" />
+    }
+</FilterBar>
 
 @if (_missing is null || _unreadable is null)
 {
@@ -70,6 +74,18 @@ else
     @Files(_unreadable, "Unreadable", "Couldn't be read: damaged, or not what its extension says. Each scan tries every one again.", Kind.Unreadable)
 }
 
+@if (_confirm)
+{
+    var count = Replaceable.Count;
+    <Dialog Title="@($"Replace {count:N0} {(count == 1 ? "copy" : "copies")}?")" OnClose="() => _confirm = false">
+        <p>A whole, verified copy of each is fetched, and what's here of it is deleted once that's in and verifies.</p>
+        <div class="toolbar dialog-buttons">
+            <button @onclick="() => _confirm = false">Cancel</button>
+            <button class="primary" disabled="@_busy" @onclick="ReplaceShownAsync">Replace</button>
+        </div>
+    </Dialog>
+}
+
 @if (_deleting is { } deleting)
 {
     <Dialog Title="@($"Delete {System.IO.Path.GetFileName(deleting.Path)}?")" OnClose="() => _deleting = null" Alert="true">
@@ -96,6 +112,34 @@ else
     private bool _busy;
     private ReviewFile? _deleting;
     private readonly HashSet<Guid> _fetching = [];
+    private bool _confirm;
+
+    // What the filter shows that a whole copy can be fetched for: the dump, its game, what it replaces, and their names.
+    private IReadOnlyList<(Guid DumpId, Guid EditionId, IReadOnlyList<Guid> Replaces, string Name, string Replaced)> Replaceable =>
+    [
+        .. (_missing?.Items ?? []).Where(d => d.EditionId is not null && !_fetching.Contains(d.Dump.Id) && Matches(d.Dump.Name, d.Game))
+            .Select(d => (d.Dump.Id, d.EditionId!.Value, (IReadOnlyList<Guid>)d.Have.Select(h => h.FileId).Distinct().ToList(), d.Dump.Name, "what you had of it")),
+        .. (_unreadable?.Items ?? []).Where(f => f.LooksLike is { EditionId: not null } l && !_fetching.Contains(l.Id) && Matches(f.Path, f.Entry, l.Name))
+            .GroupBy(f => f.LooksLike!.Id)
+            .Select(g => (g.Key, g.First().LooksLike!.EditionId!.Value, (IReadOnlyList<Guid>)g.Select(f => f.FileId).Distinct().ToList(), g.First().LooksLike!.Name,
+                System.IO.Path.GetFileName(g.First().Path))),
+    ];
+
+    private async Task ReplaceShownAsync()
+    {
+        var each = Replaceable;
+        _confirm = false;
+        _busy = true;
+        try
+        {
+            foreach (var (dumpId, editionId, replaces, name, replaced) in each)
+                await FetchAsync(dumpId, editionId, replaces, name, replaced);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
 
     private int Total => (_missing?.Total ?? 0) + (_missing?.Arrivals.Count ?? 0) + (_unreadable?.Total ?? 0) + (_unreadable?.Arrivals.Count ?? 0);
 

@@ -129,7 +129,10 @@ else
                 }
                 @if (playable?.App is { } app)
                 {
-                    <IconButton Icon="open" Large="true" Label="@($"Open in {app}")" Title="Play it there, with its saves and states" OnClick="() => OpenInAppAsync(playable)" />
+                    @* Where it doesn't play in the browser, opening it in the app is how it's played. *@
+                    var only = playable.PlayerUrl is null;
+                    <IconButton Icon="open" Primary="only" Large="true" Label="@(only ? $"Open in {app}" : null)" Title="@($"Open it in {app}: play it there, with its saves and states")"
+                                OnClick="() => OpenInAppAsync(playable)" />
                 }
                 @if (CanGet)
                 {
@@ -141,28 +144,18 @@ else
                     }
                     else
                     {
-                        <IconButton Icon="get" Large="true" Label="Get" Disabled="_busy"
-                                    Title="Find it through the retrievers: each region you want that you don't have, or the best there is" OnClick="GetAsync" />
+                        @* What a game you don't have is for; one you have gets the regions you want that you don't. *@
+                        <IconButton Icon="get" Primary="!have" Large="true" Label="@(have ? null : "Get")" Disabled="_busy"
+                                    Title="Get: find it through the retrievers, each region you want that you don't have, or the best there is" OnClick="GetAsync" />
                     }
                 }
                 @* Your star and rating, as Melodex's songs and albums have; and the wishlist, in a region or any. *@
                 <IconButton Icon="@(game.Starred ? "starred" : "star")" On="game.Starred" Large="true" Disabled="_busy"
                             Title="@(game.Starred ? "Take the star off" : "Star it: it's under Starred in the Library's games")" OnClick="() => MarkAsync(new SetMark(Starred: !game.Starred))" />
-                <span class="rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
-                    @for (var i = 1; i <= 5; i++)
-                    {
-                        var stars = i;
-                        <button type="button" class="rating-star @(stars <= game.Rating ? "on" : "")" disabled="@_busy"
-                                title="@(stars == game.Rating ? "Take the rating away" : $"Rate it {stars} of 5")" aria-pressed="@(stars <= game.Rating ? "true" : "false")"
-                                @onclick="() => MarkAsync(new SetMark(Rating: stars == game.Rating ? 0 : stars))">
-                            <Icon Name="@(stars <= game.Rating ? "starred" : "star")" />
-                        </button>
-                    }
-                </span>
                 @if (game.Wished)
                 {
-                    <IconButton Icon="wished" On="true" Large="true" Disabled="_busy" Label="@(game.WishedRegion is { } r ? $"Wished for, {Regions.Name(r)}" : "Wished for")"
-                                Title="On your wishlist: take it off" OnClick="UnwishAsync" />
+                    <IconButton Icon="wished" On="true" Large="true" Disabled="_busy"
+                                Title="@($"On your wishlist{(game.WishedRegion is { } r ? $", {Regions.Name(r)}" : "")}: take it off")" OnClick="UnwishAsync" />
                 }
                 else if (!have)
                 {
@@ -176,13 +169,25 @@ else
                             }
                         </select>
                     }
-                    <IconButton Icon="wish" Large="true" Disabled="_busy" Label="Wishlist" Title="Add to your wishlist, to get later" OnClick="WishAsync" />
+                    <IconButton Icon="wish" Large="true" Disabled="_busy" Title="Wishlist: add it to your wishlist, to get later, in the region chosen beside it" OnClick="WishAsync" />
                 }
                 @if (!have || game.Ignored)
                 {
                     <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
                                 Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
                 }
+                @* Your rating, to the right, away from what's done with the game. *@
+                <span class="rating game-rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
+                    @for (var i = 1; i <= 5; i++)
+                    {
+                        var stars = i;
+                        <button type="button" class="rating-star @(stars <= game.Rating ? "on" : "")" disabled="@_busy"
+                                title="@(stars == game.Rating ? "Take the rating away" : $"Rate it {stars} of 5")" aria-pressed="@(stars <= game.Rating ? "true" : "false")"
+                                @onclick="() => MarkAsync(new SetMark(Rating: stars == game.Rating ? 0 : stars))">
+                            <Icon Name="@(stars <= game.Rating ? "starred" : "star")" />
+                        </button>
+                    }
+                </span>
             </div>
             @if (_actionError is not null)
             {
@@ -300,10 +305,9 @@ else
 
     var listed = roms.Where(r => !r.Earlier).ToList();
     var earlier = roms.Where(r => r.Earlier).ToList();
-    var owns = roms.Count(r => r.Owned);
     <h2 class="section">
         <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
-            Roms <span class="muted">(@listed.Count@(owns > 0 ? $", {owns} owned" : ""))</span>
+            Roms <span class="muted">(@listed.Count)</span>
         </SectionToggle>
     </h2>
     <Collapsible Open="IsOpen(RomsSection)">
@@ -664,8 +668,7 @@ else
     {
         if (dumps.Count == 0)
             return;
-        var have = dumps.Count(d => d.Status == DumpStatus.Good);
-        <h2 class="section"><SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">@heading <span class="muted">(@dumps.Count@(have > 0 ? $", {have} owned" : ""))</span></SectionToggle></h2>
+        <h2 class="section"><SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">@heading <span class="muted">(@dumps.Count)</span></SectionToggle></h2>
         <Collapsible Open="IsOpen(heading)">
             <div class="card dumps">
                 @foreach (var dump in dumps.OrderBy(d => d.Status != DumpStatus.Good))

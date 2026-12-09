@@ -244,35 +244,75 @@ else
         </div>
     };
 
-    // Files someone deferred or hid, to put back.
+    // Files someone deferred or hid, to put back, each list closed until opened, as Melodex's set-aside lists are.
     private RenderFragment DeferredAndHidden() => __builder =>
     {
-        if (_deferred is not { Total: > 0 } && _hidden is not { Total: > 0 })
-            return;
-        @foreach (var (list, title, hint) in new[] { (_deferred, "Deferred", "Off Review's lists, as they are; each scan still checks them."), (_hidden, "Hidden", "Never matched or listed, until put back.") })
+        @foreach (var (list, title, hint, hidden) in new[]
+        {
+            (_deferred, "Deferred", "Off Review's lists, as they are; each scan still checks them.", false),
+            (_hidden, "Hidden", "Not games, such as system software or homebrew: never matched or listed, until put back.", true),
+        })
         {
             @if (list is { Total: > 0 })
             {
-                <h2 class="section">@title <span class="muted small">@list.Total.ToString("N0") · @hint</span></h2>
-                <div class="card">
-                    <table class="table">
-                        <tbody>
-                            @foreach (var file in list.Items)
-                            {
-                                <tr @key="file.FileId">
-                                    <td class="path">@file.Path</td>
-                                    <td class="num hide-narrow">@Format.Size(file.Size)</td>
-                                    <td class="actions">
-                                        <IconButton Icon="putback" Requires="@UserPermissions.Review" Title="Put back: list it again where it belongs" Disabled="_busy" OnClick="() => PutBackAsync(file)" />
-                                    </td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
+                var open = _open.Contains(title);
+                <h2 class="section">
+                    <SectionToggle Open="open" OnToggle="() => ToggleSection(title)">@title <span class="muted small">(@list.Total.ToString("N0"))</span></SectionToggle>
+                </h2>
+                <Collapsible Open="open">
+                    <p class="muted small">@hint</p>
+                    <div class="card">
+                        <table class="table">
+                            <tbody>
+                                @foreach (var file in list.Items)
+                                {
+                                    <tr @key="file.FileId">
+                                        <td class="path">@file.Path</td>
+                                        <td class="num hide-narrow">@Format.Size(file.Size)</td>
+                                        <td class="actions">
+                                            @if (hidden)
+                                            {
+                                                <IconButton Icon="defer" Requires="@UserPermissions.Review" Title="Defer it instead: it's a game, but leave it as it is" Disabled="_busy"
+                                                            OnClick="() => SwapAsync(file, hide: false)" />
+                                            }
+                                            else
+                                            {
+                                                <IconButton Icon="hide" Requires="@UserPermissions.Review" Title="Hide it instead: not a game, such as system software or homebrew" Disabled="_busy"
+                                                            OnClick="() => SwapAsync(file, hide: true)" />
+                                            }
+                                            <IconButton Icon="putback" Requires="@UserPermissions.Review" Title="Put back: list it again where it belongs" Disabled="_busy" OnClick="() => PutBackAsync(file)" />
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    @if (list.Items.Count < list.Total)
+                    {
+                        <p class="muted small">Showing @list.Items.Count.ToString("N0") of @list.Total.ToString("N0").</p>
+                    }
+                </Collapsible>
             }
         }
     };
+
+    private readonly HashSet<string> _open = [];
+
+    private void ToggleSection(string title)
+    {
+        if (!_open.Remove(title))
+            _open.Add(title);
+    }
+
+    // A deferred file hidden instead, or a hidden one deferred.
+    private Task SwapAsync(ReviewFile file, bool hide) => DoAsync(async () =>
+    {
+        await Api.PutBackFileAsync(file.FileId);
+        if (hide)
+            await Api.HideFileAsync(file.FileId);
+        else
+            await Api.DeferFileAsync(file.FileId);
+    }, $"{System.IO.Path.GetFileName(file.Path)} is {(hide ? "hidden" : "deferred")}.");
 
     // How much of the library the catalogue gave no game, or whose hashes disagree.
     private LibraryGamesSummary? _games;

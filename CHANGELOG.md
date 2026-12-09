@@ -144,6 +144,15 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - API: a game's page has `roms` and `have`; `GameInfo` has `inSeries`; `POST …/get` takes `only`, for a region alone.
   A request for a dump looks for it by the game's name in its regions when it isn't found by its own.
 
+- Review's tabs each have Melodex's bar: a filter, a sort, and buttons at the right that act on every file listed
+  (**Accept all**, **Defer all**, **Hide all**, **Replace all**). Matching's Deferred and Hidden lists open and close,
+  as Melodex's set-aside lists do, and a deferred file can be hidden instead, or a hidden one deferred.
+- The Library's Platforms, Games and Wishlist tabs have Melodex's browse bar: the grid or list toggle, then a filter
+  (which drops below on a narrow screen), the starred filter and the sort. Platforms can now be filtered.
+- A game's page: only the main button has its name (**Play**, or **Get** for a game you don't have, now the primary
+  one); the rest are icons. The stars are at the right. Reviews graded with letters, such as *B+*, are coloured as
+  scores are, and the Roms heading counts only the roms listed.
+
 ### Removed
 
 - The pages of DAT titles and systems, the Library's and Review's views from before the catalogue, and linking a file to
