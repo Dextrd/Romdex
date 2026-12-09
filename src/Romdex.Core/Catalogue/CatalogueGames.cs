@@ -367,7 +367,7 @@ public sealed partial class CatalogueGames
     /// <summary>
     /// Points each game at the game it belongs to or is a version of, where Romdex keeps that game: one of its own
     /// catalogue's, or another catalogue's game it was added to, such as the core catalogue's game for an update only a
-    /// catalogue after it knows.
+    /// catalogue after it knows. One whose parent can't be found that way keeps the one it was given.
     /// </summary>
     public async Task LinkParentsAsync(CancellationToken ct) =>
         await db.Database.ExecuteSqlRawAsync("""
@@ -375,7 +375,9 @@ public sealed partial class CatalogueGames
                 ParentGameId = COALESCE(
                     (SELECT p.Id FROM Games p WHERE p.Scheme = Games.Scheme AND p.SourceId = Games.ParentSourceId),
                     (SELECT x.GameId FROM GameExternalIds x WHERE x.Scheme = Games.Scheme AND x.Value = Games.ParentSourceId
-                        AND x.GameId <> Games.Id ORDER BY x.GameId LIMIT 1)),
+                        AND x.GameId <> Games.Id ORDER BY x.GameId LIMIT 1),
+                    -- An add-on another catalogue gave a game it found as several of its own, pointed at it then.
+                    CASE WHEN Games.ParentSourceId IS NOT NULL THEN Games.ParentGameId END),
                 VersionOfGameId = COALESCE(
                     (SELECT v.Id FROM Games v WHERE v.Scheme = Games.Scheme AND v.SourceId = Games.VersionOfSourceId),
                     (SELECT x.GameId FROM GameExternalIds x WHERE x.Scheme = Games.Scheme AND x.Value = Games.VersionOfSourceId

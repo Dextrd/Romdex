@@ -306,7 +306,8 @@ public sealed class CatalogueGamesTests : IDisposable
             // Its own date for North America stands; Japan, which it doesn't have, is added.
             Assert.Equal([(CatalogueRegions.Europe, "2004-10", null), (CatalogueRegions.Japan, "2004-08-01", "nps"), (CatalogueRegions.NorthAmerica, "2004-09-28", null)],
                 ps2.Releases.Select(r => (r.Region, r.Date, r.Source)).OrderBy(r => r.Region));
-            Assert.Equal([("SLPS-20001", CatalogueRegions.Japan), ("SLUS-20001", CatalogueRegions.NorthAmerica)],
+            // Kept as letters and digits, as sources write them differently.
+            Assert.Equal([("SLPS20001", CatalogueRegions.Japan), ("SLUS20001", CatalogueRegions.NorthAmerica)],
                 ps2.Serials.Select(s => (s.Serial, s.Region)).OrderBy(s => s.Serial));
 
             var dlc = games.Single(g => g.SourceId == "1002");
@@ -370,7 +371,30 @@ public sealed class CatalogueGamesTests : IDisposable
         Assert.False(await db.GameExternalIds.AnyAsync(i => i.Scheme == "nps"));
     }
 
-    // Runs something of the catalogue of games against the made-up catalogue, and the second one after it if asked.
+    [Fact]
+    public async Task A_game_another_catalogue_lists_as_a_title_for_each_region_is_one_game_with_every_region_s_add_ons()
+    {
+        _catalogue.Games = [KiteStory with { Releases = [new("8", CatalogueRegions.NorthAmerica, Serial: "SLUS-20001"), new("8", CatalogueRegions.Europe, Serial: "SLES-50001")] }];
+        _gaps.Games =
+        [
+            new("SLUS20001", "Kite Story", CatalogueGameKind.Game, [new("ps2", CatalogueRegions.NorthAmerica, Serial: "SLUS20001")]),
+            new("SLES50001", "Kite Story", CatalogueGameKind.Game, [new("ps2", CatalogueRegions.Europe, Serial: "SLES50001")]),
+            new("SLUS20001:1.01", "Kite Story", CatalogueGameKind.Update, [new("ps2", CatalogueRegions.NorthAmerica)], ParentId: "SLUS20001", Version: "1.01"),
+            new("SLES50001:1.01", "Kite Story", CatalogueGameKind.Update, [new("ps2", CatalogueRegions.Europe)], ParentId: "SLES50001", Version: "1.01"),
+        ];
+
+        var id = await GamesAsync(g => g.KeepAsync("1001", default), gaps: true);
+        await AgeAsync();
+        await GamesAsync(g => g.RefreshAsync(null, default), gaps: true);
+
+        await using var scope = Scope(out var db);
+        // Each region's update, though they share a name and version: they're two regions' updates, both the game's.
+        var updates = await db.Games.Where(g => g.Kind == CatalogueGameKind.Update).OrderBy(g => g.SourceId).ToListAsync();
+        Assert.Equal([("SLES50001:1.01", id), ("SLUS20001:1.01", id)], updates.Select(u => (u.SourceId, u.ParentGameId)));
+        Assert.Equal(3, await db.Games.CountAsync());
+    }
+
+
     private async Task<T> GamesAsync<T>(Func<CatalogueGames, Task<T>> run, bool gaps)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
@@ -417,7 +441,7 @@ public sealed class CatalogueGamesTests : IDisposable
 
         public Task<IReadOnlyList<CatalogueGame>> FindBySerialAsync(string serial, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<CatalogueGame>>(BySerial
-                ? Games.Where(g => g.Releases.Any(r => string.Equals(r.Serial, serial, StringComparison.OrdinalIgnoreCase))).ToList()
+                ? Games.Where(g => g.Releases.Any(r => r.Serial is { } own && string.Concat(own.Where(char.IsAsciiLetterOrDigit)) == serial)).ToList()
                 : []);
         public List<(string Text, IReadOnlyList<string>? Platforms)> Searched { get; } = [];
         public int PlatformsListed { get; private set; }

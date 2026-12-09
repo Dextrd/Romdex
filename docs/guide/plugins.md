@@ -27,7 +27,7 @@ any game. Setup asks for one first.
 Several can be on at once, in order, as in Melodex. The first is the **core catalogue**, such as IGDB: its games are
 Romdex's games. The ones after it fill in what it lacks, such as a game's updates and DLC, or the serial a platform
 gave each release. Each game of the core's is looked for in them by its ID there once it's known, else by a serial the
-two share, else by its name or one of its other names, word for word, on its platforms, unless their serials say
+two share (a catalogue's, or one your verifiers' DATs give its dumps), else by its name or one of its other names, word for word, on its platforms, unless their serials say
 they're two games of one name. What one knows is added to the game rather than making another: its ID there, the
 serials and dates of regions the core catalogue doesn't have, and the game's add-ons. An add-on two catalogues know,
 by its name and version, is one add-on too. If one of them isn't answering, the game keeps what it had from it until
@@ -45,6 +45,13 @@ dates and checksums: never keys, licences or links to download from.
   with their sizes. Put it after IGDB. It reads the eShop lists you choose (America, Europe and Japan to start with) once
   a week, up to 100 MB each, and keeps only a small index of names, IDs, dates and sizes: never the keys titledb also
   lists.
+- **PlayStation Network** (built in, off until you add it) fills in PS3, PS Vita and PSP games: their title IDs, DLC
+  and updates, from [NoPayStation](https://nopaystation.com)'s lists, read once a week, and each PS3 game's latest
+  update, with its size and checksum, from Sony's own update server, asked as a game is looked up. PlayStation gives
+  each region of a game a title ID of its own, so one game can be several, each with its add-ons. Disc games are found
+  by the serials your verifiers' DATs give their dumps, such as Redump's `BLUS-30443`. Sony's server is signed by
+  Sony's own root certificate, not one a browser trusts: the plugin trusts it for that server alone. It never reads a
+  licence (NoPayStation's RAP and zRIF columns) or a link to download from.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,

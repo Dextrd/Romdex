@@ -200,6 +200,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   game by a serial.
 - A **titledb** catalogue plugin, to go after IGDB: Switch games' title IDs, every version of their updates and their
   DLC, from blawar's titledb, read once a week and kept as a small index without keys.
+- A **PlayStation Network** catalogue plugin: PS3, PS Vita and PSP games' title IDs, DLC and updates from
+  NoPayStation's lists, and PS3 updates from Sony's update server, trusting Sony's root certificate for it alone.
+  Disc games are found by the serials the verifiers' DATs give their dumps, now kept for each game after matching,
+  and a game can be several of another catalogue's, one for each region.
 
 ### Removed
 

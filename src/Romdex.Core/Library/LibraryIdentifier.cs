@@ -212,6 +212,16 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
                 logger.LogWarning(e, "Couldn't look up what contradicted links' hashes say in {Scheme}", plugin.Scheme);
                 error = e.Message;
             }
+        // The DATs' serials of what's linked now, which find a game's updates and DLC in the catalogues after the core one.
+        if (error is null)
+            try
+            {
+                await catalogue.FillFromDatsAsync(ct);
+            }
+            catch (Exception e) when (e is CatalogueUnavailableException or HttpRequestException)
+            {
+                logger.LogWarning(e, "Couldn't fill games in from their DATs' serials");
+            }
         return new Result(files.Count, linkedNow, asked, error);
     }
 

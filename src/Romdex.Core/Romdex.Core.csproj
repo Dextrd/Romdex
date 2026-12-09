@@ -37,6 +37,7 @@
     <ProjectReference Include="..\Romdex.Plugins.TheGamesDb\Romdex.Plugins.TheGamesDb.csproj" />
     <ProjectReference Include="..\Romdex.Plugins.Igdb\Romdex.Plugins.Igdb.csproj" />
     <ProjectReference Include="..\Romdex.Plugins.Titledb\Romdex.Plugins.Titledb.csproj" />
+    <ProjectReference Include="..\Romdex.Plugins.PlayStation\Romdex.Plugins.PlayStation.csproj" />
     <ProjectReference Include="..\Romdex.Plugins.ScreenScraper\Romdex.Plugins.ScreenScraper.csproj" />
     <ProjectReference Include="..\Romdex.Plugins.EmulatorJs\Romdex.Plugins.EmulatorJs.csproj" />
   </ItemGroup>

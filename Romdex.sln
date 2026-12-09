@@ -39,6 +39,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.Igdb", "src\
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.Titledb", "src\Romdex.Plugins.Titledb\Romdex.Plugins.Titledb.csproj", "{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.PlayStation", "src\Romdex.Plugins.PlayStation\Romdex.Plugins.PlayStation.csproj", "{18516CE9-3F7B-4D72-872A-5D64D5C83333}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -241,6 +243,18 @@ Global
 		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x64.Build.0 = Release|Any CPU
 		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x86.ActiveCfg = Release|Any CPU
 		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x86.Build.0 = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|x64.Build.0 = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Debug|x86.Build.0 = Debug|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|Any CPU.Build.0 = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|x64.ActiveCfg = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|x64.Build.0 = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|x86.ActiveCfg = Release|Any CPU
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -262,5 +276,6 @@ Global
 		{C28C366D-BDA6-4631-A020-A31E158BCC3C} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{18516CE9-3F7B-4D72-872A-5D64D5C83333} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

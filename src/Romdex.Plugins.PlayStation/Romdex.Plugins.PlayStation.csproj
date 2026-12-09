@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Romdex.Plugins.PlayStation</RootNamespace>
+    <Description>Romdex catalogue plugin that fills in PS3, PS Vita and PSP games from NoPayStation and Sony's update server.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Romdex.Contracts\Romdex.Contracts.csproj" />
+    <Compile Include="..\Shared\CatalogueLists.cs" Link="Shared\CatalogueLists.cs" />
+    <InternalsVisibleTo Include="Romdex.Core.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -127,7 +127,10 @@ public interface ICatalogueAddOns
 /// </summary>
 public interface ICatalogueSerials
 {
-    /// <summary>The games with a release of this serial; empty when there's none.</summary>
+    /// <summary>
+    /// The games with a release of this serial, given as letters and digits only, upper-cased, such as <c>BLUS30001</c>;
+    /// empty when there's none.
+    /// </summary>
     Task<IReadOnlyList<CatalogueGame>> FindBySerialAsync(string serial, CancellationToken cancellationToken);
 }
 
@@ -144,7 +147,8 @@ public sealed record CatalogueName(string Name, string? Note = null);
 /// <param name="Serial">
 /// The ID the platform gave this release, as the platform writes it, such as a title ID (<c>0100000000010000</c>,
 /// <c>BLUS30001</c>) or a product code (<c>CTR-P-AXXE</c>): what pins two catalogues' games, and a dump, to one another.
-/// Null when the source doesn't say. Since 1.3.
+/// Null when the source doesn't say. Since 1.3. Serials are compared by their letters and digits only, upper-cased, so
+/// <c>BLUS-30001</c> is <c>BLUS30001</c>.
 /// </param>
 public sealed record CatalogueRelease(string PlatformId, string? Region = null, string? Date = null,
     CatalogueReleaseStatus Status = CatalogueReleaseStatus.Released, string? Serial = null);

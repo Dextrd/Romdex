@@ -47,18 +47,23 @@ public sealed partial class CatalogueGames
                     await PairPlatformsAsync(plugin, ct);
                 foreach (var kept in rows)
                 {
-                    string gameId;
+                    IReadOnlyList<string> gameIds;
                     if (isCore)
-                        gameId = kept.SourceId;
+                        gameIds = [kept.SourceId];
                     else
                     {
-                        if (await RowAsync(kept.Id, ct) is not { } row || await FindInAsync(plugin, row, ct) is not { } game)
+                        if (await RowAsync(kept.Id, ct) is not { } row || await FindInAsync(plugin, row, ct) is not { Count: > 0 } games)
                             continue;
-                        await MergeAsync(plugin.Scheme, row, game, ct);
-                        gameId = game.Id;
+                        await MergeAsync(plugin.Scheme, row, games, ct);
+                        gameIds = games.Select(g => g.Id).ToList();
                     }
                     if (plugin is ICatalogueAddOns addOns)
-                        await AddOnsAsync(plugin.Scheme, kept.Id, await addOns.ListAddOnsAsync(gameId, ct), ct);
+                    {
+                        var listed = new List<CatalogueGame>();
+                        foreach (var gameId in gameIds)
+                            listed.AddRange(await addOns.ListAddOnsAsync(gameId, ct));
+                        await AddOnsAsync(plugin.Scheme, kept.Id, listed, ct);
+                    }
                 }
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -69,21 +74,66 @@ public sealed partial class CatalogueGames
         }
     }
 
+    /// <summary>The scheme the serials the verifiers' DATs give an edition's dumps are kept under.</summary>
+    public const string DatScheme = "dat";
+
+    /// <summary>
+    /// Keeps the serials the verifiers' DATs give the dumps of each kept edition, such as a PS3 disc's title ID, and fills
+    /// in again the games whose serials changed: a serial is what finds a disc's updates and DLC in another catalogue.
+    /// </summary>
+    /// <returns>How many games were filled in again.</returns>
+    public async Task<int> FillFromDatsAsync(CancellationToken ct)
+    {
+        if (await PluginAsync(ct) is not { } core)
+            return 0;
+        var dumps = await db.DatLinks.AsNoTracking()
+            .Join(db.Dumps.Where(d => d.Serial != null), l => l.TitleId, d => d.TitleId, (l, d) => new { l.EditionId, d.Serial })
+            .ToListAsync(ct);
+        var now = dumps.GroupBy(d => d.EditionId)
+            .ToDictionary(g => g.Key, g => g.SelectMany(d => d.Serial!.Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries)).Select(NormalSerial)
+                .Where(s => s.Length > 0).ToHashSet(StringComparer.Ordinal));
+        var kept = (await db.EditionSerials.AsNoTracking().Where(s => s.Scheme == DatScheme).ToListAsync(ct))
+            .GroupBy(s => s.EditionId).ToDictionary(g => g.Key, g => g.Select(s => s.Serial).ToHashSet(StringComparer.Ordinal));
+        var changed = now.Keys.Concat(kept.Keys).Distinct()
+            .Where(e => !(now.GetValueOrDefault(e) ?? []).SetEquals(kept.GetValueOrDefault(e) ?? [])).ToList();
+        if (changed.Count == 0)
+            return 0;
+        var editions = await db.Editions.AsNoTracking().Where(e => changed.Contains(e.Id)).Select(e => e.Id).ToListAsync(ct);
+        await db.EditionSerials.Where(s => s.Scheme == DatScheme && changed.Contains(s.EditionId)).ExecuteDeleteAsync(ct);
+        foreach (var edition in editions)
+            foreach (var serial in now.GetValueOrDefault(edition) ?? [])
+                db.EditionSerials.Add(new EditionSerial { EditionId = edition, Serial = serial, Scheme = DatScheme });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        var ids = await db.Editions.AsNoTracking().Where(e => editions.Contains(e.Id) && e.Game!.Scheme == core.Scheme)
+            .Select(e => e.Game!.SourceId).Distinct().ToListAsync(ct);
+        if (ids.Count > 0)
+        {
+            await FillAsync(core, ids, ct);
+            await LinkParentsAsync(ct);
+        }
+        return ids.Count;
+    }
+
     private Task<Game?> RowAsync(Guid id, CancellationToken ct) => Rows().FirstOrDefaultAsync(g => g.Id == id, ct);
 
     private IQueryable<Game> Rows() => db.Games
         .Include(g => g.Editions).ThenInclude(e => e.Releases).Include(g => g.Editions).ThenInclude(e => e.Serials).Include(g => g.ExternalIds)
         .AsSplitQuery();
 
-    // The core's game as this catalogue has it: by its ID there, a serial, or its names on its platforms.
-    private async Task<CatalogueGame?> FindInAsync(ICataloguePlugin plugin, Game row, CancellationToken ct)
+    // The core's game as this catalogue has it: by its ID there, its serials, or its names on its platforms. It can be
+    // several of this catalogue's, as PlayStation gives each region of a game a title ID of its own.
+    private async Task<List<CatalogueGame>> FindInAsync(ICataloguePlugin plugin, Game row, CancellationToken ct)
     {
         var platformIds = row.Editions.Select(e => e.PlatformId).ToList();
         var sources = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == plugin.Scheme && platformIds.Contains(s.PlatformId))
             .Select(s => s.SourceId).ToListAsync(ct);
         if (sources.Count == 0)
-            return null;
+            return [];
         var serials = row.Editions.SelectMany(e => e.Serials).Where(s => s.Scheme != plugin.Scheme).Select(s => s.Serial).ToHashSet(StringComparer.Ordinal);
+        // Its serials this catalogue gave before find it again, with every region it found then.
+        var ownSerials = row.Editions.SelectMany(e => e.Serials).Where(s => s.Scheme == plugin.Scheme).Select(s => s.Serial);
         bool On(CatalogueGame game) => !IsAddOn(game.Kind) && game.Releases.Any(r => sources.Contains(r.PlatformId));
         // Both knowing serials for it, and none the same, says they're two games of one name.
         bool Agrees(CatalogueGame game)
@@ -92,31 +142,46 @@ public sealed partial class CatalogueGames
             return serials.Count == 0 || theirs.Count == 0 || theirs.Any(serials.Contains);
         }
 
-        if (row.ExternalIds.FirstOrDefault(x => x.Scheme == plugin.Scheme) is { } known && await plugin.GetGameAsync(known.Value, ct) is { } same && On(same))
-            return same;
+        var found = new List<CatalogueGame>();
+        void Add(CatalogueGame game)
+        {
+            if (On(game) && found.All(g => g.Id != game.Id))
+                found.Add(game);
+        }
+        if (row.ExternalIds.FirstOrDefault(x => x.Scheme == plugin.Scheme) is { } known && await plugin.GetGameAsync(known.Value, ct) is { } same)
+            Add(same);
         if (plugin is ICatalogueSerials bySerial)
-            foreach (var serial in serials.Order(StringComparer.Ordinal))
-                if ((await bySerial.FindBySerialAsync(serial, ct)).FirstOrDefault(On) is { } pinned)
-                    return pinned;
+            foreach (var serial in serials.Concat(ownSerials).Distinct().Order(StringComparer.Ordinal))
+                foreach (var pinned in await bySerial.FindBySerialAsync(serial, ct))
+                    Add(pinned);
+        if (found.Count > 0)
+            return found;
         var otherNames = JsonSerializer.Deserialize<List<CatalogueName>>(row.OtherNamesJson, Json) ?? [];
         var names = new[] { row.Name }.Concat(otherNames.Select(n => n.Name)).DistinctBy(Games.Key).Where(n => Games.Key(n).Length > 0).Take(3).ToList();
         foreach (var name in names)
         {
-            var found = (await plugin.SearchAsync(name, sources, TileSearchLimit, ct)).Where(g => On(g) && Agrees(g)).ToList();
+            var results = (await plugin.SearchAsync(name, sources, TileSearchLimit, ct)).Where(g => On(g) && Agrees(g)).ToList();
             foreach (var ours in names)
-                if (Named(ours, found) is { } named)
-                    return named;
+                if (Named(ours, results) is { } named)
+                {
+                    // Each region of it, where the catalogue lists them apart under one name.
+                    foreach (var game in results.Where(g => g.Id == named.Id || Games.Key(g.Name) == Games.Key(named.Name) && g.Kind == named.Kind))
+                        Add(game);
+                    return found;
+                }
         }
-        return null;
+        return found;
     }
 
-    // Adds what another catalogue knows of a game to Romdex's game: its ID there and the IDs it knows elsewhere that the
-    // game has none in yet, an update's version and files where the game's own catalogue doesn't say, and on each of the
-    // game's platforms its serials and the regions its own catalogue has no release in.
-    private async Task MergeAsync(string scheme, Game row, CatalogueGame game, CancellationToken ct)
+    // Adds what another catalogue knows of a game, as one or more of its games, to Romdex's game: its ID there (the
+    // first's) and the IDs it knows elsewhere that the game has none in yet, an update's version and files where the
+    // game's own catalogue doesn't say, and on each of the game's platforms their serials and the regions its own
+    // catalogue has no release in.
+    private async Task MergeAsync(string scheme, Game row, IReadOnlyList<CatalogueGame> games, CancellationToken ct)
     {
+        var game = games[0];
         SetId(row, scheme, game.Id);
-        foreach (var (idScheme, value) in game.Ids ?? new Dictionary<string, string>())
+        foreach (var (idScheme, value) in games.SelectMany(g => g.Ids ?? new Dictionary<string, string>()))
             if (value.Length > 0 && !row.ExternalIds.Any(x => x.Scheme == idScheme.ToLowerInvariant()))
                 SetId(row, idScheme.ToLowerInvariant(), value);
         row.Version ??= game.Version;
@@ -125,7 +190,7 @@ public sealed partial class CatalogueGames
 
         var platformsBySource = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme)
             .ToDictionaryAsync(s => s.SourceId, s => s.PlatformId, StringComparer.Ordinal, ct);
-        var byPlatform = game.Releases.Where(r => platformsBySource.ContainsKey(r.PlatformId))
+        var byPlatform = games.SelectMany(g => g.Releases).Where(r => platformsBySource.ContainsKey(r.PlatformId))
             .GroupBy(r => platformsBySource[r.PlatformId]).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var edition in row.Editions)
         {
@@ -171,10 +236,16 @@ public sealed partial class CatalogueGames
             if (match is null)
                 fresh.Add(addOn);
             else
-                await MergeAsync(scheme, match, addOn, ct);
+                await MergeAsync(scheme, match, [addOn], ct);
         }
         if (fresh.Count > 0)
+        {
             await SaveAsync(scheme, fresh, ct);
+            // Pointed at the game here, as their parent can be one of several of this catalogue's games it is.
+            var freshIds = fresh.Select(a => a.Id).ToList();
+            await db.Games.Where(g => g.Scheme == scheme && freshIds.Contains(g.SourceId))
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.ParentGameId, parentId), ct);
+        }
         db.ChangeTracker.Clear();
     }
 
@@ -190,10 +261,15 @@ public sealed partial class CatalogueGames
         }
     }
 
-    // A serial as Romdex keeps it: trimmed and upper-cased, as platforms differ in how they write the letters.
+    /// <summary>
+    /// A serial as Romdex keeps and compares it: its letters and digits, upper-cased, as sources write them differently,
+    /// such as Redump's <c>BLUS-30001</c> and PlayStation's <c>BLUS30001</c>.
+    /// </summary>
+    internal static string NormalSerial(string serial) => string.Concat(serial.Where(char.IsAsciiLetterOrDigit)).ToUpperInvariant();
+
     private static IEnumerable<(string Serial, string? Region)> SerialsOf(IEnumerable<CatalogueRelease> releases) =>
-        releases.Where(r => !string.IsNullOrWhiteSpace(r.Serial)).Select(r => (Serial: r.Serial!.Trim().ToUpperInvariant(), r.Region))
-            .DistinctBy(r => r.Serial);
+        releases.Where(r => !string.IsNullOrWhiteSpace(r.Serial)).Select(r => (Serial: NormalSerial(r.Serial!), r.Region))
+            .Where(r => r.Serial.Length > 0).DistinctBy(r => r.Serial);
 
     // Replaces the serials a catalogue gave an edition with those it gives now.
     private void SetSerials(Edition edition, string scheme, IEnumerable<CatalogueRelease> releases)
