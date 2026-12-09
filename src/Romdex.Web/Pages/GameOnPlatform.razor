@@ -149,7 +149,7 @@ else
                                     Title="Get: find it through the retrievers, each region you want that you don't have, or the best there is" OnClick="GetAsync" />
                     }
                 }
-                @* Your star and rating, as Melodex's songs and albums have; and the wishlist, in a region or any. *@
+                @* Your star and rating, as Melodex's songs and albums have; and the wishlist. *@
                 <IconButton Icon="@(game.Starred ? "starred" : "star")" On="game.Starred" Large="true" Disabled="_busy"
                             Title="@(game.Starred ? "Take the star off" : "Star it: it's under Starred in the Library's games")" OnClick="() => MarkAsync(new SetMark(Starred: !game.Starred))" />
                 @if (game.Wished)
@@ -159,17 +159,7 @@ else
                 }
                 else if (!have)
                 {
-                    @if (game.Regions.Count > 1)
-                    {
-                        <select aria-label="Region to wish for" @bind="_wishRegion">
-                            <option value="">Any region</option>
-                            @foreach (var region in game.Regions)
-                            {
-                                <option value="@region.Region">@Regions.Name(region.Region)</option>
-                            }
-                        </select>
-                    }
-                    <IconButton Icon="wish" Large="true" Disabled="_busy" Title="Wishlist: add it to your wishlist, to get later, in the region chosen beside it" OnClick="WishAsync" />
+                    <IconButton Icon="wish" Large="true" Disabled="_busy" Title="Wishlist: add it to your wishlist, to get later" OnClick="WishAsync" />
                 }
                 @if (!have || game.Ignored)
                 {
@@ -378,7 +368,6 @@ else
     private string? _error;
     private string? _actionError;
     private bool _busy;
-    private string _wishRegion = "";
     private string? _picked;
     private Dictionary<Guid, PlayInfo> _play = [];
     private readonly Dictionary<Guid, string> _opening = [];
@@ -409,7 +398,7 @@ else
     {
         // The same game on another platform is mostly the same page: what's known of it stays until this one's is in.
         var sameGame = _game is { } before && CatalogueId == before.CatalogueId;
-        (_game, _notFound, _error, _actionError, _wishRegion, _showEarlier) = (null, false, null, null, "", false);
+        (_game, _notFound, _error, _actionError, _showEarlier) = (null, false, null, null, false);
         if (!sameGame)
         {
             (_info, _summaryLong, _summaryOpen) = (null, null, false);
@@ -591,9 +580,9 @@ else
 
     private Task WishAsync() => ActAsync(async game =>
     {
-        var region = _wishRegion.Length > 0 ? _wishRegion : null;
-        await Wishlist.AddAsync(game.CatalogueId, game.Platform, region);
-        return await ReloadAsync(game) ?? game with { Wished = true, WishedRegion = region };
+        // A wish is for the game, in whichever region your preferences put first.
+        await Wishlist.AddAsync(game.CatalogueId, game.Platform, null);
+        return await ReloadAsync(game) ?? game with { Wished = true, WishedRegion = null };
     });
 
     private Task UnwishAsync() => ActAsync(async game =>

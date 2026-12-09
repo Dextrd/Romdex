@@ -79,8 +79,8 @@ fetch, to accept anyway. It's only there while a verifier is on: without one, no
 ## Your wishlist
 
 **Wishlist** on a game's page puts it on your wishlist, under **Library → Wishlist**, to get later: the game on that
-platform, in any region, or in one you pick. Each person has their own. An entry leaves the wishlist once the library
-has a copy of the game in its region, or any copy when it has none. **Get them all** asks for everything on it at
+platform, whatever its region: Get fetches the region your preferences put first. Each person has their own. An entry
+leaves the wishlist once the library has a copy of the game. **Get them all** asks for everything on it at
 once, as Get does for each, passing over games already being fetched and games you've ignored; or tick **Get what's
 on wishlists** under [Scheduled tasks](configuration.md#scheduled-tasks) to have everyone's asked for a few at a time.
 

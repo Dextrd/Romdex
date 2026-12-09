@@ -135,7 +135,7 @@ what it's about and what reviewers gave it. Below them:
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
   you've starred. A game's star and rating are shared by all its platforms, unless you tick **Rate each platform
   separately** under **Settings → Appearance**, for games that differ by platform.
-- **Wishlist**, to put it on your wishlist, for any region or for one you pick. See
+- **Wishlist**, to put the game on your wishlist, whatever its region. See
   [Your wishlist](downloads-and-filing.md#your-wishlist).
 - **Ignore**, for a game you never want: getting everything you wish for leaves it out.
 - What it's about, when the metadata plugins know: when it came out, who made it, its genres and series, its age

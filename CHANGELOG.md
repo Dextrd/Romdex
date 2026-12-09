@@ -151,7 +151,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   (which drops below on a narrow screen), the starred filter and the sort. Platforms can now be filtered.
 - A game's page: only the main button has its name (**Play**, or **Get** for a game you don't have, now the primary
   one); the rest are icons. The stars are at the right. Reviews graded with letters, such as *B+*, are coloured as
-  scores are, and the Roms heading counts only the roms listed.
+  scores are, and the Roms heading counts only the roms listed. A wish is for the whole game: the region list beside
+  Wishlist is gone, and Get fetches the region your preferences put first.
 
 ### Removed
 
