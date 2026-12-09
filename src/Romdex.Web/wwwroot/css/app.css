@@ -1814,30 +1814,26 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 }
 .game-summary-text p { margin: 0 0 .75rem; line-height: 1.55; }
 .game-summary-text p:last-child { margin-bottom: 0; }
-/* A line of what's known of the game under its description, cut short where it doesn't fit, with Details and where the
-   description is from at its end; Details opens the rest over the page below. */
-.game-strip { position: relative; display: flex; align-items: baseline; gap: .9rem; margin-top: .45rem; min-width: 0; }
+/* Under the description, when it came out where you'd want it, and More details at the right. */
+.game-strip { display: flex; align-items: baseline; gap: .9rem; margin-top: .45rem; min-width: 0; }
 .game-strip-facts { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strip-fact + .strip-fact::before { content: "·"; margin: 0 .55rem; color: var(--muted); }
-.strip-details { flex: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.strip-details { flex: none; margin-left: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .strip-details:hover { text-decoration: underline; }
-.strip-source { flex: none; white-space: nowrap; }
-.details-pop {
-    position: absolute; top: calc(100% + .4rem); left: 0; z-index: 31; width: min(38rem, 100%); max-height: min(70vh, 34rem); overflow-y: auto;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / .3);
-    font-size: .9rem; animation: rise-in .2s ease-out both; outline: none;
-}
-.details-pop-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: .6rem .6rem .4rem 1.1rem; background: var(--surface); }
-.details-pop-close { border: 0; background: none; font-size: 1.3rem; line-height: 1; padding: .1rem .45rem; color: var(--muted); }
-.details-pop-close:hover { color: var(--text); background: var(--bg); }
-.details-pop .game-facts { background: none; border: 0; padding: .2rem 1.1rem 1rem; gap: .8rem 1.25rem; }
-.details-pop .game-facts dd { white-space: normal; }
+/* Where the description is from, before its first words. */
+.summary-source { color: var(--muted); margin-right: .3rem; }
+/* Everything known of the game, in a dialog: each entry's values a line each, then its links. */
+.dialog.details-dialog { width: min(44rem, 100%); }
+.details-dialog .game-facts { background: none; border: 0; padding: .25rem 0 .5rem; gap: .9rem 1.5rem; font-size: .92rem; }
+.details-dialog .game-facts dd { white-space: normal; }
+.details-links { display: flex; flex-wrap: wrap; gap: .4rem; padding-top: .9rem; border-top: 1px solid var(--border); }
+.details-links .button { font-size: .85rem; padding: .3rem .7rem; text-decoration: none; }
 .fact-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; }
 .fact-list li { line-height: 1.35; padding-left: .75rem; text-indent: -.75rem; }
 .fact-tag { margin-left: .45rem; color: var(--muted); font-size: .8rem; }
 /* Releases as a table: each region, then its date. */
 .fact-list.table { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; }
 .fact-list.table li { display: contents; }
+.fact-list.table li > * { text-indent: 0; }
 .fact-list.table .fact-tag { margin: 0; font-size: inherit; }
 .summary-toggle {
     margin-left: auto; display: inline-flex; align-items: center; gap: .45rem; padding: .2rem .1rem; border: 0; background: none;

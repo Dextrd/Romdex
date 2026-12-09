@@ -184,9 +184,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A game's page: Reviews and Screenshots say where they're from at the right of their titles while open, linked to the
   game's page there where Romdex has it; the description's scrollbar is the page's, a little way from the text, and
   its foot no longer fades once there's no more below.
-- A game's page: a line under the description says who made it, its genres and when it first came out, with where the
-  description is from; **Details** opens all that's known of it over the page, its releases as a table of regions and
-  dates. Escape or a click elsewhere closes it.
+- A game's page: the description starts with where it's from. Under it is when the game came out in a region you want,
+  else the first release there is, and **More details…** opens all that's known of it in a dialog: its releases as a
+  table of regions and dates, its makers, genres, credits and the rest, and its links as buttons.
 
 ### Removed
 

@@ -85,7 +85,10 @@ else
                         }
                         else
                         {
+                            var made = info.Developers.Concat(info.Publishers).Distinct().Take(2).ToList();
                             @if (year is not null) { <span>@year</span> }
+                            @if (made.Count > 0) { <span class="muted">@string.Join(" · ", made)</span> }
+                            @if (info.Genres.Count > 0) { <span class="muted">@Capitalised(info.Genres[0])</span> }
                         }
                         @if (game.Kind != "Game") { <span class="muted">@Kind(game.Kind)</span> }
                         <span class="badge @Format.Badge(have ? TitleStatus.Owned : TitleStatus.Missing)">@(have ? "Owned" : "Missing")</span>
@@ -185,55 +188,33 @@ else
                    or scrolled by hand (game.js). *@
                 <div class="game-summary">
                     <div class="game-summary-text" id="game-summary-text" tabindex="0" @ref="_summary">
-                        @foreach (var paragraph in summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries))
+                        @{ var paragraphs = summary.Split("\n\n", StringSplitOptions.RemoveEmptyEntries); }
+                        @for (var i = 0; i < paragraphs.Length; i++)
                         {
-                            <p>@paragraph</p>
+                            @* Where it's from, before its first words. *@
+                            <p>
+                                @if (i == 0 && info.SummarySource is { } source)
+                                {
+                                    <span class="summary-source">From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }:</span>
+                                }
+                                @paragraphs[i]
+                            </p>
                         }
                     </div>
                 </div>
             }
             @if (info is not null && !(loading && info.Summary is null))
             {
-                var all = Facts(info, game.OtherNames);
-                @* A line of what's known of it under the description, with where that's from; the rest under Details. *@
+                var released = Release(game, info);
+                @* When it came out where you'd want it, and the rest of what's known of it under More details. *@
                 <div class="game-strip small">
-                    <span class="game-strip-facts">
-                        @foreach (var (label, value) in StripFacts(info))
-                        {
-                            <span class="strip-fact"><span class="muted">@label</span> @value</span>
-                        }
-                    </span>
-                    @if (all.Count > 0)
+                    @if (released is { } release)
                     {
-                        <button type="button" class="strip-details" aria-haspopup="dialog" aria-expanded="@(_detailsOpen ? "true" : "false")"
-                                @onclick="() => _detailsOpen = !_detailsOpen">Details</button>
+                        <span class="game-strip-facts"><span class="muted">Released</span> @release</span>
                     }
-                    @if (info.SummarySource is { } source)
+                    @if (Facts(game, info).Count > 0)
                     {
-                        <span class="muted strip-source">
-                            From @if (info.SummaryUrl is { } url) { <a href="@url" target="_blank" rel="noopener noreferrer">@source</a> } else { <span>@source</span> }
-                        </span>
-                    }
-                    @if (_detailsOpen && all.Count > 0)
-                    {
-                        <div class="menu-backdrop" @onclick="() => _detailsOpen = false"></div>
-                        <div class="details-pop" role="dialog" aria-label="Details" tabindex="-1" @ref="_details" @onkeydown="CloseDetailsOnEscape">
-                            <div class="details-pop-head">
-                                <strong>Details</strong>
-                                <button type="button" class="details-pop-close" aria-label="Close" @onclick="() => _detailsOpen = false">×</button>
-                            </div>
-                            <dl class="game-facts">
-                                @foreach (var fact in all)
-                                {
-                                    <dt>@fact.Label</dt>
-                                    <dd>
-                                        <ul class="fact-list @(fact.Table ? "table" : null)">
-                                            @foreach (var line in fact.Items) { @FactItem(line, fact.Table) }
-                                        </ul>
-                                    </dd>
-                                }
-                            </dl>
-                        </div>
+                        <button type="button" class="strip-details" aria-haspopup="dialog" @onclick="() => _detailsOpen = true">More details…</button>
                     }
                 </div>
             }
@@ -372,6 +353,35 @@ else
     </div>
     </div>
 
+    @if (_detailsOpen && info is not null)
+    {
+        <Dialog Title="@game.Name" Class="details-dialog" OnClose="() => _detailsOpen = false">
+            <dl class="game-facts">
+                @foreach (var fact in Facts(game, info).Where(f => f.Label is not ("Link" or "Links")))
+                {
+                    <dt>@fact.Label</dt>
+                    <dd>
+                        <ul class="fact-list @(fact.Table ? "table" : null)">
+                            @foreach (var line in fact.Items) { @FactItem(line, fact.Table) }
+                        </ul>
+                    </dd>
+                }
+            </dl>
+            @if (info.Links.Count > 0)
+            {
+                <div class="details-links">
+                    @foreach (var link in info.Links)
+                    {
+                        <a class="button" href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Site</a>
+                    }
+                </div>
+            }
+            <div class="toolbar dialog-buttons">
+                <button @onclick="() => _detailsOpen = false">Close</button>
+            </div>
+        </Dialog>
+    }
+
     @if (_viewing is { } viewing)
     {
         <div class="lightbox" role="dialog" aria-label="@ImageName(viewing)" tabindex="-1" @ref="_lightbox" @onclick="() => _viewing = null"
@@ -405,9 +415,8 @@ else
     private readonly CancellationTokenSource _gone = new();
     private ElementReference _summary;
     private ElementReference _lightbox;
-    // The details, open over the page, and focused when they open so Escape closes them.
-    private bool _detailsOpen, _focusDetails;
-    private ElementReference _details;
+    // Everything known of the game, in a dialog over the page.
+    private bool _detailsOpen;
     // The summary the description last started scrolling through.
     private string? _scrolling;
     private Screenshot? _viewing;
@@ -528,13 +537,7 @@ else
         }
         else if (_viewing is null)
             _focusViewing = false;
-        if (_detailsOpen && !_focusDetails)
-        {
-            _focusDetails = true;
-            await _details.FocusAsync();
-        }
-        else if (!_detailsOpen)
-            _focusDetails = false;
+
         // A new summary scrolls through itself from the top.
         if (_info?.Summary is { } summary && summary != _scrolling)
         {
@@ -896,27 +899,27 @@ else
     private static string? SiteUrl(GameInfo info, string site) =>
         info.Links.FirstOrDefault(l => l.Site.Equals(site, StringComparison.OrdinalIgnoreCase))?.Url;
 
-    private void CloseDetailsOnEscape(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape")
-            _detailsOpen = false;
-    }
-
     // An entry of the details: its values each on a line of their own; as a table, each with what it's for first, such
     // as a release's region before its date.
     private sealed record Fact(string Label, IReadOnlyList<FactLine> Items, bool Table = false);
     private sealed record FactLine(string Text, string? Tag = null, string? Url = null);
 
     // Everything known about the game, in the order people look for it.
-    private static List<Fact> Facts(GameInfo info, IReadOnlyList<string> otherNames)
+    private static List<Fact> Facts(CatalogueGamePage game, GameInfo info)
     {
+        var otherNames = game.OtherNames;
         var facts = new List<Fact>();
         void Add(string one, string many, IReadOnlyList<string> values)
         {
             if (values.Count > 0)
                 facts.Add(new(values.Count == 1 ? one : many, values.Select(v => new FactLine(Capitalised(v))).ToList()));
         }
-        if (info.Released.Count > 0)
+        // The catalogue's releases on the platform, each region once; else the metadata plugins'.
+        var catalogue = Dated(game);
+        if (catalogue.Count > 0)
+            facts.Add(new("Released", catalogue.Select(r => new FactLine(Format.ReleaseDate(r.Date!), r.Region is { } region ? Regions.Name(region) : null)).ToList(),
+                Table: catalogue.Any(r => r.Region is not null)));
+        else if (info.Released.Count > 0)
             facts.Add(new("Released", info.Released.Select(r => new FactLine(Format.ReleaseDate(r.Date),
                 r.Region is null && r.Platform is null ? null : string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>()))).ToList(),
                 Table: info.Released.Any(r => r.Region is not null || r.Platform is not null)));
@@ -934,21 +937,22 @@ else
         return facts;
     }
 
-    // The few of them that fit on a line: who made it, its genres and when it first came out, the first of each with how
-    // many more there are.
-    private static List<(string Label, string Value)> StripFacts(GameInfo info)
+    // The catalogue's releases of the game on the platform with a date, earliest first, each region once.
+    private static List<CatalogueGameRelease> Dated(CatalogueGamePage game) =>
+        game.Releases.Where(r => r.Date is not null && (r.Platform is null || r.Platform == game.Platform))
+            .OrderBy(r => r.Date, StringComparer.Ordinal).DistinctBy(r => r.Region).ToList();
+
+    // When it came out where you'd want it: the earliest release in a region of a ROM of a region you want, else the
+    // earliest there is; the metadata plugins' where the catalogue has no dates.
+    private static string? Release(CatalogueGamePage game, GameInfo info)
     {
-        var facts = new List<(string, string)>();
-        static string FirstOf(IReadOnlyList<string> values) => Capitalised(values[0]) + (values.Count > 1 ? $" +{values.Count - 1}" : "");
-        if (info.Developers.Count > 0)
-            facts.Add(("Developer", FirstOf(info.Developers)));
-        if (info.Publishers.Count > 0 && !info.Publishers.SequenceEqual(info.Developers))
-            facts.Add(("Publisher", FirstOf(info.Publishers)));
-        if (info.Genres.Count > 0)
-            facts.Add((info.Genres.Count == 1 ? "Genre" : "Genres", string.Join(", ", info.Genres.Take(2).Select(Capitalised)) + (info.Genres.Count > 2 ? $" +{info.Genres.Count - 2}" : "")));
-        if (info.Released.OrderBy(r => r.Date, StringComparer.Ordinal).FirstOrDefault() is { } first)
-            facts.Add(("Released", Format.ReleaseDate(first.Date) + (first.Region is { } region ? $" ({region})" : "")));
-        return facts;
+        var wanted = (game.Roms ?? []).Where(r => r.Dump?.Tier == RegionTier.Wanted).SelectMany(r => r.Regions).ToHashSet();
+        var dated = Dated(game);
+        if ((dated.FirstOrDefault(r => r.Region is { } region && wanted.Contains(region)) ?? dated.FirstOrDefault()) is { } release)
+            return Format.ReleaseDate(release.Date!) + (release.Region is { } region ? $" ({Regions.Name(region)})" : "");
+        return info.Released.OrderBy(r => r.Date, StringComparer.Ordinal).FirstOrDefault() is { } first
+            ? Format.ReleaseDate(first.Date) + (first.Region is { } where ? $" ({where})" : "")
+            : null;
     }
 
     private static RenderFragment FactItem(FactLine line, bool table) => __builder =>

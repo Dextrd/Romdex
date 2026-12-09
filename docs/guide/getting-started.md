@@ -147,9 +147,10 @@ platform; pointing at a score shows them all. What the page looks up comes in as
 - **Wishlist**, to put the game on your wishlist, whatever its region. See
   [Your wishlist](downloads-and-filing.md#your-wishlist).
 - **Ignore**, for a game you never want: getting everything you wish for leaves it out.
-- What it's about, when the metadata plugins know: a description, its age rating, reviews and screenshots. Under the
-  description is a line of who made it, its genres and when it first came out; **Details** opens all that's known of
-  it: its releases in each region, other names, makers, genres, modes, series, credits and links. See
+- What it's about, when the metadata plugins know: a description, its age rating, reviews and screenshots. The
+  description starts with where it's from. Under it is when the game came out in a region you want (else the first
+  release there is), and **More details…** opens all that's known of it: its releases in each region, other names,
+  makers, genres, modes, series, credits and links. See
   [Metadata](plugins.md#metadata).
 
 **Play** plays a copy in the browser, and **Open in RomM** opens it there: see
