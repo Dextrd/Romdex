@@ -191,6 +191,7 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   which is how good your copy is or a grey **Missing**, with **Play** or **Get** at the right. Opened, each has a line
   for its release and serial, where the library has it, its dump's name and each checksum, with a copy button on the
   line pointed at.
+- A game's **More of** sections open and close as its others do, each with how many games it has.
 
 ### Removed
 

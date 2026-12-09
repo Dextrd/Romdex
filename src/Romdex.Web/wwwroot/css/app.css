@@ -2121,4 +2121,4 @@ button.card.tool-card { font: inherit; text-align: left; width: 100%; cursor: po
     .game-content :is(.game-summary, .game-facts, .game-meta > *, .game-reviews, .game-images, .game-series, .score, .shot, .tile-wrap, .rom-row, .age-rating, .game-links) { animation: none; }
 }
 /* Room above a row that lifts its tiles on hover, inside a section that opens and shuts. */
-:is(.game-reviews, .game-images) .collapsible-inner { padding-top: 4px; margin-top: -4px; }
+:is(.game-reviews, .game-images, .game-series) .collapsible-inner { padding-top: 4px; margin-top: -4px; }

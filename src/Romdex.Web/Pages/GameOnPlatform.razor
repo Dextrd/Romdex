@@ -333,7 +333,11 @@ else
             @foreach (var series in info.InSeries)
             {
                 <section class="game-series">
-                    <h2 class="section">More of @series.Name</h2>
+                    @{ var key = SeriesSection + series.Name; }
+                    <h2 class="section">
+                        <SectionToggle Open="IsOpen(key)" OnToggle="() => ToggleAsync(key)">More of @series.Name <span class="muted">(@series.Games.Count)</span></SectionToggle>
+                    </h2>
+                    <Collapsible Open="IsOpen(key)">
                     <Carousel @key="series.Name" TrackClass="series-track" Label="@($"Games in {series.Name}")">
                         @foreach (var other in series.Games)
                         {
@@ -348,6 +352,7 @@ else
                             </div>
                         }
                     </Carousel>
+                    </Collapsible>
                 </section>
             }
         }
@@ -673,10 +678,10 @@ else
 
     // The page's sections, each opened and closed by its title, as Melodex's song page's are: its ROMs start open, its
     // updates and DLC shut. What you open or close is kept, for every game.
-    private const string SectionsKey = "game.sections", RomsSection = "roms", ReviewsSection = "reviews", ScreenshotsSection = "screenshots";
+    private const string SectionsKey = "game.sections", RomsSection = "roms", ReviewsSection = "reviews", ScreenshotsSection = "screenshots", SeriesSection = "series:";
     private Dictionary<string, bool> _sections = [];
 
-    private bool IsOpen(string section) => _sections.TryGetValue(section, out var open) ? open : section is RomsSection or ReviewsSection or ScreenshotsSection;
+    private bool IsOpen(string section) => _sections.TryGetValue(section, out var open) ? open : section is RomsSection or ReviewsSection or ScreenshotsSection || section.StartsWith(SeriesSection, StringComparison.Ordinal);
 
     private Task ToggleAsync(string section)
     {
