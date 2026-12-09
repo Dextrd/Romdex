@@ -58,6 +58,11 @@ dates and checksums: never keys, licences or links to download from.
   title metadata Nintendo's CDN gives every 3DS, asked as a game is looked up. Updates are numbered as the 3DS numbers
   them, such as *v1072*, not as a game's maker does. Nintendo's CDN is only served over plain HTTP; turn **Ask
   Nintendo's CDN** off to leave it out. It never reads keys.
+- **Xbox Unity** (built in, off until you add it) fills in Xbox 360 games: their title IDs and every version of their
+  title updates, each with its size and SHA-1, from [Xbox Unity](https://xboxunity.net), the service Aurora and
+  FreeStyle Dash use, asked as a game is looked up. A disc's serial gives its title ID, so `MS-2022` in Redump's DAT is
+  Halo 3's `4D5307E6`. Each disc and region of a game has its own build of an update; Romdex shows each version once,
+  with a file for each.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,

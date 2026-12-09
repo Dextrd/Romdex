@@ -206,6 +206,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   and a game can be several of another catalogue's, one for each region.
 - A **Nintendo 3DS titles** catalogue plugin: 3DS games' title IDs and product codes from 3dsdb and hax0kartik's eShop
   lists, and each game's latest update and DLC, with sizes and checksums, from the title metadata on Nintendo's CDN.
+- An **Xbox Unity** catalogue plugin: Xbox 360 games' title IDs and every version of their title updates, with sizes
+  and checksums, found by the serials the verifiers' DATs give their discs.
 
 ### Removed
 
