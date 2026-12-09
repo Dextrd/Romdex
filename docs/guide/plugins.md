@@ -52,6 +52,12 @@ dates and checksums: never keys, licences or links to download from.
   by the serials your verifiers' DATs give their dumps, such as Redump's `BLUS-30443`. Sony's server is signed by
   Sony's own root certificate, not one a browser trusts: the plugin trusts it for that server alone. It never reads a
   licence (NoPayStation's RAP and zRIF columns) or a link to download from.
+- **Nintendo 3DS titles** (built in, off until you add it) fills in 3DS games: their title IDs and product codes from
+  [3dsdb](https://3dsdb.com)'s list of cartridges and [hax0kartik's lists](https://hax0kartik.github.io/3dsdb/) of the
+  eShop, read once a week, and each game's latest update and its DLC, with each content's size and SHA-256, from the
+  title metadata Nintendo's CDN gives every 3DS, asked as a game is looked up. Updates are numbered as the 3DS numbers
+  them, such as *v1072*, not as a game's maker does. Nintendo's CDN is only served over plain HTTP; turn **Ask
+  Nintendo's CDN** off to leave it out. It never reads keys.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,

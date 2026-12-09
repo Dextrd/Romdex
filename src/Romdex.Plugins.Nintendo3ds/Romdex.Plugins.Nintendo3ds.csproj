@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Romdex.Plugins.Nintendo3ds</RootNamespace>
+    <Description>Romdex catalogue plugin that fills in 3DS games from 3dsdb, hax0kartik's eShop lists and Nintendo's CDN.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Romdex.Contracts\Romdex.Contracts.csproj" />
+    <Compile Include="..\Shared\CatalogueLists.cs" Link="Shared\CatalogueLists.cs" />
+    <InternalsVisibleTo Include="Romdex.Core.Tests" />
+  </ItemGroup>
+
+</Project>

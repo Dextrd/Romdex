@@ -204,6 +204,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   NoPayStation's lists, and PS3 updates from Sony's update server, trusting Sony's root certificate for it alone.
   Disc games are found by the serials the verifiers' DATs give their dumps, now kept for each game after matching,
   and a game can be several of another catalogue's, one for each region.
+- A **Nintendo 3DS titles** catalogue plugin: 3DS games' title IDs and product codes from 3dsdb and hax0kartik's eShop
+  lists, and each game's latest update and DLC, with sizes and checksums, from the title metadata on Nintendo's CDN.
 
 ### Removed
 
