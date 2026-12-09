@@ -9,6 +9,8 @@ public sealed class AboutPageTests
     private static readonly Dictionary<string, string> Named = new(StringComparer.OrdinalIgnoreCase)
     {
         ["DatFolder"] = "DAT folder",
+        ["Nintendo3ds"] = "Nintendo 3DS",
+        ["XboxUnity"] = "Xbox Unity",
     };
 
     [Fact]
