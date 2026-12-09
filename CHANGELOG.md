@@ -192,6 +192,12 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   for its release and serial, where the library has it, its dump's name and each checksum, with a copy button on the
   line pointed at.
 - A game's **More of** sections open and close as its others do, each with how many games it has.
+- Several catalogue plugins can be on at once, as in Melodex: the first is the core catalogue, such as IGDB, and the
+  ones after it fill in what it lacks, such as a game's updates and DLC and the serials of its releases, added to its
+  games rather than as games of their own. A game is found in them by a serial the two share, else by its name on its
+  platforms; an add-on two of them know is one add-on. The catalogue plugin contract is 1.3: releases have serials,
+  games a version and files (names, sizes and checksums only), and a catalogue can list a game's add-ons and find a
+  game by a serial.
 
 ### Removed
 

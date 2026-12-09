@@ -1,7 +1,7 @@
 namespace Romdex.Contracts.Plugins.Catalogue;
 
 /// <summary>
-/// Catalogue plugin contract (version 1.0): what games exist, on which platforms, released where and when and under what
+/// Catalogue plugin contract (version 1.3): what games exist, on which platforms, released where and when and under what
 /// names. One entry for each game, however many platforms, regions and dumps it has. Romdex asks live: to say what a
 /// file in the library is, and to find a game to get; it keeps only the games something of the user's points to. Whether some bytes are a good dump
 /// of one isn't a catalogue's job: that's a verifier's, an <see cref="Index.IIndexPlugin"/>'s. Nor are covers and
@@ -13,6 +13,15 @@ namespace Romdex.Contracts.Plugins.Catalogue;
 /// <see cref="CatalogueUnavailableException"/> says to try again later. IDs, of platforms and games alike, are the
 /// source's own, as strings. Two plugins with the same <see cref="Scheme"/>, such as one that asks IGDB directly and one
 /// that asks it through a proxy, must give the same IDs, so either can take over from the other.
+/// <para>
+/// Several catalogue plugins can be on at once (since 1.3). The first in the user's order is the core catalogue, such as
+/// IGDB: its games are Romdex's games. Those after it fill in what it lacks, as Melodex's do for MusicBrainz: each game
+/// of the core's is looked for in them, by a serial its releases share (<see cref="ICatalogueSerials"/>) or else by its
+/// name on its platforms, and what they know is added to the one game rather than making another: their IDs, the
+/// serials and dates of releases, and the game's add-ons (<see cref="ICatalogueAddOns"/>), such as updates. Where two
+/// catalogues know one add-on, it's one add-on too. Plugins only give what's public about a game, such as names, IDs,
+/// versions, sizes, dates and checksums: never keys, licences or links to download from.
+/// </para>
 /// </remarks>
 public interface ICataloguePlugin : IPlugin
 {
@@ -70,6 +79,14 @@ public sealed record CataloguePage(IReadOnlyList<CatalogueGame> Games, string? N
 /// Pictures of it being played, as absolute https addresses; empty when the source has none, null when it doesn't say.
 /// Since 1.2.
 /// </param>
+/// <param name="Version">
+/// For an update, its version as the platform numbers it, such as <c>01.02</c> or <c>v65536</c>; null otherwise, or when
+/// the source doesn't say. Since 1.3.
+/// </param>
+/// <param name="Files">
+/// The files it's made of, as the platform's own store has them, such as an update's package: what lets a file in the
+/// library be known as it. Null when the source doesn't say. Since 1.3.
+/// </param>
 public sealed record CatalogueGame(
     string Id,
     string Name,
@@ -81,7 +98,38 @@ public sealed record CatalogueGame(
     IReadOnlyDictionary<string, string>? Ids = null,
     DateTimeOffset? Changed = null,
     string? Cover = null,
-    IReadOnlyList<string>? Screenshots = null);
+    IReadOnlyList<string>? Screenshots = null,
+    string? Version = null,
+    IReadOnlyList<CatalogueFile>? Files = null);
+
+/// <summary>A file a game, update or DLC is made of, as its platform's store has it. Only what's public: never a key.</summary>
+/// <param name="Name">Its name, or its ID in the store, such as a package's content ID.</param>
+/// <param name="Size">Its size in bytes, if the source says.</param>
+/// <param name="Hashes">Its checksums, by algorithm, lowercased hex: <c>crc32</c>, <c>md5</c>, <c>sha1</c> or <c>sha256</c>.</param>
+public sealed record CatalogueFile(string Name, long? Size = null, IReadOnlyDictionary<string, string>? Hashes = null);
+
+/// <summary>
+/// A catalogue that knows a game's add-ons: its DLC, expansions, updates and other parts. Optional; since 1.3.
+/// </summary>
+public interface ICatalogueAddOns
+{
+    /// <summary>
+    /// A game's add-ons, each with <see cref="CatalogueGame.ParentId"/> the game's ID: an update with its
+    /// <see cref="CatalogueGame.Version"/>, one entry for each version the source knows. Empty when it has none, or the
+    /// source doesn't have the game.
+    /// </summary>
+    Task<IReadOnlyList<CatalogueGame>> ListAddOnsAsync(string gameId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A catalogue that can find a game by a serial, the ID a platform gives each release, such as a title ID or product
+/// code (<see cref="CatalogueRelease.Serial"/>). Optional; since 1.3.
+/// </summary>
+public interface ICatalogueSerials
+{
+    /// <summary>The games with a release of this serial; empty when there's none.</summary>
+    Task<IReadOnlyList<CatalogueGame>> FindBySerialAsync(string serial, CancellationToken cancellationToken);
+}
 
 /// <summary>Another name a game has.</summary>
 /// <param name="Name">The name.</param>
@@ -93,8 +141,13 @@ public sealed record CatalogueName(string Name, string? Note = null);
 /// <param name="Region">Where, as one of <see cref="CatalogueRegions"/>; null when the source doesn't say.</param>
 /// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>, as precisely as the source knows; null when it doesn't.</param>
 /// <param name="Status">Whether it came out, or only as far as a beta, or was cancelled.</param>
+/// <param name="Serial">
+/// The ID the platform gave this release, as the platform writes it, such as a title ID (<c>0100000000010000</c>,
+/// <c>BLUS30001</c>) or a product code (<c>CTR-P-AXXE</c>): what pins two catalogues' games, and a dump, to one another.
+/// Null when the source doesn't say. Since 1.3.
+/// </param>
 public sealed record CatalogueRelease(string PlatformId, string? Region = null, string? Date = null,
-    CatalogueReleaseStatus Status = CatalogueReleaseStatus.Released);
+    CatalogueReleaseStatus Status = CatalogueReleaseStatus.Released, string? Serial = null);
 
 /// <summary>What sort of game an entry is.</summary>
 public enum CatalogueGameKind

@@ -22,7 +22,17 @@ change either.
 A catalogue plugin says what each game is: one entry for each game, however many regions and platforms it has, with
 where and when it came out, its other names, such as its Japanese title, and its cover. Romdex needs one: each file in
 your library is linked to a game by its name, searched for in the catalogue on its platform, and Search asks it for
-any game. Only the first that's on is used. Setup asks for one first.
+any game. Setup asks for one first.
+
+Several can be on at once, in order, as in Melodex. The first is the **core catalogue**, such as IGDB: its games are
+Romdex's games. The ones after it fill in what it lacks, such as a game's updates and DLC, or the serial a platform
+gave each release. Each game of the core's is looked for in them by its ID there once it's known, else by a serial the
+two share, else by its name or one of its other names, word for word, on its platforms, unless their serials say
+they're two games of one name. What one knows is added to the game rather than making another: its ID there, the
+serials and dates of regions the core catalogue doesn't have, and the game's add-ons. An add-on two catalogues know,
+by its name and version, is one add-on too. If one of them isn't answering, the game keeps what it had from it until
+it's next looked up. Catalogue plugins only read what's public about a game, such as names, IDs, versions, sizes,
+dates and checksums: never keys, licences or links to download from.
 
 - **IGDB** (built in, off until you add it) reads [IGDB](https://www.igdb.com). It needs a Twitch app of your own: any
   Twitch account with two-factor authentication on can register one, free, at

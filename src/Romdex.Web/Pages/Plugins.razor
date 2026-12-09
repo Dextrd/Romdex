@@ -22,7 +22,7 @@ else
         @if (Shows(PluginType.Catalogue))
         {
             @Section(PluginType.Catalogue, "Catalogue",
-                "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. Your files are matched to its games by their names. The first that's on is used.",
+                "What each game is, one entry each, with where and when it came out, such as from IGDB. It's asked live, and only the games your library points to are kept. Your files are matched to its games by their names. The first is the core catalogue; the ones after it fill in what it doesn't have, such as a game's updates and DLC, added to its games rather than as games of their own.",
                 "No catalogue yet. Romdex needs one to know what your games are: add IGDB, with a Twitch app's client ID and secret.", CatalogueStatus)
         }
         @if (Shows(PluginType.Index))

@@ -265,6 +265,121 @@ public sealed class CatalogueGamesTests : IDisposable
         Assert.Null(CatalogueGames.Named("Kite", [KiteStory]));
     }
 
+    // A catalogue after the core one, as NoPayStation would be: its games are named by their serials.
+    private readonly FakeCatalogue _gaps = new([new("ps2", "Sony PlayStation 2")], "nps");
+
+    private static readonly CatalogueGame GapKiteStory = new("SLUS-20001", "KITE STORY", CatalogueGameKind.Game,
+    [
+        // A region the core catalogue has, with a serial, and one it doesn't.
+        new("ps2", CatalogueRegions.NorthAmerica, "2004-09-30", Serial: "slus-20001"),
+        new("ps2", CatalogueRegions.Japan, "2004-08-01", Serial: "SLPS-20001"),
+    ], Ids: new Dictionary<string, string> { ["nps-content"] = "UP0001-SLUS20001", ["igdb"] = "999" });
+
+    [Fact]
+    public async Task A_game_another_catalogue_knows_is_one_game_with_what_that_one_adds()
+    {
+        _catalogue.Games = [KiteStory, new("1002", "Kite Story: Windy Day", CatalogueGameKind.Dlc, [new("8")], ParentId: "1001")];
+        _gaps.Games =
+        [
+            GapKiteStory,
+            new("UP0001-WINDY", "Kite Story - Windy Day", CatalogueGameKind.Pack, [new("ps2", CatalogueRegions.NorthAmerica)], ParentId: "SLUS-20001",
+                Files: [new CatalogueFile("UP0001-WINDY", 1024)]),
+            new("SLUS-20001:1.01", "Kite Story", CatalogueGameKind.Update, [new("ps2", CatalogueRegions.NorthAmerica, "2004-11-02")], ParentId: "SLUS-20001",
+                Version: "1.01", Files: [new CatalogueFile("SLUS-20001-V0101.pkg", 2048, new Dictionary<string, string> { ["sha1"] = "ab12" })]),
+        ];
+
+        var id = await GamesAsync(g => g.KeepAsync("1001", default), gaps: true);
+
+        await using (var scope = Scope(out var db))
+        {
+            var games = await db.Games.Include(g => g.ExternalIds).Include(g => g.Editions).ThenInclude(e => e.Releases)
+                .Include(g => g.Editions).ThenInclude(e => e.Serials).AsSplitQuery().ToListAsync();
+            // The game, its DLC from both catalogues as one, and the update only the second knows.
+            Assert.Equal(3, games.Count);
+            var game = games.Single(g => g.Id == id);
+            var ids = game.ExternalIds.ToDictionary(i => i.Scheme, i => i.Value);
+            Assert.Equal("SLUS-20001", ids["nps"]);
+            Assert.Equal("UP0001-SLUS20001", ids["nps-content"]);
+            // Its own catalogue's ID isn't another's to change.
+            Assert.Equal("1001", ids["igdb"]);
+            var ps2 = game.Editions.Single(e => e.Releases.Any(r => r.Region == CatalogueRegions.Europe));
+            // Its own date for North America stands; Japan, which it doesn't have, is added.
+            Assert.Equal([(CatalogueRegions.Europe, "2004-10", null), (CatalogueRegions.Japan, "2004-08-01", "nps"), (CatalogueRegions.NorthAmerica, "2004-09-28", null)],
+                ps2.Releases.Select(r => (r.Region, r.Date, r.Source)).OrderBy(r => r.Region));
+            Assert.Equal([("SLPS-20001", CatalogueRegions.Japan), ("SLUS-20001", CatalogueRegions.NorthAmerica)],
+                ps2.Serials.Select(s => (s.Serial, s.Region)).OrderBy(s => s.Serial));
+
+            var dlc = games.Single(g => g.SourceId == "1002");
+            Assert.Equal(id, dlc.ParentGameId);
+            Assert.Equal("UP0001-WINDY", dlc.ExternalIds.Single(i => i.Scheme == "nps").Value);
+            Assert.Contains("UP0001-WINDY", dlc.FilesJson);
+
+            var update = games.Single(g => g.Kind == CatalogueGameKind.Update);
+            Assert.Equal(("nps", id, "1.01"), (update.Scheme, update.ParentGameId, update.Version));
+            Assert.Contains("ab12", update.FilesJson);
+        }
+
+        // Looked up again, it's still one game with the same add-ons, and keeps what the second catalogue said.
+        await AgeAsync();
+        await GamesAsync(g => g.RefreshAsync(null, default), gaps: true);
+        await using (var scope = Scope(out var db))
+        {
+            Assert.Equal(3, await db.Games.CountAsync());
+            Assert.Equal("SLUS-20001", (await db.GameExternalIds.SingleAsync(i => i.GameId == id && i.Scheme == "nps")).Value);
+            // The game's Japanese release, and the DLC's North American one: neither twice.
+            Assert.Equal(2, await db.EditionReleases.CountAsync(r => r.Source == "nps"));
+            Assert.Equal(2, await db.EditionSerials.CountAsync());
+            Assert.Equal(id, (await db.Games.SingleAsync(g => g.Kind == CatalogueGameKind.Update)).ParentGameId);
+        }
+        // Found again by its ID there, not searched for.
+        Assert.Single(_gaps.Searched);
+
+        // With the second catalogue not answering, the game is still looked up, and keeps what it had from it.
+        await AgeAsync();
+        _gaps.Busy = true;
+        await GamesAsync(g => g.RefreshAsync(null, default), gaps: true);
+        await using (var scope = Scope(out var db))
+        {
+            Assert.Equal("SLUS-20001", (await db.GameExternalIds.SingleAsync(i => i.GameId == id && i.Scheme == "nps")).Value);
+            Assert.Equal(id, (await db.Games.SingleAsync(g => g.Kind == CatalogueGameKind.Update)).ParentGameId);
+        }
+    }
+
+    [Fact]
+    public async Task A_serial_pins_a_game_in_another_catalogue_and_two_games_of_one_name_with_other_serials_are_two()
+    {
+        // The core catalogue knows the game's serial; the second has a game of the same name with another, and the game
+        // itself under another name.
+        _catalogue.Games = [KiteStory with { Releases = [new("8", CatalogueRegions.NorthAmerica, "2004-09-28", Serial: "SLUS-20001")] }];
+        _gaps.Games =
+        [
+            new("SLUS-29999", "Kite Story", CatalogueGameKind.Game, [new("ps2", CatalogueRegions.NorthAmerica, Serial: "SLUS-29999")]),
+            new("SLUS-20001", "Kite Tale", CatalogueGameKind.Game, [new("ps2", CatalogueRegions.NorthAmerica, Serial: "SLUS-20001")]),
+        ];
+
+        var id = await GamesAsync(g => g.KeepAsync("1001", default), gaps: true);
+
+        await using var scope = Scope(out var db);
+        Assert.Equal("SLUS-20001", (await db.GameExternalIds.SingleAsync(i => i.GameId == id && i.Scheme == "nps")).Value);
+
+        // Without a serial to find it by, the one of the same name but another serial isn't taken for it.
+        _gaps.BySerial = false;
+        await db.GameExternalIds.Where(i => i.Scheme == "nps").ExecuteDeleteAsync();
+        await AgeAsync();
+        await GamesAsync(g => g.RefreshAsync(null, default), gaps: true);
+        Assert.False(await db.GameExternalIds.AnyAsync(i => i.Scheme == "nps"));
+    }
+
+    // Runs something of the catalogue of games against the made-up catalogue, and the second one after it if asked.
+    private async Task<T> GamesAsync<T>(Func<CatalogueGames, Task<T>> run, bool gaps)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<RomdexDbContext>();
+        var games = new CatalogueGames(db, _ => Task.FromResult<IReadOnlyList<ICataloguePlugin>>(gaps ? [_catalogue, _gaps] : [_catalogue]),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogueGames>.Instance);
+        return await run(games);
+    }
+
     // Runs something of the catalogue of games against the made-up catalogue.
     private async Task<T> GamesAsync<T>(Func<CatalogueGames, Task<T>> run)
     {
@@ -291,15 +406,25 @@ public sealed class CatalogueGamesTests : IDisposable
     }
 
     /// <summary>A catalogue that has the games it's given, and remembers what it was asked.</summary>
-    private sealed class FakeCatalogue(IReadOnlyList<CataloguePlatform> platforms) : ICataloguePlugin
+    private sealed class FakeCatalogue(IReadOnlyList<CataloguePlatform> platforms, string scheme = "igdb")
+        : ICataloguePlugin, ICatalogueAddOns, ICatalogueSerials
     {
         public List<CatalogueGame> Games { get; set; } = [];
+        public bool BySerial { get; set; } = true;
+
+        public Task<IReadOnlyList<CatalogueGame>> ListAddOnsAsync(string gameId, CancellationToken cancellationToken) =>
+            Busy ? throw new CatalogueUnavailableException("Busy.") : Task.FromResult<IReadOnlyList<CatalogueGame>>(Games.Where(g => g.ParentId == gameId).ToList());
+
+        public Task<IReadOnlyList<CatalogueGame>> FindBySerialAsync(string serial, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CatalogueGame>>(BySerial
+                ? Games.Where(g => g.Releases.Any(r => string.Equals(r.Serial, serial, StringComparison.OrdinalIgnoreCase))).ToList()
+                : []);
         public List<(string Text, IReadOnlyList<string>? Platforms)> Searched { get; } = [];
         public int PlatformsListed { get; private set; }
         public int LookedUp { get; private set; }
         public bool Busy { get; set; }
 
-        public string Scheme => "igdb";
+        public string Scheme => scheme;
 
         public Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken) => Task.FromResult(HealthReport.Healthy());
 
@@ -322,6 +447,8 @@ public sealed class CatalogueGamesTests : IDisposable
 
         public Task<IReadOnlyList<CatalogueGame>> SearchAsync(string text, IReadOnlyList<string>? platformIds, int limit, CancellationToken cancellationToken)
         {
+            if (Busy)
+                throw new CatalogueUnavailableException("Busy.");
             Searched.Add((text, platformIds));
             return Task.FromResult<IReadOnlyList<CatalogueGame>>(Games
                 .Where(g => g.Name.Contains(text, StringComparison.OrdinalIgnoreCase))

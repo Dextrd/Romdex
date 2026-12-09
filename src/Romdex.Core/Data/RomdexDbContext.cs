@@ -100,6 +100,7 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
     public DbSet<Edition> Editions => Set<Edition>();
     public DbSet<EditionRelease> EditionReleases => Set<EditionRelease>();
     public DbSet<GameExternalId> GameExternalIds => Set<GameExternalId>();
+    public DbSet<EditionSerial> EditionSerials => Set<EditionSerial>();
     public DbSet<CopyLink> CopyLinks => Set<CopyLink>();
     public DbSet<VerifiedCopy> VerifiedCopies => Set<VerifiedCopy>();
     public DbSet<NameLookup> NameLookups => Set<NameLookup>();
@@ -306,6 +307,12 @@ public partial class RomdexDbContext(DbContextOptions<RomdexDbContext> options) 
         {
             e.HasIndex(r => r.EditionId);
             e.HasOne<Edition>().WithMany(x => x.Releases).HasForeignKey(r => r.EditionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<EditionSerial>(e =>
+        {
+            e.HasKey(x => new { x.EditionId, x.Serial, x.Scheme });
+            e.HasIndex(x => x.Serial);
+            e.HasOne<Edition>().WithMany(x => x.Serials).HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<GameExternalId>(e =>
         {

@@ -124,11 +124,22 @@ public sealed class IndexPlugins(RomdexDbContext db, PluginHost host)
 }
 
 /// <summary>
-/// The catalogue of games in use: the first catalogue plugin that's on, in the user's order. One at a time, as two
-/// sources' games would be the same games twice.
+/// The catalogues of games that are on, in the user's order. The first is the core catalogue, whose games are Romdex's;
+/// the ones after it fill in what it lacks, such as a game's updates, added to its games rather than as games of their own.
 /// </summary>
 public sealed class CataloguePlugins(RomdexDbContext db, PluginHost host)
 {
+    /// <summary>Every catalogue that's on, the core catalogue first.</summary>
+    public async Task<IReadOnlyList<ICataloguePlugin>> GetAllAsync(CancellationToken cancellationToken)
+    {
+        var instances = await db.PluginInstances
+            .Where(p => p.Type == PluginType.Catalogue && p.Enabled)
+            .OrderBy(p => p.Priority)
+            .ToListAsync(cancellationToken);
+        return instances.Select(host.Get<ICataloguePlugin>).ToList();
+    }
+
+    /// <summary>The core catalogue: the first that's on.</summary>
     public async Task<(PluginInstance Instance, ICataloguePlugin Plugin)?> GetActiveAsync(CancellationToken cancellationToken)
     {
         var instance = await db.PluginInstances

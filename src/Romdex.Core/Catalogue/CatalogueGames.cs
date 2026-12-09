@@ -70,19 +70,25 @@ public sealed record FoundGame(CatalogueGame Game, IReadOnlyList<string> Platfor
 public sealed partial class CatalogueGames
 {
     private readonly RomdexDbContext db;
-    private readonly Func<CancellationToken, Task<ICataloguePlugin?>> active;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<ICataloguePlugin>>> all;
     private readonly ILogger<CatalogueGames> logger;
 
     public CatalogueGames(RomdexDbContext db, CataloguePlugins plugins, ILogger<CatalogueGames> logger)
-        : this(db, async ct => (await plugins.GetActiveAsync(ct))?.Plugin, logger)
+        : this(db, plugins.GetAllAsync, logger)
     {
     }
 
     /// <summary>With the catalogue plugin in use given, such as a made-up one in tests.</summary>
     internal CatalogueGames(RomdexDbContext db, Func<CancellationToken, Task<ICataloguePlugin?>> active, ILogger<CatalogueGames> logger)
+        : this(db, async ct => await active(ct) is { } plugin ? [plugin] : [], logger)
+    {
+    }
+
+    /// <summary>With the catalogues that are on given, the core one first, such as made-up ones in tests.</summary>
+    internal CatalogueGames(RomdexDbContext db, Func<CancellationToken, Task<IReadOnlyList<ICataloguePlugin>>> all, ILogger<CatalogueGames> logger)
     {
         this.db = db;
-        this.active = active;
+        this.all = all;
         this.logger = logger;
     }
 
@@ -96,8 +102,8 @@ public sealed partial class CatalogueGames
 
     private static string PairedSetting(string scheme) => $"catalogue.platforms:{scheme}";
 
-    /// <summary>The catalogue plugin in use, if one is on.</summary>
-    public Task<ICataloguePlugin?> PluginAsync(CancellationToken ct) => active(ct);
+    /// <summary>The core catalogue plugin, if one is on: the first in the user's order, whose games are Romdex's.</summary>
+    public async Task<ICataloguePlugin?> PluginAsync(CancellationToken ct) => (await all(ct)).FirstOrDefault();
 
     /// <summary>
     /// Pairs the catalogue's platforms with Romdex's and saves them; nothing about their games. Done when they've never
@@ -282,6 +288,7 @@ public sealed partial class CatalogueGames
         if (await plugin.GetGameAsync(id, ct) is not { } game)
             return null;
         await SaveAsync(plugin.Scheme, [game], ct);
+        await FillAsync(plugin, [id], ct);
         await LinkParentsAsync(ct);
         return await db.Games.Where(g => g.Scheme == plugin.Scheme && g.SourceId == id).Select(g => (Guid?)g.Id).FirstAsync(ct);
     }
@@ -328,7 +335,10 @@ public sealed partial class CatalogueGames
             foreach (var id in ids)
             {
                 if (await plugin.GetGameAsync(id, ct) is { } game)
+                {
                     await SaveAsync(plugin.Scheme, [game], ct);
+                    await FillAsync(plugin, [id], ct);
+                }
                 else
                 {
                     // Kept as it was, but not asked about again until it's due.
@@ -354,12 +364,22 @@ public sealed partial class CatalogueGames
         return new RefreshResult(lookedUp, gone);
     }
 
-    /// <summary>Points each game at the game it belongs to or is a version of, where Romdex keeps that game.</summary>
+    /// <summary>
+    /// Points each game at the game it belongs to or is a version of, where Romdex keeps that game: one of its own
+    /// catalogue's, or another catalogue's game it was added to, such as the core catalogue's game for an update only a
+    /// catalogue after it knows.
+    /// </summary>
     public async Task LinkParentsAsync(CancellationToken ct) =>
         await db.Database.ExecuteSqlRawAsync("""
             UPDATE Games SET
-                ParentGameId = (SELECT p.Id FROM Games p WHERE p.Scheme = Games.Scheme AND p.SourceId = Games.ParentSourceId),
-                VersionOfGameId = (SELECT v.Id FROM Games v WHERE v.Scheme = Games.Scheme AND v.SourceId = Games.VersionOfSourceId);
+                ParentGameId = COALESCE(
+                    (SELECT p.Id FROM Games p WHERE p.Scheme = Games.Scheme AND p.SourceId = Games.ParentSourceId),
+                    (SELECT x.GameId FROM GameExternalIds x WHERE x.Scheme = Games.Scheme AND x.Value = Games.ParentSourceId
+                        AND x.GameId <> Games.Id ORDER BY x.GameId LIMIT 1)),
+                VersionOfGameId = COALESCE(
+                    (SELECT v.Id FROM Games v WHERE v.Scheme = Games.Scheme AND v.SourceId = Games.VersionOfSourceId),
+                    (SELECT x.GameId FROM GameExternalIds x WHERE x.Scheme = Games.Scheme AND x.Value = Games.VersionOfSourceId
+                        AND x.GameId <> Games.Id ORDER BY x.GameId LIMIT 1));
             """, ct);
 
     /// <summary>A cover's address, when it's one Romdex fetches: only https, so a plugin can't point Romdex at a file or another scheme.</summary>
@@ -441,8 +461,10 @@ public sealed partial class CatalogueGames
             .ToDictionaryAsync(s => s.SourceId, s => s.PlatformId, StringComparer.Ordinal, ct);
         var ids = games.Select(g => g.Id).Distinct().ToList();
         var existing = await db.Games.Where(g => g.Scheme == scheme && ids.Contains(g.SourceId))
-            .Include(g => g.Editions).ThenInclude(e => e.Releases).Include(g => g.ExternalIds)
+            .Include(g => g.Editions).ThenInclude(e => e.Releases).Include(g => g.Editions).ThenInclude(e => e.Serials).Include(g => g.ExternalIds)
             .AsSplitQuery().ToDictionaryAsync(g => g.SourceId, StringComparer.Ordinal, ct);
+        // The IDs the catalogues after it added stay: they're how it's found in them again.
+        var others = (await all(ct)).Select(p => p.Scheme).Where(s => s != scheme).ToHashSet(StringComparer.Ordinal);
         var now = DateTime.UtcNow;
         foreach (var game in games.DistinctBy(g => g.Id))
         {
@@ -462,12 +484,14 @@ public sealed partial class CatalogueGames
             row.CoverUrl = SafeCover(game.Cover);
             if (game.Screenshots is { } shots)
                 row.ScreenshotsJson = JsonSerializer.Serialize(shots.Select(SafeCover).OfType<string>().ToList(), Json);
+            row.Version = game.Version;
+            row.FilesJson = game.Files is { } files ? JsonSerializer.Serialize(files, Json) : null;
             row.LookedUpAt = now;
 
             var externalIds = (game.Ids ?? new Dictionary<string, string>()).Where(i => i.Value.Length > 0)
                 .ToDictionary(i => i.Key.ToLowerInvariant(), i => i.Value, StringComparer.Ordinal);
             externalIds[scheme] = game.Id;
-            foreach (var gone in row.ExternalIds.Where(i => !externalIds.ContainsKey(i.Scheme)).ToList())
+            foreach (var gone in row.ExternalIds.Where(i => !externalIds.ContainsKey(i.Scheme) && !others.Contains(i.Scheme)).ToList())
             {
                 row.ExternalIds.Remove(gone);
                 db.GameExternalIds.Remove(gone);
@@ -499,8 +523,12 @@ public sealed partial class CatalogueGames
                     row.Editions.Add(edition);
                     db.Editions.Add(edition);
                 }
-                db.EditionReleases.RemoveRange(edition.Releases);
-                edition.Releases.Clear();
+                // Its own releases are replaced; those a catalogue after it added stay until that one is asked again.
+                foreach (var gone in edition.Releases.Where(r => r.Source is null).ToList())
+                {
+                    edition.Releases.Remove(gone);
+                    db.EditionReleases.Remove(gone);
+                }
                 // A dateless, regionless release only says it's on the platform: kept only when there's nothing more.
                 var known = releases.Where(r => r.Region is not null || r.Date is not null).ToList();
                 foreach (var release in (known.Count > 0 ? known : releases.Take(1)).DistinctBy(r => (r.Region, r.Date, r.Status)))
@@ -509,6 +537,7 @@ public sealed partial class CatalogueGames
                     edition.Releases.Add(added);
                     db.EditionReleases.Add(added);
                 }
+                SetSerials(edition, scheme, releases);
             }
         }
         await db.SaveChangesAsync(ct);

@@ -66,6 +66,13 @@ public class Game
     public DateTime LookedUpAt { get; set; } = DateTime.UtcNow;
     /// <summary>A game no catalogue has, made from what a DAT says of a file the library has, such as a prototype.</summary>
     public bool Local { get; set; }
+    /// <summary>For an update, its version as the platform numbers it, such as <c>01.02</c>; null otherwise, or when no catalogue says.</summary>
+    public string? Version { get; set; }
+    /// <summary>
+    /// The files it's made of, as its platform's store has them, as JSON: a list of the contract's <c>CatalogueFile</c>.
+    /// Null when no catalogue says.
+    /// </summary>
+    public string? FilesJson { get; set; }
     public List<Edition> Editions { get; set; } = [];
     public List<GameExternalId> ExternalIds { get; set; } = [];
 }
@@ -83,6 +90,7 @@ public class Edition
     public DateTime? IgnoredAt { get; set; }
 
     public List<EditionRelease> Releases { get; set; } = [];
+    public List<EditionSerial> Serials { get; set; } = [];
 }
 
 /// <summary>An edition coming out in one region, on one date, as far as the catalogue knows.</summary>
@@ -95,6 +103,26 @@ public class EditionRelease
     /// <summary>As <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>, as precisely as the catalogue knows; null when it doesn't.</summary>
     public string? Date { get; set; }
     public CatalogueReleaseStatus Status { get; set; }
+    /// <summary>
+    /// The scheme of the catalogue after the core one that said it, for a region the game's own catalogue doesn't know;
+    /// null for the game's own catalogue's.
+    /// </summary>
+    public string? Source { get; set; }
+}
+
+/// <summary>
+/// An ID a platform gave one of an edition's releases, such as a title ID (<c>BLUS30001</c>) or product code: what pins
+/// two catalogues' games, and a dump, to one another. An edition can have several, one or more in each region.
+/// </summary>
+public class EditionSerial
+{
+    public Guid EditionId { get; set; }
+    /// <summary>As the platform writes it, upper-cased.</summary>
+    public required string Serial { get; set; }
+    /// <summary>One of the contract's <c>CatalogueRegions</c>; null when the catalogue doesn't say.</summary>
+    public string? Region { get; set; }
+    /// <summary>The scheme of the catalogue that said it.</summary>
+    public required string Scheme { get; set; }
 }
 
 /// <summary>

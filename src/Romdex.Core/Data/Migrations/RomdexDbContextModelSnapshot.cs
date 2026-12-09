@@ -520,6 +520,9 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<string>("Region")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Source")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -529,6 +532,27 @@ namespace Romdex.Core.Data.Migrations
                     b.HasIndex("EditionId");
 
                     b.ToTable("EditionReleases");
+                });
+
+            modelBuilder.Entity("Romdex.Core.Data.EditionSerial", b =>
+                {
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Serial")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scheme")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("EditionId", "Serial", "Scheme");
+
+                    b.HasIndex("Serial");
+
+                    b.ToTable("EditionSerials");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Game", b =>
@@ -541,6 +565,9 @@ namespace Romdex.Core.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CoverUrl")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FilesJson")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Kind")
@@ -576,6 +603,9 @@ namespace Romdex.Core.Data.Migrations
 
                     b.Property<string>("SourceId")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Version")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("VersionOfGameId")
@@ -1509,6 +1539,15 @@ namespace Romdex.Core.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Romdex.Core.Data.EditionSerial", b =>
+                {
+                    b.HasOne("Romdex.Core.Data.Edition", null)
+                        .WithMany("Serials")
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Romdex.Core.Data.Game", b =>
                 {
                     b.HasOne("Romdex.Core.Data.Game", null)
@@ -1707,6 +1746,8 @@ namespace Romdex.Core.Data.Migrations
             modelBuilder.Entity("Romdex.Core.Data.Edition", b =>
                 {
                     b.Navigation("Releases");
+
+                    b.Navigation("Serials");
                 });
 
             modelBuilder.Entity("Romdex.Core.Data.Game", b =>
