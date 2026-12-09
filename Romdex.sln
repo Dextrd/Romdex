@@ -37,6 +37,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.EmulatorJs",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.Igdb", "src\Romdex.Plugins.Igdb\Romdex.Plugins.Igdb.csproj", "{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Romdex.Plugins.Titledb", "src\Romdex.Plugins.Titledb\Romdex.Plugins.Titledb.csproj", "{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -227,6 +229,18 @@ Global
 		{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23}.Release|x64.Build.0 = Release|Any CPU
 		{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23}.Release|x86.ActiveCfg = Release|Any CPU
 		{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23}.Release|x86.Build.0 = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|x64.Build.0 = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Debug|x86.Build.0 = Debug|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x64.ActiveCfg = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x64.Build.0 = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x86.ActiveCfg = Release|Any CPU
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -247,5 +261,6 @@ Global
 		{4E0F3F03-A5E1-46C0-8218-D4AC54209B25} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{C28C366D-BDA6-4631-A020-A31E158BCC3C} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{BB8B4F7E-FE32-4B23-A8D6-1A68D2DB8F23} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{9B82EBAA-A738-45D1-B6E2-BDA8881FD457} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

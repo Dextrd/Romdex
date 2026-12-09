@@ -198,6 +198,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   platforms; an add-on two of them know is one add-on. The catalogue plugin contract is 1.3: releases have serials,
   games a version and files (names, sizes and checksums only), and a catalogue can list a game's add-ons and find a
   game by a serial.
+- A **titledb** catalogue plugin, to go after IGDB: Switch games' title IDs, every version of their updates and their
+  DLC, from blawar's titledb, read once a week and kept as a small index without keys.
 
 ### Removed
 

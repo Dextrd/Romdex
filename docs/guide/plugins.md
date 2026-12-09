@@ -40,6 +40,11 @@ dates and checksums: never keys, licences or links to download from.
   (it's never used) and any category. Give the plugin
   its client ID and client secret. Data from IGDB.com, for non-commercial use. Its screenshots of a game are shown on
   the game's page, after any a metadata plugin has, with or without one on.
+- **titledb** (built in, off until you add it) fills in Switch games from [blawar's titledb](https://github.com/blawar/titledb),
+  the list Switch tools share: each game's title ID, its update in every version with when each came out, and its DLC
+  with their sizes. Put it after IGDB. It reads the eShop lists you choose (America, Europe and Japan to start with) once
+  a week, up to 100 MB each, and keeps only a small index of names, IDs, dates and sizes: never the keys titledb also
+  lists.
 
 Romdex asks the catalogue live, as it needs to, and never copies the whole of it. It keeps only the games something of
 yours points to, such as a file in your library or a wishlist entry, and looks each of those up again every 30 days,

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Romdex.Plugins.Titledb</RootNamespace>
+    <Description>Romdex catalogue plugin that fills in Switch games' title IDs, updates and DLC from blawar's titledb.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Romdex.Contracts\Romdex.Contracts.csproj" />
+    <Compile Include="..\Shared\CatalogueLists.cs" Link="Shared\CatalogueLists.cs" />
+    <InternalsVisibleTo Include="Romdex.Core.Tests" />
+  </ItemGroup>
+
+</Project>
