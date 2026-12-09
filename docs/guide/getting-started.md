@@ -111,9 +111,10 @@ search and sort, then its **Regions**, the region preferences for its games (see
 
 ### A game's page
 
-A game's page is the game on one platform, whether you have it or not, with its other platforms a click away (green
-where you have it). Its cover has what's known of the game below it, and beside them its name, **Play** and **Get** with its other platforms beside them,
-what it's about and what reviewers gave it. Beside **Owned** is how good the best copy you have is: **Verified**,
+A game's page is the game on one platform, whether you have it or not, with its other platforms a click away: tabs at
+the top right, on the line of where you came from, green where you have it. Its cover has what's known of the game
+below it, other names it goes by among them, and beside them its name, **Play** and **Get**, what it's about and what
+reviewers gave it, with its screenshots and links to it elsewhere below. Beside **Owned** is how good the best copy you have is: **Verified**,
 **Unverified** or **Bad dump**, drawn by its border. A reviewer's several scores, such as a magazine's four
 reviewers', are shown as their average, and reviews from several years as the one nearest the game's release on the
 platform; pointing at a score shows them all. What the page looks up comes in as it's found. Below them:

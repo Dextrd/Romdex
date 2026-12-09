@@ -176,6 +176,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - Fixed: a review score Wikipedia ends a line of with a comma, such as Game Informer's two for Super Mario 64, or
   GameSpot's tagged *(N64)*, is read as the others are; logos drawn without a size of their own, such as EGM's and
   Famitsu's, show.
+- A game's page: its platforms are tabs at the top right, on the line of where you came from, green where you have it.
+  The other names it goes by are with what's known of it, under its cover, and its links are below its screenshots.
 
 ### Removed
 

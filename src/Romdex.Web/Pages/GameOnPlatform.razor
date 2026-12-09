@@ -43,21 +43,37 @@ else
     // What plays: the first of your copies that plays in the browser or opens in the connected app.
     var playable = roms.SelectMany(r => r.Copies).Select(c => _play.GetValueOrDefault(c.FileId)).FirstOrDefault(p => p is { PlayerUrl: not null } or { App: not null });
     var year = FirstYear(game) ?? info?.Released.Select(r => r.Date[..Math.Min(4, r.Date.Length)]).Order().FirstOrDefault();
-    <p class="small">
-        @if (have)
+    @* Where the game is, and above the page at the right, the game on each platform it's on: green where you have it. *@
+    <div class="game-top">
+        <p class="small crumbs">
+            @if (have)
+            {
+                <a href="games">Library</a> <span> / </span><a href="platforms/@Uri.EscapeDataString(game.Platform)">@game.PlatformName</a>
+            }
+            else
+            {
+                <a href="search">Search</a> <span> / </span><span>@game.PlatformName</span>
+            }
+        </p>
+        @if (game.Platforms.Count > 1)
         {
-            <a href="games">Library</a> <span> / </span><a href="platforms/@Uri.EscapeDataString(game.Platform)">@game.PlatformName</a>
+            var owned = (game.Have ?? []).ToHashSet();
+            var shown = _picked ?? game.Platform;
+            <nav class="page-tabs game-platforms" aria-label="Platform">
+                @foreach (var platform in game.Platforms)
+                {
+                    var p = platform;
+                    <a href="games/@Uri.EscapeDataString(game.CatalogueId)/@Uri.EscapeDataString(p)" class="@(p == shown ? "active" : null) @(owned.Contains(p) ? "have" : null)"
+                       aria-current="@(p == shown ? "page" : null)" title="@($"{p} · {(owned.Contains(p) ? "Owned" : "Missing")}")" @onclick="() => _picked = p">@p</a>
+                }
+            </nav>
         }
-        else
-        {
-            <a href="search">Search</a> <span> / </span><span>@game.PlatformName</span>
-        }
-    </p>
+    </div>
     @* The cover with what's known of the game below it; beside them, its name, what can be done with it, what it's about
        and what reviewers gave it. *@
     <div class="game-page">
         <Cover Url="@game.Cover" Keep="true" />
-        @if (info is not null && Facts(info) is { Count: > 0 } facts)
+        @if (info is not null && Facts(info, game.OtherNames) is { Count: > 0 } facts)
         {
             <dl class="game-facts">
                 @foreach (var (label, value) in facts)
@@ -83,10 +99,6 @@ else
             <div class="game-title">
                 <div class="game-title-text">
                     <h1>@game.Name</h1>
-                    @if (game.OtherNames.Count > 0)
-                    {
-                        <p class="muted known-as">Also known as @string.Join(", ", game.OtherNames.Take(3))</p>
-                    }
                     <div class="row small game-meta">
                         @if (info is null)
                         {
@@ -156,17 +168,6 @@ else
                     <IconButton Icon="@(game.Ignored ? "unignore" : "ignore")" Requires="@UserPermissions.Download" Large="true" Disabled="_busy"
                                 Title="@(game.Ignored ? "Want it again" : "Never want it: Get on everything you wish for leaves it out")" OnClick="IgnoreAsync" />
                 }
-                @if (game.Platforms.Count > 1)
-                {
-                    @* The game on every platform it's on, green where you have it: picking one opens its page. *@
-                    var owned = (game.Have ?? []).ToHashSet();
-                    var shown = _picked ?? game.Platform;
-                    <div class="versions game-versions">
-                        <Segmented T="string" Value="shown" Label="Platform" Class="@($"consoles {(owned.Contains(shown) ? "have" : "")}")"
-                                   Options="@game.Platforms.Select(p => (p, p, (string?)$"{p} · {(owned.Contains(p) ? "Owned" : "Missing")}")).ToList()"
-                                   OptionClass="@(p => owned.Contains(p) ? "have" : null)" OnChange="PickPlatform" />
-                    </div>
-                }
                 @* Your rating, to the right, away from what's done with the game. *@
                 <span class="rating game-rating" role="group" aria-label="@(game.Rating > 0 ? $"Rated {game.Rating} of 5" : "Not rated")">
                     @for (var i = 1; i <= 5; i++)
@@ -192,16 +193,6 @@ else
             {
                 <p class="muted small">@why</p>
             }
-            @if (info?.Links is { Count: > 0 } links)
-            {
-                <div class="ids game-links">
-                    @foreach (var link in links)
-                    {
-                        <a href="@link.Url" target="_blank" rel="noopener noreferrer"><code>@link.Site</code></a>
-                    }
-                </div>
-            }
-
             @if (info?.Summary is null && loading)
             {
                 <div class="game-summary" aria-busy="true">
@@ -297,6 +288,19 @@ else
                     </Collapsible>
                 </section>
             }
+            @if (info?.Links is { Count: > 0 } links)
+            {
+                <section class="game-links-section">
+                    <h2 class="section">Links</h2>
+                    <div class="ids game-links">
+                    @foreach (var link in links)
+                    {
+                        <a href="@link.Url" target="_blank" rel="noopener noreferrer"><code>@link.Site</code></a>
+                    }
+                    </div>
+                </section>
+            }
+
         </div>
     </div>
 
@@ -540,15 +544,6 @@ else
     {
         if (e.Key == "Escape")
             _viewing = null;
-    }
-
-    // The switch moves at once, while the platform's page loads.
-    private void PickPlatform(string platform)
-    {
-        if (_game is not { } game || platform == game.Platform)
-            return;
-        _picked = platform;
-        Nav.NavigateTo($"games/{Uri.EscapeDataString(game.CatalogueId)}/{Uri.EscapeDataString(platform)}");
     }
 
     // The player is a page of its own, outside the app: EmulatorJS is loaded there, and only there.
@@ -862,7 +857,7 @@ else
     private static string Capitalised(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     // What's known about the game, as labels and values, in the order people look for them.
-    private static List<(string Label, string Value)> Facts(GameInfo info)
+    private static List<(string Label, string Value)> Facts(GameInfo info, IReadOnlyList<string> otherNames)
     {
         var facts = new List<(string, string)>();
         void Add(string one, string many, IReadOnlyList<string> values)
@@ -873,6 +868,8 @@ else
         if (info.Released.Count > 0)
             facts.Add(("Released", string.Join("\n", info.Released.Select(r =>
                 $"{Format.ReleaseDate(r.Date)}{(r.Region is null && r.Platform is null ? "" : $" ({string.Join(", ", new[] { r.Region, r.Platform }.OfType<string>())})")}"))));
+        if (otherNames.Count > 0)
+            facts.Add(("Also known as", string.Join("\n", otherNames)));
         Add("Developer", "Developers", info.Developers);
         Add("Publisher", "Publishers", info.Publishers);
         Add("Genre", "Genres", info.Genres);
