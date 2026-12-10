@@ -190,6 +190,8 @@ public sealed class LibraryIdentifierTests : IDisposable
                 Files: [new CatalogueFile("TU 2", 4096, new Dictionary<string, string> { ["sha1"] = "ab12" })]),
             // One the first lists too, by its name without the game's in front, as NoPayStation names them: once, with its size.
             new("K1:dlc", "KITE STORY Windy Day", CatalogueGameKind.Dlc, [R("gb")], ParentId: "K1", Files: [new CatalogueFile("windy", 2048)]),
+            // And again for another region, as NoPayStation lists each region's apart.
+            new("K1:dlc-eu", "KITE STORY Windy Day", CatalogueGameKind.Dlc, [R("gb", CatalogueRegions.Europe)], ParentId: "K1", Files: [new CatalogueFile("windy-eu", 2048)]),
         ];
 
         var page = await _api.GetCatalogueGamePageAsync("1", "GB");

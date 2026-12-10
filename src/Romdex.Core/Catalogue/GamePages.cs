@@ -223,7 +223,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
     /// <summary>
     /// A game's add-ons with those two catalogues both list as one, by their kind, their names without the game's in
     /// front and their versions: the one you have, else the core catalogue's, else the first, listed by both, with the
-    /// other's files, regions and the like where it has none. Two of one catalogue stay two, as two regions' updates.
+    /// other's files, regions and the like where it has none. A catalogue's DLC listed once for each region, as
+    /// NoPayStation's, is one too; its updates for two regions stay two.
     /// </summary>
     internal static List<GameAddOn> OneEach(IReadOnlyList<GameAddOn> addOns, string game, string? core)
     {
@@ -233,7 +234,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var one = new List<GameAddOn>();
         foreach (var addOn in addOns)
         {
-            var i = one.FindIndex(o => !Sources(o).Intersect(Sources(addOn)).Any()
+            // Two regions' updates of one catalogue stay two, as the newest of each region shows; two regions' DLC are one.
+            var i = one.FindIndex(o => (addOn.Kind != "Update" || !Sources(o).Intersect(Sources(addOn)).Any())
                                        && CatalogueGames.SameAddOn(KindOf(o.Kind), o.Name, o.Version, KindOf(addOn.Kind), addOn.Name, addOn.Version, game));
             if (i < 0)
             {
