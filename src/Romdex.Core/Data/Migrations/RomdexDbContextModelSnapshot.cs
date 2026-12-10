@@ -377,6 +377,9 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<Guid>("DumpId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AskedOf")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CoverFile")
                         .HasColumnType("TEXT");
 
