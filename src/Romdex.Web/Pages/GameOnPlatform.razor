@@ -392,6 +392,24 @@ else
     </div>
     </div>
 
+    @if (_choosing is { } choosing)
+    {
+        @* Get on a DLC listed for several regions apart: which region's. *@
+        <Dialog Title="@($"Get {ShortName(choosing.AddOn.Name, game.Name)}")" OnClose="() => _choosing = null">
+            <p class="muted small">It's listed for each of these regions apart. Which one do you want?</p>
+            <div class="toolbar dialog-buttons region-choices">
+                @foreach (var (variant, regions) in choosing.Choices)
+                {
+                    <button disabled="@(_busy || variant.Owned)" title="@(variant.Owned ? "You have it" : null)"
+                            @onclick="() => GetVariantAsync(choosing.AddOn, variant)">
+                        @(regions.Count == 0 ? "Any region" : Regions.Long(regions))@if (variant.Size is { } size) { <span class="muted"> · @Format.Size(size)</span> }
+                    </button>
+                }
+                <button @onclick="() => _choosing = null">Cancel</button>
+            </div>
+        </Dialog>
+    }
+
     @if (_detailsOpen && info is not null)
     {
         <Dialog Title="@game.Name" Class="details-dialog" OnClose="() => _detailsOpen = false">
@@ -758,17 +776,19 @@ else
     private RenderFragment Updates(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted) => __builder =>
     {
         const string heading = "Updates";
-        var sorted = listed.OrderByDescending(u => u.Version, VersionOrder).ThenBy(u => string.Join(",", u.Regions), StringComparer.Ordinal).ToList();
+        var regions = SectionRegions(listed);
+        var sorted = listed.Where(u => Shown(heading, u)).OrderByDescending(u => u.Version, VersionOrder).ThenBy(u => string.Join(",", u.Regions), StringComparer.Ordinal).ToList();
         var newest = sorted.GroupBy(u => string.Join(",", u.Regions)).Select(g => g.First()).ToHashSet();
         var have = sorted.Where(u => u.Copies.Count > 0).ToList();
         var top = have.FirstOrDefault();
         var shown = sorted.Where(u => newest.Contains(u) || u.Copies.Count > 0).ToList();
         var more = sorted.Except(shown).ToList();
-        <h2 class="section">
+        <h2 class="section with-source">
             <SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">
                 @heading <span class="muted">· @have.Count of @(sorted.Count + unlisted.Count)</span>
                 @if (top?.Version is { } yours) { <span class="muted small"> · you have @VersionName(yours)</span> }
             </SectionToggle>
+            @RegionFilter(heading, regions)
         </h2>
         <Collapsible Open="IsOpen(heading)">
             <div class="card dumps rom-table">
@@ -895,16 +915,18 @@ else
     private RenderFragment Dlc(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted, string heading = "DLC") => __builder =>
     {
         var showMore = _showMore.Contains(heading);
-        var sorted = listed.OrderBy(d => d.Copies.Count > 0 ? 0 : 1).ThenBy(d => d.Released ?? "9999", StringComparer.Ordinal)
+        var regions = SectionRegions(listed);
+        var sorted = listed.Where(d => Shown(heading, d)).OrderBy(d => d.Copies.Count > 0 ? 0 : 1).ThenBy(d => d.Released ?? "9999", StringComparer.Ordinal)
             .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
         const int first = 20;
         var shown = sorted.Take(first).Concat(sorted.Skip(first).Where(d => d.EditionId == _openAddOn)).ToList();
         var more = sorted.Except(shown).ToList();
         var owned = sorted.Count(d => d.Copies.Count > 0);
-        <h2 class="section">
+        <h2 class="section with-source">
             <SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">
                 @heading <span class="muted">· @owned of @(sorted.Count + unlisted.Count)</span>
             </SectionToggle>
+            @RegionFilter(heading, regions)
         </h2>
         <Collapsible Open="IsOpen(heading)">
             <div class="card dumps rom-table">
@@ -928,6 +950,35 @@ else
                 }
             </div>
         </Collapsible>
+    };
+
+    // The region each of the Updates, DLC and Mods sections shows; none for all. Roms show every region, as you choose
+    // between them; updates and DLC are each region's own.
+    private readonly Dictionary<string, string> _regionShown = [];
+
+    // The catalogues' region for one released everywhere at once.
+    private const string Worldwide = "worldwide";
+
+    private static IEnumerable<string> RegionsOf(GameAddOn a) => a.Variants is { } variants ? variants.SelectMany(v => v.Regions).Concat(a.Regions) : a.Regions;
+
+    // The regions a section's rows are for, to choose between; none when they're all for one, or every region.
+    private static IReadOnlyList<string> SectionRegions(IEnumerable<GameAddOn> rows) =>
+        rows.SelectMany(RegionsOf).Where(r => r != Worldwide).Distinct().OrderBy(Regions.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    // Whether a row shows with the region chosen: one for it, or for every region.
+    private bool Shown(string heading, GameAddOn row) =>
+        !_regionShown.TryGetValue(heading, out var region) || RegionsOf(row).ToList() is var regions
+        && (regions.Count == 0 || regions.Contains(region) || regions.Contains(Worldwide));
+
+    // The control at the top right of an open Updates, DLC or Mods section, as the Library's grid and list one.
+    private RenderFragment RegionFilter(string heading, IReadOnlyList<string> regions) => __builder =>
+    {
+        if (regions.Count < 2 || !IsOpen(heading))
+            return;
+        var options = new List<(string, string, string?)> { ("", "All", "Every region's") };
+        options.AddRange(regions.Select(r => (r, Regions.Name(r), (string?)$"Only {Regions.Name(r)}'s, and those for every region")));
+        <Segmented T="string" Value="@(_regionShown.GetValueOrDefault(heading) ?? "")" Options="options" Label="@($"{heading} by region")" Class="section-filter"
+                   OnChange="r => { if (r.Length == 0) _regionShown.Remove(heading); else _regionShown[heading] = r; }" />
     };
 
     // The sections, DLC or Mods, showing all their rows.
@@ -1016,7 +1067,8 @@ else
                 }
                 else if (!owned && CanGet && item.Kind != "Mod" && CanGetAddOn(item))
                 {
-                    <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {name}: by its title ID")" OnClick="() => GetAddOnAsync(item)" />
+                    <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@(Choices(item).Count > 1 ? $"Get {name}: choose which region's" : $"Get {name}: by its title ID")"
+                                OnClick="() => GetOrChooseAsync(item)" />
                 }
             </div>
         </div>
@@ -1096,6 +1148,47 @@ else
         "igdb" => "IGDB",
         _ => scheme,
     };
+
+    // A DLC listed for several regions apart, waiting for which region's to get.
+    private (GameAddOn AddOn, IReadOnlyList<(AddOnVariant Variant, IReadOnlyList<string> Regions)> Choices)? _choosing;
+
+    // The regions a DLC made of several catalogues' entries can be got in, each with the entry for it: the one you have,
+    // else the one for the fewest regions, as NoPayStation's for one region over IGDB's for all. One for a DLC listed once.
+    private static IReadOnlyList<(AddOnVariant Variant, IReadOnlyList<string> Regions)> Choices(GameAddOn addOn)
+    {
+        if (addOn.Variants is not { Count: > 1 } variants)
+            return [];
+        var regions = variants.SelectMany(v => v.Regions).Where(r => r != Worldwide).Distinct().ToList();
+        var choices = regions
+            .Select(r => (Region: r, Variant: variants.Where(v => v.Regions.Contains(r))
+                .OrderByDescending(v => v.Owned).ThenBy(v => v.Regions.Count).ThenByDescending(v => v.Size is not null).First()))
+            .GroupBy(x => x.Variant)
+            .Select(g => (g.Key, (IReadOnlyList<string>)g.Select(x => x.Region).ToList()))
+            .ToList();
+        // One that says no region, or every one, where no region's is it: for any region.
+        if (variants.Where(v => v.Regions.All(r => r == Worldwide)).Where(v => choices.All(c => c.Item1 != v))
+                .OrderByDescending(v => v.Owned).ThenByDescending(v => v.Size is not null).FirstOrDefault() is { } any)
+            choices.Add((any, []));
+        return choices;
+    }
+
+    // Get on a DLC: straight away when there's one region's to get, else asking which.
+    private Task GetOrChooseAsync(GameAddOn addOn)
+    {
+        var choices = Choices(addOn);
+        if (choices.Count(c => !c.Variant.Owned) > 1)
+        {
+            _choosing = (addOn, choices);
+            return Task.CompletedTask;
+        }
+        return choices.FirstOrDefault(c => !c.Variant.Owned).Variant is { } only ? GetVariantAsync(addOn, only) : GetAddOnAsync(addOn);
+    }
+
+    private Task GetVariantAsync(GameAddOn addOn, AddOnVariant variant)
+    {
+        _choosing = null;
+        return GetAddOnAsync(addOn with { EditionId = variant.EditionId, Source = variant.Source, SourceId = variant.SourceId });
+    }
 
     // An add-on of a kept game is got by Romdex's ID for it; one of a game not kept yet, by its catalogue's, keeping the game.
     private static bool CanGetAddOn(GameAddOn addOn) => addOn.EditionId != Guid.Empty || addOn is { Source: not null, SourceId: not null };

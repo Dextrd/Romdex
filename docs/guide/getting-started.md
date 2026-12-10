@@ -156,7 +156,9 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   Settings → Appearance. They have no **Get**: many change the game's own files rather than sit beside them.
 - Each section's heading counts what you have of it, as **Roms · 1 of 3**. Opened, a row ends with who lists it, as
   "Listed by IGDB, verified by No-Intro.": the catalogues that have it, and the verifier whose DAT has its dump. A DLC
-  two catalogues list is one row, listed by both.
+  two catalogues list, or one lists once for each region, is one row, listed by both; its **Get** asks which region's
+  you want. Open, **Updates**, **DLC** and **Mods** have a region switch at the top right: **All**, or one region's
+  with those for every region.
 - **Get everything**, beside **Get**, gets the game if you haven't it, the latest update you haven't, and every DLC you
   haven't, but no mods; pointing at it says what that is. **Get** on an update or DLC of a game Romdex doesn't keep yet
   keeps the game first.

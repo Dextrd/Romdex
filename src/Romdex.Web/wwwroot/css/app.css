@@ -1849,6 +1849,9 @@ table.slots thead th { height: 32px; box-sizing: border-box; }
 .game-sections > :first-child > h2.section { margin-top: .5rem; }
 /* A section's title, with where what's in it is from at the right while it's open. */
 h2.section.with-source { display: flex; align-items: baseline; gap: 1rem; }
+.section-filter { margin-left: auto; font-size: .8rem; font-weight: 400; }
+h2.section.with-source { flex-wrap: wrap; align-items: center; }
+.region-choices { flex-wrap: wrap; }
 .section-source { margin-left: auto; font-size: .8rem; font-weight: 400; color: var(--muted); text-align: right; }
 .game-facts {
     display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .75rem 1rem; margin: 0; padding: .9rem 1.1rem;

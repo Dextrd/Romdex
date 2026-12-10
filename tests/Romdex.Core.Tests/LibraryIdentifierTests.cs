@@ -223,6 +223,13 @@ public sealed class LibraryIdentifierTests : IDisposable
         // Kept, the DLC is one too, listed by both.
         var windy = keptPage.AddOns!.Single(a => a.Kind == "Dlc");
         Assert.Equal(("igdb,unity", 2048L), (windy.Source, windy.Files.Single().Size));
+        // Made of IGDB's entry and each region's of the second, each of which Get can ask for; kept, IGDB's and the
+        // first region's are one already.
+        Assert.Equal([("igdb", false), ("unity", false), ("unity", true)], addOns.Single(a => a.Kind == "Dlc").Variants!
+            .Select(v => (v.Source!, v.Regions.Contains(CatalogueRegions.Europe))).OrderBy(v => v.Item1).ThenBy(v => v.Item2));
+        Assert.Equal([("igdb", false), ("unity", true)], windy.Variants!
+            .Select(v => (v.Source!, v.Regions.Contains(CatalogueRegions.Europe))).OrderBy(v => v.Item1).ThenBy(v => v.Item2));
+        Assert.All(windy.Variants!, v => Assert.NotEqual(Guid.Empty, v.EditionId));
         await Assert.ThrowsAsync<RomdexApiException>(() => _api.GetCatalogueAddOnAsync("1", "GB", "unity", "nothing"));
     }
 

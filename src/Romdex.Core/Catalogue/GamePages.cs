@@ -242,6 +242,12 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
                 one.Add(addOn);
                 continue;
             }
+            static IReadOnlyList<AddOnVariant> Variants(GameAddOn a) => a.Variants ??
+            [
+                new AddOnVariant(a.EditionId, a.Regions, a.Source?.Split(',')[0], a.SourceId,
+                    a.Files.Any(f => f.Size is not null) ? a.Files.Sum(f => f.Size ?? 0) : null, a.Copies.Count > 0),
+            ];
+            var variants = Variants(one[i]).Concat(Variants(addOn)).ToList();
             var (kept, other) = one[i].Copies.Count > 0 || addOn.Copies.Count == 0 && Sources(one[i]).Contains(core) ? (one[i], addOn) : (addOn, one[i]);
             one[i] = kept with
             {
@@ -254,6 +260,7 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
                 Copies = [.. kept.Copies, .. other.Copies],
                 Dump = kept.Dump ?? other.Dump,
                 PageId = kept.PageId ?? other.PageId,
+                Variants = variants,
             };
         }
         return one;
@@ -303,7 +310,7 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
                 // Its catalogue, and each other one that gave it too.
                 string.Join(',', new[] { r.Scheme }.Concat(r.Also.Where(schemes.Contains)).Distinct()),
                 // One the core catalogue has an entry for has a page of its own; an update never does.
-                r.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update ? null : r.Scheme == core ? r.SourceId : r.Core);
+                r.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update ? null : r.Scheme == core ? r.SourceId : r.Core, r.SourceId);
         }).ToList(), game, core);
     }
 

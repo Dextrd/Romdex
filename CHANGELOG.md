@@ -230,6 +230,9 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - A DLC two catalogues list under different names, as IGDB's "Apotos & Shamar Adventure Pack" and NoPayStation's with
   the game's name in front, is one row, listed by both, with the size the second gives; so is one a catalogue lists
   once for each region.
+- **Get** on a DLC listed for several regions asks which region's you want. Open, the Updates, DLC and Mods sections
+  have a region switch at the top right, as the Library's grid and list one, showing only that region's and those for
+  every region.
 
 ### Removed
 

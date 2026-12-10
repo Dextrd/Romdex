@@ -420,8 +420,22 @@ public sealed record GameParent(string CatalogueId, string Name);
 /// Its catalogue's ID for it, as <paramref name="Source"/> knows it: what gets one of a game Romdex doesn't keep yet, which
 /// has no <paramref name="EditionId"/>.
 /// </param>
+/// <param name="Variants">
+/// Each catalogue's entry it's made of, where it's several, as a DLC IGDB lists once and NoPayStation once for each
+/// region: what Get asks you to choose between. Null for one entry.
+/// </param>
 public sealed record GameAddOn(Guid EditionId, string Name, string Kind, string? Version, IReadOnlyList<string> Regions, string? Released, string? TitleId,
-    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null, string? PageId = null, string? SourceId = null);
+    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null, string? PageId = null, string? SourceId = null,
+    IReadOnlyList<AddOnVariant>? Variants = null);
+
+/// <summary>One catalogue's entry for an add-on another catalogue lists too, such as one region's copy of a DLC.</summary>
+/// <param name="EditionId">Romdex's ID for it; <see cref="Guid.Empty"/> for one of a game Romdex doesn't keep.</param>
+/// <param name="Regions">The regions it's for; empty for every region, or when no one says.</param>
+/// <param name="Source">The catalogue that lists it, such as <c>psn</c>.</param>
+/// <param name="SourceId">That catalogue's ID for it.</param>
+/// <param name="Size">Its files' size, where the catalogue says.</param>
+/// <param name="Owned">You have it.</param>
+public sealed record AddOnVariant(Guid EditionId, IReadOnlyList<string> Regions, string? Source, string? SourceId, long? Size, bool Owned);
 
 /// <summary>A file of an update or DLC, as its catalogue lists it.</summary>
 /// <param name="Hashes">Its checksums by algorithm, such as <c>sha1</c>, lowercased hex.</param>
