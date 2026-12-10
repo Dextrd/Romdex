@@ -224,6 +224,28 @@ public static class CatalogueEndpoints
                          + "catalogue can't answer for now.")
             .Produces<GetResult>().Produces(StatusCodes.Status404NotFound);
 
+        game.MapPost("/add-ons/get", async (string id, string platform, GetAddOn body, GamePages pages, Downloads.RequestService requests, CancellationToken ct) =>
+            {
+                try
+                {
+                    if (await pages.AddOnEditionAsync(id, platform, body.Source, body.SourceId, ct) is not { } editionId
+                        || await requests.StartEditionAsync(editionId, null, null, null, ct) is not { } started)
+                        return Results.NotFound();
+                    var infos = await requests.InfoAsync(started.Requests, ct);
+                    var problems = started.Problems.Concat(infos.Where(r => r.State == RequestState.Failed).Select(r => r.Message ?? "")).ToList();
+                    return Results.Ok(new GetResult(infos.SelectMany(r => r.Attempts).FirstOrDefault(), problems, infos));
+                }
+                catch (CatalogueUnavailableException e)
+                {
+                    return Results.Problem(e.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            })
+            .RequireScope(Scopes.Download).WithName("GetCatalogueAddOn")
+            .WithSummary("Gets one of a game's updates or DLC on a platform, by the ID the catalogue that lists it has for it, keeping the game and "
+                         + "filling it in: as POST /editions/{id}/get for the add-on. 404 when there's no such game, or no such add-on of it there, "
+                         + "503 when the catalogue can't answer for now.")
+            .Produces<GetResult>().Produces(StatusCodes.Status404NotFound);
+
         game.MapPost("/ignore", (string id, string platform, CatalogueGames games, RomdexDbContext db, CancellationToken ct) =>
                 IgnoreEditionAsync(id, platform, true, games, db, ct))
             .RequireScope(Scopes.Download).WithName("IgnoreCatalogueGame")
@@ -374,12 +396,14 @@ public static class CatalogueEndpoints
                 .Select(m => new { m.DumpFileId, m.Content!.LibraryFileId, m.Content.File!.Path, m.Content.Entry, m.ManualMatchId })
                 .ToListAsync(ct))
             .ToLookup(m => m.DumpFileId, m => new LibraryPlace(m.LibraryFileId, m.Path, m.Entry, m.ManualMatchId));
-        var serials = await db.Dumps.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Serial, ct);
+        var of = await db.Dumps.AsNoTracking().Where(d => ids.Contains(d.Id))
+            .Join(db.Systems.AsNoTracking(), d => d.SystemId, s => s.Id, (d, s) => new { d.Id, d.Serial, s.Source })
+            .ToDictionaryAsync(d => d.Id, ct);
         var byDump = files.ToLookup(f => f.DumpId);
-        return list.Select(d => new DumpInfo(d.Id, d.Name, serials.GetValueOrDefault(d.Id), d.Regions, d.Languages, DumpKindNames.FromFlags(d.Kinds), d.Disc, d.Status,
+        return list.Select(d => new DumpInfo(d.Id, d.Name, of.GetValueOrDefault(d.Id)?.Serial, d.Regions, d.Languages, DumpKindNames.FromFlags(d.Kinds), d.Disc, d.Status,
                 preferred?.Contains(d.Id) ?? false, d.Hidden,
                 byDump[d.Id].OrderBy(f => f.Name, StringComparer.Ordinal)
-                    .Select(f => new DumpFileInfo(f.Name, f.Size, f.Crc32, f.Md5, f.Sha1, places[f.Id].ToList())).ToList(), d.Tier))
+                    .Select(f => new DumpFileInfo(f.Name, f.Size, f.Crc32, f.Md5, f.Sha1, places[f.Id].ToList())).ToList(), d.Tier, of.GetValueOrDefault(d.Id)?.Source))
             .ToList();
     }
 }

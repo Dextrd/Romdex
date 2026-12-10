@@ -22,6 +22,22 @@ public sealed partial class CatalogueGames
     private static bool SameFamily(CatalogueGameKind a, CatalogueGameKind b) => a == CatalogueGameKind.Update == (b == CatalogueGameKind.Update);
 
     /// <summary>
+    /// An add-on's name as two catalogues' are compared: its <see cref="Games.Key"/>, without its game's name in front,
+    /// as one calls a DLC "Kite Story: Champions Pack" and another "Champions Pack".
+    /// </summary>
+    internal static string AddOnKey(string name, string game)
+    {
+        var key = Games.Key(name);
+        var of = Games.Key(game);
+        return of.Length > 0 && key.Length > of.Length && key.StartsWith(of, StringComparison.Ordinal) ? key[of.Length..] : key;
+    }
+
+    /// <summary>Whether two catalogues' add-ons of one game are the same: of one family, by their names and versions.</summary>
+    internal static bool SameAddOn(CatalogueGameKind kind, string name, string? version, CatalogueGameKind otherKind, string otherName, string? otherVersion,
+        string game) =>
+        SameFamily(kind, otherKind) && AddOnKey(name, game) == AddOnKey(otherName, game) && (version is null || otherVersion is null || version == otherVersion);
+
+    /// <summary>
     /// Fills in what the other catalogues that are on know of the core catalogue's games, by its IDs, and adds each
     /// game's add-ons from every catalogue that lists them, the core's included. A catalogue that can't answer is left
     /// until the game is next looked up; the others still are.
@@ -315,13 +331,13 @@ public sealed partial class CatalogueGames
         var own = await db.Games.AsNoTracking().Where(g => g.Scheme == scheme && ids.Contains(g.SourceId)).Select(g => g.SourceId)
             .ToHashSetAsync(StringComparer.Ordinal, ct);
         var others = await Rows().Where(g => g.ParentGameId == parentId && g.Scheme != scheme).ToListAsync(ct);
+        var game = await db.Games.AsNoTracking().Where(g => g.Id == parentId).Select(g => g.Name).FirstOrDefaultAsync(ct) ?? "";
         var fresh = new List<CatalogueGame>();
         foreach (var addOn in addOns.DistinctBy(a => a.Id))
         {
             var match = own.Contains(addOn.Id) ? null
                 : others.FirstOrDefault(g => g.ExternalIds.Any(x => x.Scheme == scheme && x.Value == addOn.Id))
-                  ?? others.FirstOrDefault(g => SameFamily(g.Kind, addOn.Kind) && Games.Key(g.Name) == Games.Key(addOn.Name)
-                                                && (g.Version is null || addOn.Version is null || g.Version == addOn.Version)
+                  ?? others.FirstOrDefault(g => SameAddOn(g.Kind, g.Name, g.Version, addOn.Kind, addOn.Name, addOn.Version, game)
                                                 && !g.ExternalIds.Any(x => x.Scheme == scheme));
             if (match is null)
                 fresh.Add(addOn);

@@ -309,7 +309,7 @@ else
         var earlier = roms.Where(r => r.Earlier).ToList(); }
         <h2 class="section">
             <SectionToggle Open="IsOpen(RomsSection)" OnToggle="() => ToggleAsync(RomsSection)">
-                Roms <span class="muted">(@listed.Count)</span>
+                Roms <span class="muted">· @listed.Count(r => r.Owned) of @listed.Count</span>
             </SectionToggle>
         </h2>
         <Collapsible Open="IsOpen(RomsSection)">
@@ -766,7 +766,7 @@ else
         var more = sorted.Except(shown).ToList();
         <h2 class="section">
             <SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">
-                @heading <span class="muted">(@(sorted.Count + unlisted.Count))</span>
+                @heading <span class="muted">· @have.Count of @(sorted.Count + unlisted.Count)</span>
                 @if (top?.Version is { } yours) { <span class="muted small"> · you have @VersionName(yours)</span> }
             </SectionToggle>
         </h2>
@@ -844,7 +844,7 @@ else
                         }
                         else if (superseded)
                         {
-                            <span class="muted small" title="You have a later version">Superseded</span>
+                            <span class="badge status none" title="You have a later version">Superseded</span>
                         }
                         else if (latest && game.Copies.Count > 0)
                         {
@@ -852,7 +852,7 @@ else
                         }
                         else
                         {
-                            <span class="muted small">Not owned</span>
+                            <span class="badge status none" title="An update you don't have doesn't count against the game until it's the latest">Not owned</span>
                         }
                     </span>
                 </summary>
@@ -871,10 +871,7 @@ else
                             @InfoRow(algorithm switch { "sha1" => "SHA-1", "sha256" => "SHA-256", "md5" => "MD5", "crc32" => "CRC32", _ => algorithm.ToUpperInvariant() }, hash)
                         }
                     }
-                    @if (update.Source is { } source)
-                    {
-                        <div class="rom-info-row"><span></span><span class="muted">Listed by @SourceName(source).</span></div>
-                    }
+                    @ListedBy((update.Source ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), update.Dump)
                 </div>
             </details>
             <div class="rom-actions">
@@ -882,7 +879,7 @@ else
                 {
                     <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
                 }
-                else if (!owned && !superseded && CanGet && update.EditionId != Guid.Empty)
+                else if (!owned && !superseded && CanGet && CanGetAddOn(update))
                 {
                     <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {VersionName(update.Version ?? "")}: by its title ID and version")"
                                 OnClick="() => GetAddOnAsync(update)" />
@@ -990,7 +987,7 @@ else
                         }
                         else
                         {
-                            <span class="muted small" title="DLC you don't have doesn't count against the game">Not owned</span>
+                            <span class="badge status none" title="@(item.Kind == "Mod" ? "A mod" : "DLC") you don't have doesn't count against the game">Not owned</span>
                         }
                     </span>
                 </summary>
@@ -1009,10 +1006,7 @@ else
                             @InfoRow(algorithm switch { "sha1" => "SHA-1", "sha256" => "SHA-256", "md5" => "MD5", "crc32" => "CRC32", _ => algorithm.ToUpperInvariant() }, hash)
                         }
                     }
-                    @if (item.Source is { } source)
-                    {
-                        <div class="rom-info-row"><span></span><span class="muted">Listed by @SourceName(source).</span></div>
-                    }
+                    @ListedBy((item.Source ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries), item.Dump)
                 </div>
             </details>
             <div class="rom-actions">
@@ -1020,7 +1014,7 @@ else
                 {
                     <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
                 }
-                else if (!owned && CanGet && item.EditionId != Guid.Empty)
+                else if (!owned && CanGet && item.Kind != "Mod" && CanGetAddOn(item))
                 {
                     <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {name}: by its title ID")" OnClick="() => GetAddOnAsync(item)" />
                 }
@@ -1071,6 +1065,28 @@ else
     });
 
     // The catalogue an update or DLC is from, as people know it.
+    // Who lists something, at the foot of its details: the catalogues that do, and the verifier whose DAT has its dump.
+    // "Listed by IGDB, verified by No-Intro."; "Listed by No-Intro." for a dump no catalogue's release is.
+    private RenderFragment ListedBy(IReadOnlyList<string> sources, DumpInfo? dump) => __builder =>
+    {
+        var verifier = dump?.Verifier is { } v ? VerifierName(v) : null;
+        if (sources.Count == 0 && verifier is null)
+            return;
+        var names = sources.Select(SourceName).Distinct().ToList();
+        var listed = names.Count == 0 ? verifier! : names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+        var text = sources.Count > 0 && verifier is not null
+            ? dump!.Status == DumpStatus.Bad ? $"Listed by {listed}; {verifier} calls this dump bad." : $"Listed by {listed}, verified by {verifier}."
+            : $"Listed by {listed}.";
+        <div class="rom-info-row"><span></span><span class="muted">@text</span></div>
+    };
+
+    private static string VerifierName(string source) => source switch
+    {
+        "no-intro" => "No-Intro",
+        "redump" => "Redump",
+        _ => "a DAT",
+    };
+
     private static string SourceName(string scheme) => scheme switch
     {
         "titledb" => "titledb",
@@ -1081,9 +1097,16 @@ else
         _ => scheme,
     };
 
+    // An add-on of a kept game is got by Romdex's ID for it; one of a game not kept yet, by its catalogue's, keeping the game.
+    private static bool CanGetAddOn(GameAddOn addOn) => addOn.EditionId != Guid.Empty || addOn is { Source: not null, SourceId: not null };
+
     private Task GetAddOnAsync(GameAddOn addOn) => ActAsync(async game =>
     {
-        await Tracker.GetEditionAsync(addOn.EditionId, addOn.Kind == "Update" && addOn.Version is { } v ? $"{game.Name} {VersionName(v)}" : addOn.Name);
+        var name = addOn.Kind == "Update" && addOn.Version is { } v ? $"{game.Name} {VersionName(v)}" : addOn.Name;
+        if (addOn.EditionId != Guid.Empty)
+            await Tracker.GetEditionAsync(addOn.EditionId, name);
+        else
+            await Tracker.GetAddOnAsync(game.CatalogueId, game.Platform, addOn.Source!.Split(',')[0], addOn.SourceId!, name);
         await Tracker.RefreshAsync();
         return await ReloadAsync(game) ?? game;
     });
@@ -1170,6 +1193,7 @@ else
                     {
                         <div class="rom-info-row"><span></span><span class="muted">No verifier lists a dump of it here: Get looks for it by the game's name in this region.</span></div>
                     }
+                    @ListedBy(game.Releases.Where(r => r.Region is not null && rom.Regions.Contains(r.Region)).Select(r => r.Source).OfType<string>().Distinct().ToList(), dump)
                 </div>
             </details>
             @* What can be done with it, beside its row rather than in it, so pressing one doesn't open the row. *@

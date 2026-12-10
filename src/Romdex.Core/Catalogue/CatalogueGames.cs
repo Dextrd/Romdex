@@ -105,6 +105,9 @@ public sealed partial class CatalogueGames
     /// <summary>The core catalogue plugin, if one is on: the first in the user's order, whose games are Romdex's.</summary>
     public async Task<ICataloguePlugin?> PluginAsync(CancellationToken ct) => (await all(ct)).FirstOrDefault();
 
+    /// <summary>The schemes of the catalogues that are on, the core one first.</summary>
+    public async Task<IReadOnlyList<string>> SchemesAsync(CancellationToken ct) => (await all(ct)).Select(p => p.Scheme).ToList();
+
     /// <summary>
     /// Pairs the catalogue's platforms with Romdex's and saves them; nothing about their games. Done when they've never
     /// been read or <see cref="PlatformsEvery"/> has gone by, unless <paramref name="force"/>d.

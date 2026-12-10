@@ -363,6 +363,13 @@ public sealed class RomdexClient(HttpClient http)
         IReadOnlyList<Guid>? replaces = null, CancellationToken ct = default, bool only = false) =>
         PostForAsync<GetResult>($"{Api}/{GamePath(catalogueId, platform)}/get", new GetEdition(dumpId, region, replaces, only), ct);
 
+    /// <summary>
+    /// Gets one of a game's updates or DLC on a platform, by the ID the catalogue that lists it has for it, keeping the
+    /// game: for a game Romdex doesn't keep yet, whose add-ons have no ID of Romdex's.
+    /// </summary>
+    public Task<GetResult> GetCatalogueAddOnAsync(string catalogueId, string platform, string source, string sourceId, CancellationToken ct = default) =>
+        PostForAsync<GetResult>($"{Api}/{GamePath(catalogueId, platform)}/add-ons/get", new GetAddOn(source, sourceId), ct);
+
     /// <summary>Every retriever's offers for a game on a platform, by its name, best first.</summary>
     public Task<DownloadSearchResult> SearchEditionOffersAsync(Guid editionId, string? region = null, CancellationToken ct = default) =>
         PostForAsync<DownloadSearchResult>($"{Api}/editions/{editionId}/offers", new GetEdition(null, region), ct);

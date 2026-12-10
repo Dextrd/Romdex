@@ -188,8 +188,8 @@ public sealed class LibraryIdentifierTests : IDisposable
         [
             new("K1:v2", "KITE STORY", CatalogueGameKind.Update, [R("gb", CatalogueRegions.NorthAmerica, "1991")], ParentId: "K1", Version: "2",
                 Files: [new CatalogueFile("TU 2", 4096, new Dictionary<string, string> { ["sha1"] = "ab12" })]),
-            // One the first lists too, by its name: once.
-            new("K1:dlc", "Kite Story: Windy Day", CatalogueGameKind.Dlc, [R("gb")], ParentId: "K1"),
+            // One the first lists too, by its name without the game's in front, as NoPayStation names them: once, with its size.
+            new("K1:dlc", "KITE STORY Windy Day", CatalogueGameKind.Dlc, [R("gb")], ParentId: "K1", Files: [new CatalogueFile("windy", 2048)]),
         ];
 
         var page = await _api.GetCatalogueGamePageAsync("1", "GB");
@@ -197,13 +197,31 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Null(page!.EditionId);
         var addOns = page.AddOns!.OrderBy(a => a.Name).ThenBy(a => a.Kind).ToList();
         Assert.Equal([("KITE STORY", "Update", "2", "unity", (string?)null), ("Kite Story: Fan Colours", "Mod", null, "igdb", "12"),
-                ("Kite Story: Windy Day", "Dlc", null, "igdb", "11")],
+                ("Kite Story: Windy Day", "Dlc", null, "igdb,unity", "11")],
             addOns.Select(a => (a.Name, a.Kind, a.Version, a.Source, a.PageId)));
         var update = addOns[0];
-        Assert.Equal((Guid.Empty, "1991", 4096L), (update.EditionId, update.Released, update.Files.Single().Size));
+        Assert.Equal((Guid.Empty, "1991", 4096L, "K1:v2"), (update.EditionId, update.Released, update.Files.Single().Size, update.SourceId));
+        Assert.All(page.Releases, r => Assert.Equal("igdb", r.Source));
         // Nothing of it is kept.
-        await using var scope = Scope(out var db);
-        Assert.False(await db.Games.AnyAsync());
+        await using (var scope = Scope(out var db))
+            Assert.False(await db.Games.AnyAsync());
+
+        // Getting the update keeps the game, fills it in, and asks for the update by Romdex's ID for it.
+        await _api.GetCatalogueAddOnAsync("1", "GB", "unity", "K1:v2");
+
+        await using (var scope = Scope(out var db))
+        {
+            var kept = await db.Games.SingleAsync(g => g.Kind == CatalogueGameKind.Game);
+            var got = await db.Games.SingleAsync(g => g.Kind == CatalogueGameKind.Update);
+            Assert.Equal(("unity", "K1:v2", kept.Id), (got.Scheme, got.SourceId, got.ParentGameId));
+        }
+        var keptPage = await _api.GetCatalogueGamePageAsync("1", "GB");
+        Assert.NotEqual(Guid.Empty, keptPage!.AddOns!.Single(a => a.Kind == "Update").EditionId);
+        Assert.Equal(2048L, addOns.Single(a => a.Kind == "Dlc").Files.Single().Size);
+        // Kept, the DLC is one too, listed by both.
+        var windy = keptPage.AddOns!.Single(a => a.Kind == "Dlc");
+        Assert.Equal(("igdb,unity", 2048L), (windy.Source, windy.Files.Single().Size));
+        await Assert.ThrowsAsync<RomdexApiException>(() => _api.GetCatalogueAddOnAsync("1", "GB", "unity", "nothing"));
     }
 
     [Theory]

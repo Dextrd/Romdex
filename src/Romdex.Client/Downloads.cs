@@ -101,6 +101,11 @@ public sealed record DownloadsPage(IReadOnlyList<DownloadInfo> Items, int Total,
 /// </param>
 public sealed record GetEdition(Guid? DumpId = null, string? Region = null, IReadOnlyList<Guid>? Replaces = null, bool Only = false);
 
+/// <summary>Body of <c>POST /catalogue/games/{id}/platforms/{platform}/add-ons/get</c>: one of the game's updates or DLC.</summary>
+/// <param name="Source">The scheme of the catalogue that lists it, such as <c>xboxunity</c>.</param>
+/// <param name="SourceId">That catalogue's ID for it.</param>
+public sealed record GetAddOn(string Source, string SourceId);
+
 /// <summary>What a plugin offered for a game.</summary>
 /// <param name="PluginId">The plugin instance that offered it, for <c>POST /downloads/fetch</c>.</param>
 /// <param name="TurnedAway">

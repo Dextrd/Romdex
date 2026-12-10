@@ -223,6 +223,12 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   keeping anything.
 - Mods are in a **Mods** section of their own, below DLC, shown only when **Show mods** is ticked under Settings →
   Appearance. They aren't part of **Get everything**.
+- **Get** on an update or DLC of a game Romdex doesn't keep yet keeps the game and gets it. Mods have no **Get**, as
+  many change the game's own files rather than sit beside them.
+- Roms, Updates and DLC all count as **· owned of all**, and their statuses are badges, as the Roms' are.
+- Each rom's details end with who lists it: "Listed by IGDB, verified by No-Intro."; updates and DLC say the same.
+- A DLC two catalogues list under different names, as IGDB's "Apotos & Shamar Adventure Pack" and NoPayStation's with
+  the game's name in front, is one row, listed by both, with the size the second gives.
 
 ### Removed
 

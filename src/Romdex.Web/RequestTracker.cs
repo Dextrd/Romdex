@@ -130,6 +130,24 @@ public sealed class RequestTracker : IDisposable
         Asked(name, fetch);
     }
 
+    /// <summary>
+    /// Gets one of the updates or DLC of a game Romdex doesn't keep yet, by its catalogue's ID for it, keeping the game; a
+    /// notification says so, then another once it's done.
+    /// </summary>
+    public async Task GetAddOnAsync(string catalogueId, string platform, string source, string sourceId, string name)
+    {
+        GetResult fetch;
+        try
+        {
+            fetch = await api.GetCatalogueAddOnAsync(catalogueId, platform, source, sourceId);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            fetch = new GetResult(null, [$"Couldn't get it: {e.Message}"]);
+        }
+        Asked(name, fetch);
+    }
+
     /// <summary>Gets one of a game's updates or DLC, by Romdex's ID for it; a notification says so, then another once it's done.</summary>
     public async Task GetEditionAsync(Guid editionId, string name)
     {

@@ -249,6 +249,7 @@ public sealed record GameLink(string Site, string Url);
 /// <param name="Preferred">The one 1G1R picks, or someone chose.</param>
 /// <param name="Tier">Its regions' tier in the system's preferences: wanted, fallback or never.</param>
 /// <param name="Hidden">Left out by the system's preferences, such as a demo.</param>
+/// <param name="Verifier">Who publishes the DAT that lists it, such as <c>no-intro</c> or <c>redump</c>.</param>
 public sealed record DumpInfo(
     Guid Id,
     string Name,
@@ -261,7 +262,8 @@ public sealed record DumpInfo(
     bool Preferred,
     bool Hidden,
     IReadOnlyList<DumpFileInfo> Files,
-    RegionTier? Tier = null);
+    RegionTier? Tier = null,
+    string? Verifier = null);
 
 /// <summary>One file of a dump, with its hashes, and where the library has it.</summary>
 /// <param name="Library">The library files that verify as it.</param>
@@ -414,8 +416,12 @@ public sealed record GameParent(string CatalogueId, string Name);
 /// The core catalogue's ID for it, when it has an entry there, such as a big expansion: it has a page of its own, at that
 /// ID on the same platform. Null for one that's a row on its game's page alone.
 /// </param>
+/// <param name="SourceId">
+/// Its catalogue's ID for it, as <paramref name="Source"/> knows it: what gets one of a game Romdex doesn't keep yet, which
+/// has no <paramref name="EditionId"/>.
+/// </param>
 public sealed record GameAddOn(Guid EditionId, string Name, string Kind, string? Version, IReadOnlyList<string> Regions, string? Released, string? TitleId,
-    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null, string? PageId = null);
+    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null, string? PageId = null, string? SourceId = null);
 
 /// <summary>A file of an update or DLC, as its catalogue lists it.</summary>
 /// <param name="Hashes">Its checksums by algorithm, such as <c>sha1</c>, lowercased hex.</param>
@@ -478,7 +484,8 @@ public sealed record GameCopy(Guid FileId, string Path, IReadOnlyList<string> Re
 /// <param name="Date">When, as <c>yyyy-MM-dd</c>, <c>yyyy-MM</c> or <c>yyyy</c>; null when it doesn't know.</param>
 /// <param name="Status">Whether it came out, such as <c>Released</c> or <c>Cancelled</c>.</param>
 /// <param name="Platform">Romdex's short name for the platform, such as <c>PS2</c>; null when it isn't one of Romdex's.</param>
-public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status, string? Platform = null);
+/// <param name="Source">The catalogue that lists it, such as <c>igdb</c>, where the answer says.</param>
+public sealed record CatalogueGameRelease(string PlatformId, string? Region, string? Date, string Status, string? Platform = null, string? Source = null);
 
 /// <summary>How much of the library is linked to the catalogue's games, and what the verifiers say of the links.</summary>
 /// <param name="Plugin">The catalogue plugin in use; null when none is on, and nothing is linked.</param>

@@ -153,10 +153,13 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   checksums and your copy when opened, and **Get**. A link to the page ending `#dlc-` and the DLC's ID opens it there.
   DLC no catalogue lists shows where a verifier lists some.
 - **Mods**, fan-made ones IGDB lists for the game, as rows like DLC's, only when **Show mods** is ticked under
-  Settings → Appearance.
+  Settings → Appearance. They have no **Get**: many change the game's own files rather than sit beside them.
+- Each section's heading counts what you have of it, as **Roms · 1 of 3**. Opened, a row ends with who lists it, as
+  "Listed by IGDB, verified by No-Intro.": the catalogues that have it, and the verifier whose DAT has its dump. A DLC
+  two catalogues list is one row, listed by both.
 - **Get everything**, beside **Get**, gets the game if you haven't it, the latest update you haven't, and every DLC you
-  haven't, but no mods; pointing at it says what that is. A game Romdex doesn't keep yet lists its updates and DLC, but
-  has nothing to get them by until it's kept.
+  haven't, but no mods; pointing at it says what that is. **Get** on an update or DLC of a game Romdex doesn't keep yet
+  keeps the game first.
 - **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
   the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what
