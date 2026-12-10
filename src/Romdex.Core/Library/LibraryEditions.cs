@@ -19,7 +19,10 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
     private async Task<List<Held>> HeldAsync(CancellationToken ct)
     {
         var keys = (await identifier.FactsAsync(ct)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+        // A game's updates and DLC are on its page, not games of their own.
+        var addOns = AddOnNames.Kinds;
         var links = (await db.CopyLinks.AsNoTracking()
+                .Where(l => l.Edition!.Game!.ParentGameId == null || !addOns.Contains(l.Edition.Game.Kind))
                 .Select(l => new
                 {
                     l.Sha1, l.EditionId, l.Regions, l.DatRegions, l.Check, l.LinkedAt, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Game.OtherNamesJson,

@@ -208,6 +208,11 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   lists, and each game's latest update and DLC, with sizes and checksums, from the title metadata on Nintendo's CDN.
 - An **Xbox Unity** catalogue plugin: Xbox 360 games' title IDs and every version of their title updates, with sizes
   and checksums, found by the serials the verifiers' DATs give their discs.
+- A game's page lists its **Updates** from those catalogues, newest first, with when each came out, its size and
+  checksums, and which you have. Your update and DLC files are linked to the update or DLC they are, by the title ID
+  and version in their names or by their checksums, rather than counted as copies of the game; they aren't games of
+  their own in the Library, nor listed as unverified in Review. **Get** on an update asks retrievers for it by its
+  title ID and version (retrieval contract 1.2), and passes over an offer whose name doesn't say both.
 
 ### Removed
 

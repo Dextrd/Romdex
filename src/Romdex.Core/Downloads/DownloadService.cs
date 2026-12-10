@@ -479,7 +479,23 @@ public sealed class RetrievalTargets(RomdexDbContext db, Catalogue.Preferences p
             released,
             takes,
             // Without a verifier, nothing is verified: taking verified dumps only would take nothing.
-            prefs.VerifiedOnly && await Plugins.IndexPlugins.AnyOnAsync(db, ct));
+            prefs.VerifiedOnly && await Plugins.IndexPlugins.AnyOnAsync(db, ct),
+            await AddOnAsync(edition, ct));
+    }
+
+    // What a game's update or DLC is, as a target; null for a game itself.
+    private async Task<TargetAddOn?> AddOnAsync(Edition edition, CancellationToken ct)
+    {
+        var game = edition.Game!;
+        if (game.ParentGameId is not { } parentId || !Catalogue.AddOnNames.Kinds.Contains(game.Kind))
+            return null;
+        var parent = await db.Games.AsNoTracking().Where(g => g.Id == parentId).Select(g => g.Name).FirstOrDefaultAsync(ct) ?? game.Name;
+        var addOn = (await Catalogue.AddOnFiles.LoadAsync(db, ct, [parentId])).All.FirstOrDefault(a => a.EditionId == edition.Id);
+        var files = game.FilesJson is null ? []
+            : JsonSerializer.Deserialize<List<Contracts.Plugins.Catalogue.CatalogueFile>>(game.FilesJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+        return new TargetAddOn(game.Kind.ToString(), parent, game.Version,
+            addOn is null ? [] : addOn.Ids.Concat(addOn.Shared).Order(StringComparer.Ordinal).ToList(),
+            files.Select(f => new TargetFile(f.Name, f.Size ?? 0, f.Hashes?.GetValueOrDefault("crc32"), f.Hashes?.GetValueOrDefault("md5"), f.Hashes?.GetValueOrDefault("sha1"))).ToList());
     }
 
     private static IReadOnlyList<string> Split(string regions) => regions.Length == 0 ? [] : regions.Split(',');

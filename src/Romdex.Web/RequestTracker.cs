@@ -130,6 +130,21 @@ public sealed class RequestTracker : IDisposable
         Asked(name, fetch);
     }
 
+    /// <summary>Gets one of a game's updates or DLC, by Romdex's ID for it; a notification says so, then another once it's done.</summary>
+    public async Task GetEditionAsync(Guid editionId, string name)
+    {
+        GetResult fetch;
+        try
+        {
+            fetch = await api.GetEditionAsync(editionId);
+        }
+        catch (Exception e) when (e is RomdexApiException or HttpRequestException)
+        {
+            fetch = new GetResult(null, [$"Couldn't get it: {e.Message}"]);
+        }
+        Asked(name, fetch);
+    }
+
     /// <summary>
     /// Romdex's: says what getting a game asked for, a request for each region, and watches them as one lot, to say
     /// when they've all finished.

@@ -95,12 +95,12 @@ public sealed class ReviewService(RomdexDbContext db, LibraryMatcher matcher, Li
     }
 
     // Files linked to a game whose hashes no verifier knows and no one vouched for, not deferred: by path. None while no
-    // verifier is on, as then nothing is verified.
+    // verifier is on, as then nothing is verified. Not updates and DLC, which the verifiers' DATs seldom list.
     private async Task<List<LibraryIdentifier.FileFacts>> UnverifiedFilesAsync(CancellationToken ct)
     {
         if (!await Plugins.IndexPlugins.AnyOnAsync(db, ct))
             return [];
-        var unchecked_ = (await db.CopyLinks.AsNoTracking().Where(l => l.Check == LinkCheck.Unchecked).Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var unchecked_ = (await db.CopyLinks.AsNoTracking().Where(l => l.Check == LinkCheck.Unchecked && l.Method != LinkMethod.Id).Select(l => l.Sha1).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         if (unchecked_.Count == 0)
             return [];
         var deferred = (await db.LibraryFiles.AsNoTracking().Where(f => f.DeferredAt != null).Select(f => f.Id).ToListAsync(ct)).ToHashSet();

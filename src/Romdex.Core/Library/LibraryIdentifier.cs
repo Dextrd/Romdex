@@ -68,7 +68,7 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             return new Result(0, 0, 0);
         // Links Romdex made before it knew regions are made again.
         // Not those a retriever brought in for the game asked for: what it was is known.
-        await db.CopyLinks.Where(l => l.Method != LinkMethod.Person && l.Method != LinkMethod.Retriever && l.Regions == "").ExecuteDeleteAsync(ct);
+        await db.CopyLinks.Where(l => l.Method != LinkMethod.Person && l.Method != LinkMethod.Retriever && l.Method != LinkMethod.Id && l.Regions == "").ExecuteDeleteAsync(ct);
         // The DATs' titles that are kept games, for DATs added or updated since.
         await dats.LinkAsync(ct);
         var datLinks = await db.DatLinks.AsNoTracking().ToDictionaryAsync(l => l.TitleId, l => l.EditionId, ct);
@@ -222,7 +222,45 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             {
                 logger.LogWarning(e, "Couldn't fill games in from their DATs' serials");
             }
+        // The games' updates and DLC, which their files' names, or hashes, say they are, rather than the game itself.
+        linkedNow += await LinkAddOnsAsync(ct);
         return new Result(files.Count, linkedNow, asked, error);
+    }
+
+    /// <summary>
+    /// Links each file that's a kept game's update or DLC, by its hashes or by the title ID and version its name has, to
+    /// that add-on rather than the game, unless someone or a fetch linked it. Each matches only an add-on of its own
+    /// platform, where that's known.
+    /// </summary>
+    /// <returns>How many files were linked, or linked anew.</returns>
+    public async Task<int> LinkAddOnsAsync(CancellationToken ct)
+    {
+        var addOns = await AddOnFiles.LoadAsync(db, ct);
+        if (addOns.All.Count == 0)
+            return 0;
+        var links = await db.CopyLinks.ToDictionaryAsync(l => l.Sha1, StringComparer.Ordinal, ct);
+        var count = 0;
+        foreach (var file in await FactsAsync(ct))
+        {
+            if (addOns.Match(file.Key, Path.GetFileName(file.Path), file.Platform) is not { } addOn)
+                continue;
+            var link = links.GetValueOrDefault(file.Key);
+            if (link is { Method: LinkMethod.Person or LinkMethod.Retriever } || link?.EditionId == addOn.EditionId)
+                continue;
+            if (link is null)
+                db.CopyLinks.Add(links[file.Key] = link = new CopyLink { Sha1 = file.Key, EditionId = addOn.EditionId });
+            var fine = file.Regions.Count > 0 ? file.Regions : addOn.Regions.Select(LibraryEditions.DatRegion).ToList();
+            link.EditionId = addOn.EditionId;
+            link.Method = LinkMethod.Id;
+            link.Regions = string.Join(',', Coarse(fine));
+            link.DatRegions = string.Join(',', fine.Where(r => CatalogueRegion(r) is not null).Distinct(StringComparer.OrdinalIgnoreCase));
+            link.Check = LinkCheck.Unchecked;
+            link.CheckedAs = null;
+            link.LinkedAt = DateTime.UtcNow;
+            count++;
+        }
+        await db.SaveChangesAsync(ct);
+        return count;
     }
 
     private static CopyLink NewLink(string key, Guid edition, IReadOnlyCollection<string> fine, LinkMethod method) => new()
@@ -330,6 +368,8 @@ public sealed partial class LibraryIdentifier(RomdexDbContext db, CatalogueGames
             var regions = link.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries);
             if (known.Count == 0)
                 (link.Check, link.CheckedAs) = (vouched.TryGetValue(link.Sha1, out var edition) && edition == link.EditionId ? LinkCheck.Confirmed : LinkCheck.Unchecked, null);
+            else if (same.Count == 0 && link.Method == LinkMethod.Id)
+                (link.Check, link.CheckedAs) = (LinkCheck.Unchecked, null);
             else if (same.Count == 0)
                 (link.Check, link.CheckedAs) = (LinkCheck.Contradicted, known[0].Name);
             else if (regions.Length == 0 || same.Any(d => Overlap(regions, Coarse(d.Regions.Split(',', StringSplitOptions.RemoveEmptyEntries)))))

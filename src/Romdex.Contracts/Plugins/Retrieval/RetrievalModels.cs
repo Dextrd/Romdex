@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Romdex.Contracts.Plugins.Retrieval;
 
-// The retrieval contract (version 1.1) as DTOs. Retriever plugins run in their own containers and answer over HTTP, as
+// The retrieval contract (version 1.2) as DTOs. Retriever plugins run in their own containers and answer over HTTP, as
 // Melodex's retrieval plugins do; settings travel with every call, so a container keeps no setup of its own. A plugin
 // finds dumps for a game the core asks about, or hands over what arrived by itself, such as an inbox folder's files.
 // Either way the core works out what the files are by hash, and files nothing it can't verify. Romdex ships no plugin
@@ -26,6 +26,11 @@ namespace Romdex.Contracts.Plugins.Retrieval;
 // names them, its releases, the formats the platform takes and whether only verified dumps will do; and a candidate's
 // region and formats. Retrievers search by the game's name; a target's Dumps may be empty when no verifier lists the
 // game, and such a target goes only to plugins that search by name.
+//
+// 1.2 adds a target's add-on: when it's a game's update or DLC rather than the game, what it is, with its version and
+// title IDs. Its Title is then the update's or DLC's name, which for an update is the game's, so a plugin that knows
+// nothing of add-ons offers the game: the core passes over an offer whose name doesn't say the add-on's title ID, and
+// for an update its version.
 
 /// <summary>Body of <c>POST /v1/health</c> and <c>POST /v1/checks/{id}</c>.</summary>
 /// <param name="Settings">The instance's settings.</param>
@@ -50,6 +55,7 @@ public sealed record CheckResult(bool Passed, string Message);
 /// <param name="Releases">The regions it came out in, the most wanted first, as DATs name regions, such as <c>USA</c> (1.1).</param>
 /// <param name="Formats">What the platform takes, the most wanted first, such as <c>iso</c> or <c>pkg+rap</c> (1.1).</param>
 /// <param name="VerifiedOnly">Only a copy a verifier vouches for will do: offer only those whose checksums match <paramref name="Dumps"/> (1.1).</param>
+/// <param name="AddOn">What part of a game it is, when it's an update or DLC rather than the game itself (1.2).</param>
 public sealed record RetrievalTarget(
     string System,
     string Title,
@@ -59,7 +65,16 @@ public sealed record RetrievalTarget(
     TargetPlatform? Platform = null,
     IReadOnlyList<TargetRelease>? Releases = null,
     IReadOnlyList<string>? Formats = null,
-    bool VerifiedOnly = false);
+    bool VerifiedOnly = false,
+    TargetAddOn? AddOn = null);
+
+/// <summary>A game's update or DLC, as a target (1.2).</summary>
+/// <param name="Kind">What it is: <c>Update</c>, <c>Dlc</c>, <c>Expansion</c> and the like.</param>
+/// <param name="Game">The name of the game it's part of.</param>
+/// <param name="Version">An update's version, as its catalogue numbers it, such as <c>v786432</c> or <c>01.11</c>.</param>
+/// <param name="TitleIds">The IDs its platform gives it, such as a Switch title ID or a PlayStation content ID; an offer's name has one.</param>
+/// <param name="Files">Its files as its catalogue lists them, with what checksums it gives.</param>
+public sealed record TargetAddOn(string Kind, string Game, string? Version, IReadOnlyList<string> TitleIds, IReadOnlyList<TargetFile> Files);
 
 /// <summary>A game as the catalogue of games has it.</summary>
 /// <param name="Name">Its name, such as <c>Kingdom Hearts</c>.</param>

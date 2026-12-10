@@ -73,11 +73,12 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         // The platforms you have the game on: each with a copy in the library.
         var have = (await db.CopyLinks.AsNoTracking().Where(l => l.Edition!.GameId == edition.GameId).Select(l => new { l.Edition!.Platform!.Key, l.Sha1 }).ToListAsync(ct))
             .Where(l => files.ContainsKey(l.Sha1)).Select(l => l.Key).Distinct().Order(StringComparer.Ordinal).ToList();
+        var addOns = await AddOnsAsync(edition.GameId, edition.Key, list, files, ct);
         return new CatalogueGamePage(edition.SourceId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,
             edition.PlatformName, edition.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), Api.LibraryEndpoints.EditionCoverPath(edition.Id), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id,
             Roms: GameRoms.Of(edition.Name, releases, list, copies, (await preferences.GetPlatformAsync(edition.Key, ct)).Preferences), Have: have,
-            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct));
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: addOns);
     }
 
     /// <summary>
@@ -128,6 +129,47 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var (starred, rating) = await marks.OfEditionAsync(id, editionId, gameId, ct);
         var wish = await db.WishlistEntries.AsNoTracking().Where(w => w.UserId == id && w.EditionId == editionId).Select(w => new { w.Region }).FirstOrDefaultAsync(ct);
         return page with { Starred = starred, Rating = rating, Ignored = ignored, Wished = wish is not null, WishedRegion = wish?.Region };
+    }
+
+    // The game's updates and DLC on the platform, as the catalogues list them, each with your files of it, and the
+    // verifiers' dump of it where a DAT lists one: by its hashes, else by its serial and, for an update, its version.
+    private async Task<List<GameAddOn>> AddOnsAsync(Guid gameId, string platform, IReadOnlyList<DumpInfo> dumps,
+        Dictionary<string, List<LibraryIdentifier.FileFacts>> files, CancellationToken ct)
+    {
+        var kinds = AddOnNames.Kinds;
+        var rows = await db.Editions.AsNoTracking()
+            .Where(e => e.Game!.ParentGameId == gameId && kinds.Contains(e.Game.Kind) && e.Platform!.Key == platform)
+            .Select(e => new
+            {
+                e.Id, e.Game!.Name, e.Game.Kind, e.Game.Version, e.Game.FilesJson, e.Game.Scheme,
+                Serial = e.Serials.OrderBy(s => s.Scheme).Select(s => s.Serial).FirstOrDefault(),
+                Releases = e.Releases.Select(r => new { r.Region, r.Date }).ToList(),
+            })
+            .ToListAsync(ct);
+        if (rows.Count == 0)
+            return [];
+        var ids = rows.Select(r => r.Id).ToList();
+        var links = await db.CopyLinks.AsNoTracking().Where(l => ids.Contains(l.EditionId)).ToListAsync(ct);
+        var vouched = await db.VerifiedCopies.AsNoTracking().Where(v => ids.Contains(v.EditionId)).ToDictionaryAsync(v => v.Sha1, v => v.VerifiedBy, ct);
+        var matcher = await AddOnFiles.LoadAsync(db, ct, [gameId]);
+        var dumpOf = new Dictionary<Guid, DumpInfo>();
+        foreach (var dump in dumps.Where(d => d.Kinds.Contains(DumpKind.Update) || d.Kinds.Contains(DumpKind.Dlc)))
+            if (matcher.Match(dump.Files.FirstOrDefault()?.Sha1, dump.Serial is { } serial ? $"{dump.Name} [{serial}]" : dump.Name, platform) is { } addOn)
+                dumpOf.TryAdd(addOn.EditionId, dump);
+        var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+        return rows.Select(r =>
+        {
+            var listed = r.FilesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<Contracts.Plugins.Catalogue.CatalogueFile>>(r.FilesJson, json) ?? [];
+            var copies = links.Where(l => l.EditionId == r.Id)
+                .SelectMany(l => files.GetValueOrDefault(l.Sha1) is { } held
+                    ? held.Select(f => new GameCopy(f.Id, f.Path, Split(l.Regions), Split(l.DatRegions), l.Method.ToString(), l.Check.ToString(), l.CheckedAs,
+                        vouched.GetValueOrDefault(l.Sha1)))
+                    : [])
+                .OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            return new GameAddOn(r.Id, r.Name, r.Kind.ToString(), r.Version, r.Releases.Select(x => x.Region).OfType<string>().Distinct().ToList(),
+                r.Releases.Select(x => x.Date).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault(), r.Serial,
+                listed.Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), copies, dumpOf.GetValueOrDefault(r.Id), r.Scheme);
+        }).ToList();
     }
 
     private static List<string> Split(string list) => list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();

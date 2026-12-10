@@ -22,7 +22,7 @@ Romdex's own retrievers are short examples to start from, each in a repository o
 
 You're responsible for what your plugin fetches.
 
-## The contract (version 1.1)
+## The contract (version 1.2)
 
 Bodies are JSON, with camelCase names. Romdex sends the instance's settings with every call, so a plugin keeps no
 setup of its own; the only state it keeps is the fetches it's running.
@@ -50,7 +50,7 @@ there.
   "name": "My folder",
   "version": "0.1.0",
   "type": "retrieval",
-  "contractVersion": "1.1",
+  "contractVersion": "1.2",
   "description": "One sentence, shown when it's added.",
   "homepage": "https://…",
   "capabilities": ["search", "list", "cancel"],
@@ -88,7 +88,8 @@ every dump the verifiers' DATs list of it, the one the user prefers first:
       "files": [{ "name": "Pixel Pond (USA).gb", "size": 32768, "crc32": "…", "md5": "…", "sha1": "…" }]
     }
   ],
-  "dumpName": null
+  "dumpName": null,
+  "addOn": null
 }
 ```
 
@@ -101,6 +102,17 @@ every dump the verifiers' DATs list of it, the one the user prefers first:
 - With `verifiedOnly`, offer only what matches one of `dumps` by its checksums.
 - `game`, `platform`, `releases`, `formats` and `verifiedOnly` are new in 1.1. A 1.0 plugin ignores them; a request
   started before Romdex had them sends none.
+- `addOn` (1.2) is set when the target is a game's update or DLC rather than the game itself:
+
+  ```json
+  { "kind": "Update", "game": "Pixel Pond", "version": "v65536", "titleIds": ["0100AAAA00000800"], "files": [] }
+  ```
+
+  `title` is then the update's or DLC's own name, which for an update is the game's. Search for one of `titleIds`, and
+  for an update its `version`, where your source can; `files` has what checksums its catalogue gives. Romdex passes
+  over an offer whose `name` (or `dumpName`) doesn't have one of the `titleIds`, and for an update the version, as
+  in `Pixel Pond [0100AAAA00000800][v65536].nsp`, so a plugin that knows nothing of add-ons can't fetch the game in
+  its place.
 
 A listed candidate is fetched with no target.
 

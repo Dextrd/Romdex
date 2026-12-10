@@ -94,6 +94,8 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
     {
         if (target.DumpName is { } asked && candidate.DumpName == asked)
             return true;
+        if (target.AddOn is { } addOn && !Names(candidate, addOn))
+            return false;
         if (target.VerifiedOnly && candidate.Verified == false)
             return false;
         var of = RegionsOf(candidate, target);
@@ -103,6 +105,19 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
             return false;
         return regions is not { Count: > 0 }
             || of.Any(r => r.Equals(SystemPreferences.World, StringComparison.OrdinalIgnoreCase) || regions.Contains(r, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Whether an offer for a game's update or DLC is it, by what its name says: one of its title IDs, and for an
+    /// update its version. An update is named as its game is, so its name alone would fetch the game.
+    /// </summary>
+    internal static bool Names(Candidate candidate, TargetAddOn addOn)
+    {
+        var name = $"{candidate.Name} {candidate.DumpName}";
+        var ids = Catalogue.AddOnNames.IdsIn(name);
+        if (addOn.TitleIds.Count > 0 && !addOn.TitleIds.Any(ids.Contains))
+            return false;
+        return addOn.Kind != nameof(Contracts.Plugins.Catalogue.CatalogueGameKind.Update) || Catalogue.AddOnNames.Says(name, addOn.Version);
     }
 
     /// <summary>

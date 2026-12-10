@@ -63,6 +63,13 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
                 ? of.Split(',') : []];
         else if (region is { Length: > 0 })
             plans = [[LibraryEditions.DatRegion(region)]];
+        // A game's update or DLC is one thing, whatever its regions: the best there is, unless you have it.
+        else if (await IsAddOnAsync(editionId, ct))
+        {
+            if (standing.Keys.Count > 0)
+                return ([], ["You have it."]);
+            plans = [[]];
+        }
         else if (PlanEdition(standing) is { } planned)
             plans = planned;
         else
@@ -87,6 +94,12 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
         }
         await OneAtATimeAsync(() => PumpCoreAsync(ct), ct);
         return (requests, []);
+    }
+
+    private Task<bool> IsAddOnAsync(Guid editionId, CancellationToken ct)
+    {
+        var kinds = Catalogue.AddOnNames.Kinds;
+        return db.Editions.AsNoTracking().AnyAsync(e => e.Id == editionId && e.Game!.ParentGameId != null && kinds.Contains(e.Game.Kind), ct);
     }
 
     // The regions to ask for: each wanted region it came out in that you're missing, those one release covers, such as

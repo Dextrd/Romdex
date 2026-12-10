@@ -38,8 +38,12 @@ else
     var loading = info is null || info.Loading;
     var have = game.Copies.Count > 0;
     var roms = game.Roms ?? [];
-    var updates = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Update)).ToList();
-    var dlc = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Dlc) && !d.Kinds.Contains(DumpKind.Update)).ToList();
+    // The catalogues' updates and DLC; the verifiers' dumps of updates and DLC none of them is, as they were.
+    var addOns = game.AddOns ?? [];
+    var catalogueUpdates = addOns.Where(a => a.Kind == "Update").ToList();
+    var matchedDumps = addOns.Select(a => a.Dump?.Id).OfType<Guid>().ToHashSet();
+    var updates = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
+    var dlc = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Dlc) && !d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
     // What plays: the first of your copies that plays in the browser or opens in the connected app.
     var playable = roms.SelectMany(r => r.Copies).Select(c => _play.GetValueOrDefault(c.FileId)).FirstOrDefault(p => p is { PlayerUrl: not null } or { App: not null });
     var year = FirstYear(game) ?? info?.Released.Select(r => r.Date[..Math.Min(4, r.Date.Length)]).Order().FirstOrDefault();
@@ -324,7 +328,14 @@ else
                 </div>
             }
         </Collapsible>
-        @AddOns(game, "Updates", updates)
+        @if (catalogueUpdates.Count > 0)
+        {
+            @Updates(game, catalogueUpdates, updates)
+        }
+        else
+        {
+            @AddOns(game, "Updates", updates)
+        }
         @AddOns(game, "DLC", dlc)
 
         @if (info is { InSeries.Count: > 0 })
@@ -705,6 +716,163 @@ else
             </div>
         </Collapsible>
     };
+
+    // A game's updates as its catalogues list them, newest first: one row for each version, in each region it's made for
+    // apart. The latest is Missing only while you have the game and not it; one older than a version you have is
+    // superseded. Older ones than the latest wait under Show more, unless you have them. A verifier's dumps of updates
+    // that no catalogue lists follow.
+    private RenderFragment Updates(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted) => __builder =>
+    {
+        const string heading = "Updates";
+        var sorted = listed.OrderByDescending(u => u.Version, VersionOrder).ThenBy(u => string.Join(",", u.Regions), StringComparer.Ordinal).ToList();
+        var newest = sorted.GroupBy(u => string.Join(",", u.Regions)).Select(g => g.First()).ToHashSet();
+        var have = sorted.Where(u => u.Copies.Count > 0).ToList();
+        var top = have.FirstOrDefault();
+        var shown = sorted.Where(u => newest.Contains(u) || u.Copies.Count > 0).ToList();
+        var more = sorted.Except(shown).ToList();
+        <h2 class="section">
+            <SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">
+                @heading <span class="muted">(@(sorted.Count + unlisted.Count))</span>
+                @if (top?.Version is { } yours) { <span class="muted small"> · you have @VersionName(yours)</span> }
+            </SectionToggle>
+        </h2>
+        <Collapsible Open="IsOpen(heading)">
+            <div class="card dumps rom-table">
+                <div class="rom-head small" aria-hidden="true">
+                    <span></span><span>Version</span><span class="rom-wide">Released</span><span class="rom-wide">Size</span><span>Status</span>
+                </div>
+                @foreach (var update in shown) { @Update(game, update, newest.Contains(update), top) }
+                @if (more.Count > 0)
+                {
+                    <Collapsible Open="_showOlderUpdates">
+                        @foreach (var update in more) { @Update(game, update, false, top) }
+                    </Collapsible>
+                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showOlderUpdates ? "true" : "false")"
+                            @onclick="() => _showOlderUpdates = !_showOlderUpdates" title="Earlier versions">
+                        @(_showOlderUpdates ? "Show less" : $"Show more ({more.Count})") <span class="chevron down @(_showOlderUpdates ? "open" : "")"></span>
+                    </button>
+                }
+                @foreach (var dump in unlisted.OrderBy(d => d.Status != DumpStatus.Good))
+                {
+                    @Rom(game, new GameRom(dump.Name, [], dump.Regions, null, dump, [], dump.Status == DumpStatus.Good, false, GameRomKind.Dump))
+                }
+            </div>
+        </Collapsible>
+    };
+
+    private bool _showOlderUpdates;
+
+    private static readonly Comparer<string?> VersionOrder = Comparer<string?>.Create(CompareVersions);
+
+    // Which of two versions is later, by their numbers: v1.10 after v1.9; one that isn't numbers first.
+    private static int CompareVersions(string? a, string? b)
+    {
+        static int[]? Numbers(string? v) => v?.Trim().TrimStart('v', 'V').Split('.') is { Length: > 0 } parts && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit))
+            ? parts.Select(p => int.TryParse(p, out var n) ? n : 0).ToArray() : null;
+        var (x, y) = (Numbers(a), Numbers(b));
+        if (x is null || y is null)
+            return (x is null ? 0 : 1) - (y is null ? 0 : 1);
+        for (var i = 0; i < Math.Max(x.Length, y.Length); i++)
+            if ((i < x.Length ? x[i] : 0).CompareTo(i < y.Length ? y[i] : 0) is var c and not 0)
+                return c;
+        return 0;
+    }
+
+    // A version as people write it: v1.2, or 01.11 as v01.11.
+    private static string VersionName(string version) => version.StartsWith('v') || version.StartsWith('V') ? version : $"v{version}";
+
+    // One update, as a row: its version, with its regions where it's made for some apart; when it came out, its size and
+    // whether you have it; and getting it. Opened, its title ID, each file with its size and checksums, and your copies.
+    private RenderFragment Update(CatalogueGamePage game, GameAddOn update, bool latest, GameAddOn? top) => __builder =>
+    {
+        var owned = update.Copies.Count > 0;
+        var size = update.Files.Any(f => f.Size is not null) ? Format.Size(update.Files.Sum(f => f.Size ?? 0)) : null;
+        var fetching = Tracker.Find(update.EditionId).FirstOrDefault();
+        var superseded = !owned && top is not null && CompareVersions(update.Version, top.Version) < 0;
+        var region = update.Regions.Count > 0 ? Regions.Long(update.Regions) : null;
+        <div class="rom-row" @key="update.EditionId">
+            <details>
+                <summary class="rom-cells">
+                    <span class="rom-chevron" aria-hidden="true"></span>
+                    <span class="rom-region">
+                        <span class="rom-region-name">@(update.Version is { } v ? VersionName(v) : "Update")</span>
+                        @if (region is not null) { <span class="muted">@region</span> }
+                        @if (latest) { <span class="region-tier-tag wanted" title="The latest version">Latest</span> }
+                        <span class="rom-narrow muted small">@string.Join(" · ", new[] { update.Released is { } r ? Format.ReleaseDate(r) : null, size }.OfType<string>())</span>
+                    </span>
+                    <span class="rom-wide @(update.Released is null ? "muted" : "")">@(update.Released is { } released ? Format.ReleaseDate(released) : "–")</span>
+                    <span class="rom-wide muted">@(size ?? "–")</span>
+                    <span class="rom-status">
+                        @if (owned)
+                        {
+                            @RomStatus(new GameRom(update.Name, update.Regions, [], update.Released, update.Dump, update.Copies, true, false), true)
+                        }
+                        else if (superseded)
+                        {
+                            <span class="muted small" title="You have a later version">Superseded</span>
+                        }
+                        else if (latest && game.Copies.Count > 0)
+                        {
+                            <span class="badge status none">Missing</span>
+                        }
+                        else
+                        {
+                            <span class="muted small">Not owned</span>
+                        }
+                    </span>
+                </summary>
+                <div class="rom-info">
+                    @if (update.TitleId is { } titleId) { @InfoRow("Title ID", titleId) }
+                    @foreach (var copy in update.Copies) { @InfoRow("File", copy.Path) }
+                    @if (update.Dump is { } dump) { @InfoRow("Dump", dump.Name) }
+                    @foreach (var file in update.Files)
+                    {
+                        @if (update.Files.Count > 1 || file.Hashes is { Count: > 0 })
+                        {
+                            <div class="rom-info-row"><span class="muted">Listed</span><span>@file.Name@if (file.Size is { } s) { <span class="muted"> @Format.Size(s)</span> }</span></div>
+                        }
+                        @foreach (var (algorithm, hash) in file.Hashes ?? new Dictionary<string, string>())
+                        {
+                            @InfoRow(algorithm switch { "sha1" => "SHA-1", "sha256" => "SHA-256", "md5" => "MD5", "crc32" => "CRC32", _ => algorithm.ToUpperInvariant() }, hash)
+                        }
+                    }
+                    @if (update.Source is { } source)
+                    {
+                        <div class="rom-info-row"><span></span><span class="muted">Listed by @SourceName(source).</span></div>
+                    }
+                </div>
+            </details>
+            <div class="rom-actions">
+                @if (fetching is not null)
+                {
+                    <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
+                }
+                else if (!owned && !superseded && CanGet)
+                {
+                    <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {VersionName(update.Version ?? "")}: by its title ID and version")"
+                                OnClick="() => GetAddOnAsync(update)" />
+                }
+            </div>
+        </div>
+    };
+
+    // The catalogue an update or DLC is from, as people know it.
+    private static string SourceName(string scheme) => scheme switch
+    {
+        "titledb" => "titledb",
+        "psn" => "NoPayStation and Sony's update server",
+        "3ds" => "the 3DS's eShop lists and Nintendo's CDN",
+        "xboxunity" => "Xbox Unity",
+        "igdb" => "IGDB",
+        _ => scheme,
+    };
+
+    private Task GetAddOnAsync(GameAddOn addOn) => ActAsync(async game =>
+    {
+        await Tracker.GetEditionAsync(addOn.EditionId, addOn.Kind == "Update" && addOn.Version is { } v ? $"{game.Name} {VersionName(v)}" : addOn.Name);
+        await Tracker.RefreshAsync();
+        return await ReloadAsync(game) ?? game;
+    });
 
     // The Roms table's heads, as Melodex's track lists have.
     private static RenderFragment RomHead() => __builder =>

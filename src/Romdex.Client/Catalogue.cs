@@ -393,7 +393,25 @@ public sealed record CatalogueGamePage(string CatalogueId, string Name, string K
     IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
     IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null,
     bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null, IReadOnlyList<GameRom>? Roms = null,
-    IReadOnlyList<string>? Have = null, bool Verifiers = true);
+    IReadOnlyList<string>? Have = null, bool Verifiers = true, IReadOnlyList<GameAddOn>? AddOns = null);
+
+/// <summary>An update or DLC of a game on a platform, as a catalogue lists it, with your copies of it.</summary>
+/// <param name="EditionId">Romdex's ID for it on the platform: what getting it asks for.</param>
+/// <param name="Kind">What it is, such as <c>Update</c> or <c>Dlc</c>.</param>
+/// <param name="Version">Its version, as its catalogue numbers it, such as <c>v786432</c> or <c>01.11</c>; null when it has none.</param>
+/// <param name="Regions">The catalogue's regions it's for; empty for every region, or when no one says.</param>
+/// <param name="Released">When it came out, as precisely as the catalogue knows.</param>
+/// <param name="TitleId">The ID its platform gives it, such as a Switch title ID.</param>
+/// <param name="Files">Its files, as its catalogue lists them, with their sizes and checksums.</param>
+/// <param name="Copies">Your files of it.</param>
+/// <param name="Dump">A verifier's dump of it, when a DAT lists one.</param>
+/// <param name="Source">The catalogue it's from, such as <c>titledb</c>.</param>
+public sealed record GameAddOn(Guid EditionId, string Name, string Kind, string? Version, IReadOnlyList<string> Regions, string? Released, string? TitleId,
+    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null);
+
+/// <summary>A file of an update or DLC, as its catalogue lists it.</summary>
+/// <param name="Hashes">Its checksums by algorithm, such as <c>sha1</c>, lowercased hex.</param>
+public sealed record AddOnFile(string Name, long? Size, IReadOnlyDictionary<string, string>? Hashes);
 
 /// <summary>One ROM of a game on a platform, as its page lists it.</summary>
 /// <param name="Name">

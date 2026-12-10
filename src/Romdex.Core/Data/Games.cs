@@ -153,6 +153,12 @@ public enum LinkMethod
 
     /// <summary>Someone linked it: never changed by Romdex.</summary>
     Person,
+
+    /// <summary>
+    /// It's an update or DLC of a game: its name has the title ID (and an update's, its version) a catalogue gives it, or
+    /// its hashes are the ones a catalogue lists for it.
+    /// </summary>
+    Id,
 }
 
 /// <summary>What the verifiers, and metadata plugins that know dumps by their hashes, say of a link.</summary>

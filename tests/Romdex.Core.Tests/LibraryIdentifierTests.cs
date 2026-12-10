@@ -94,6 +94,46 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.DoesNotContain(wiiUPage.Roms!, r => r.Name == "Kite Racer DS (USA)");
     }
 
+    [Fact]
+    public async Task A_game_s_update_and_DLC_files_are_its_add_ons_by_their_title_IDs_not_the_game()
+    {
+        _catalogue.Platforms.Add(new("130", "Nintendo Switch", "Switch"));
+        _catalogue.Games = [Game("1", "Kite Story", R("130", CatalogueRegions.Worldwide, "2020"))];
+        CatalogueGame Update(int version, string date) => new($"0100AAAA00000800:{version}", "Kite Story", CatalogueGameKind.Update,
+            [new CatalogueRelease("130", Date: date, Serial: "0100AAAA00000800")], ParentId: "1", Version: $"v{version}");
+        _catalogue.AddOns["1"] =
+        [
+            Update(65536, "2020-05-01"), Update(131072, "2021-02-03"),
+            new("0100AAAA00001001", "Kite Story - Champions Pack", CatalogueGameKind.Dlc, [new CatalogueRelease("130", Serial: "0100AAAA00001001")], ParentId: "1",
+                Files: [new CatalogueFile("0100AAAA00001001", 4096)]),
+        ];
+        _dats.Put("Switch/Kite Story (World) [0100AAAA00000000][v0].nsp", [1, 1, 1]);
+        _dats.Put("Switch/Kite Story (World) [0100AAAA00000800][v65536].nsp", [2, 2, 2]);
+        _dats.Put("Switch/Kite Story (World) [0100AAAA00001001][v0].nsp", [3, 3, 3]);
+        await ScanAsync();
+
+        await IdentifyAsync();
+
+        var page = await _api.GetCatalogueGamePageAsync("1", "Switch");
+        // The game's own file is the game; the others are its update and DLC.
+        Assert.Equal(["Switch/Kite Story (World) [0100AAAA00000000][v0].nsp"], page!.Copies.Select(c => c.Path));
+        var updates = page.AddOns!.Where(a => a.Kind == "Update").OrderBy(a => a.Version).ToList();
+        Assert.Equal(["v131072", "v65536"], updates.Select(u => u.Version));
+        Assert.Empty(updates[0].Copies);
+        var update = Assert.Single(updates[1].Copies);
+        Assert.Equal(("Switch/Kite Story (World) [0100AAAA00000800][v65536].nsp", "Id"), (update.Path, update.Method));
+        Assert.Equal(("0100AAAA00000800", "2020-05-01"), (updates[1].TitleId, updates[1].Released));
+        var dlc = Assert.Single(page.AddOns!, a => a.Kind == "Dlc");
+        Assert.Equal(("Kite Story - Champions Pack", 4096L), (dlc.Name, dlc.Files.Single().Size!.Value));
+        Assert.Single(dlc.Copies);
+        // They aren't games of their own in the library, and matching again leaves them as they are.
+        Assert.Equal(["Kite Story"], (await _api.ListLibraryEditionsAsync()).Items.Select(e => e.Name));
+        await IdentifyAsync(everything: true);
+        page = await _api.GetCatalogueGamePageAsync("1", "Switch");
+        Assert.Equal(2, page!.AddOns!.Count(a => a.Copies.Count > 0));
+        Assert.Single(page.Copies);
+    }
+
     [Theory]
     [InlineData("Kite Racer DS (USA) (Wii U Virtual Console)", "DS", "Wii U")]
     [InlineData("Pixel Pond (USA, Europe) (3DS Virtual Console)", "GB", "3DS")]
@@ -1018,8 +1058,14 @@ public sealed class LibraryIdentifierTests : IDisposable
     }
 
     /// <summary>A catalogue with the games it's given, searched as IGDB searches: by words, on the platforms asked for.</summary>
-    private sealed class FakeCatalogue : ICataloguePlugin
+    private sealed class FakeCatalogue : ICataloguePlugin, ICatalogueAddOns
     {
+        /// <summary>Each game's updates and DLC, by its ID.</summary>
+        public Dictionary<string, List<CatalogueGame>> AddOns { get; } = [];
+
+        public Task<IReadOnlyList<CatalogueGame>> ListAddOnsAsync(string gameId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<CatalogueGame>>(AddOns.GetValueOrDefault(gameId) ?? []);
+
         /// <summary>Its platforms: the Game Boy, the Game Boy Advance and the PlayStation 2, unless a test adds others.</summary>
         public List<CataloguePlatform> Platforms { get; } = [new("33", "Game Boy", "GB"), new("24", "Game Boy Advance", "GBA"), new("8", "PlayStation 2", "PS2")];
 

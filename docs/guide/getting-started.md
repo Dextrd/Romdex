@@ -139,7 +139,14 @@ platform; pointing at a score shows them all. What the page looks up comes in as
 - **Get** on one of the Roms gets that one: a dump by its name, then by the game's name in its regions; a region no
   dump is of by the game's name in that region alone. **Get** at the top gets each region you want that you don't
   have, or the best there is.
-- **Updates** and **DLC**, where a verifier lists some.
+- **Updates**, as the catalogues after the core one list them (titledb, PlayStation Network, Nintendo 3DS titles, Xbox
+  Unity), newest first: a row for each version, with when it came out, its size, and, opened, its title ID and each
+  file's checksums. The latest of each region shows, with any you have; earlier ones are under **Show more**. The latest
+  is **Missing** while you have the game and not it, and one older than a version you have is **Superseded**. A file is
+  an update by the title ID and version in its name, as in `Kite Story [0100AAAA00000800][v65536].nsp`, or by its
+  checksums where the catalogue gives them, as Xbox Unity does: it's then the update's, not another copy of the game.
+  **Get** on one looks for that title ID and version. Updates no catalogue lists show where a verifier lists them.
+- **DLC**, where a verifier lists some.
 - **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
   the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what

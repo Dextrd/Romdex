@@ -372,6 +372,9 @@ public sealed class DownloadPipeline(
         if (tags.Length == 0 && item.RequestId is { } requestId
             && await db.Requests.AsNoTracking().Where(r => r.Id == requestId).Select(r => r.Regions).FirstOrDefaultAsync(ct) is { Length: > 0 } asked)
             tags = $"({asked.Replace(",", ", ")})";
+        // An update is named as its game is: its version says which it is, as it isn't the game.
+        if (game.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update && game.Version is { } version && !AddOnNames.Says(tags, version))
+            tags = (tags + $" (Update {version})").Trim();
         var name = FileName(game.Name) + (tags.Length > 0 ? " " + tags : "");
         var roms = games.Select(s => Path.GetFileName(PathOf(s))).ToList();
         var folder = await folders.GamesFolderAsync(system, roms, ct);
