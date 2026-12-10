@@ -74,7 +74,7 @@ public sealed class IgdbFactory : IPluginFactory
 /// out. The names IGDB gives its kinds of game, regions, release statuses and date formats are read once, as they're
 /// its own lists, not answers.
 /// </summary>
-public sealed class Igdb(HttpClient http, string clientId, string clientSecret, string apiUrl, string tokenUrl) : ICataloguePlugin
+public sealed class Igdb(HttpClient http, string clientId, string clientSecret, string apiUrl, string tokenUrl) : ICataloguePlugin, ICatalogueAddOns
 {
     /// <summary>The scheme of IGDB's IDs.</summary>
     public const string IdScheme = "igdb";
@@ -168,6 +168,23 @@ public sealed class Igdb(HttpClient http, string clientId, string clientSecret, 
         var page = await QueryAsync("games", $"search {query}; {GameFields}{where} limit {Math.Clamp(limit, 1, PageSize)};", cancellationToken);
         var lists = await ListsAsync(cancellationToken);
         return page.EnumerateArray().Select(g => Game(g, lists)).ToList();
+    }
+
+    /// <summary>
+    /// A game's DLC, expansions, packs, episodes, seasons and updates: the games IGDB gives it as their parent. Not a
+    /// standalone expansion, which is a game of its own.
+    /// </summary>
+    public async Task<IReadOnlyList<CatalogueGame>> ListAddOnsAsync(string gameId, CancellationToken cancellationToken)
+    {
+        if (!long.TryParse(gameId, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+            return [];
+        var page = await QueryAsync("games", $"{GameFields} where parent_game = {id}; sort id asc; limit {PageSize};", cancellationToken);
+        var lists = await ListsAsync(cancellationToken);
+        return page.EnumerateArray().Select(g => Game(g, lists))
+            .Where(g => g.Kind is CatalogueGameKind.Dlc or CatalogueGameKind.Expansion or CatalogueGameKind.Pack or CatalogueGameKind.Episode
+                or CatalogueGameKind.Season or CatalogueGameKind.Update or CatalogueGameKind.Mod)
+            .Select(g => g with { ParentId = gameId })
+            .ToList();
     }
 
     private CatalogueGame Game(JsonElement g, Lists lists)

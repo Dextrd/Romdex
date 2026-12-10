@@ -19,7 +19,11 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var scheme = (await games.PluginAsync(ct))?.Scheme;
         var editionId = await db.Editions.AsNoTracking()
             .Where(e => e.Game!.SourceId == catalogueId && (scheme == null || e.Game.Scheme == scheme) && e.Platform!.Key == platform)
-            .Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
+            .Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct)
+            // An add-on another catalogue gave, that the core catalogue has an entry for too, such as a DLC.
+            ?? (scheme is null ? null : await db.Editions.AsNoTracking()
+                .Where(e => e.Game!.ExternalIds.Any(x => x.Scheme == scheme && x.Value == catalogueId) && e.Platform!.Key == platform)
+                .Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct));
         if (editionId is { } id)
             return await GetAsync(id, ct);
         if (await games.LookUpAsync(catalogueId, ct) is not { } found
@@ -48,7 +52,8 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
             .Select(e => new
             {
-                e.Id, e.GameId, e.Game!.SourceId, e.Game.Name, e.Game.Kind, e.Game.OtherNamesJson, e.Platform!.Key, PlatformName = e.Platform.Name,
+                e.Id, e.GameId, e.Game!.SourceId, e.Game.Scheme, e.Game.Name, e.Game.Kind, e.Game.OtherNamesJson, e.Platform!.Key, PlatformName = e.Platform.Name,
+                e.Game.ParentGameId, Ids = e.Game.ExternalIds.Select(x => new { x.Scheme, x.Value }).ToList(),
                 Platforms = e.Game.Editions.Select(o => o.Platform!.Key).ToList(),
                 Releases = e.Releases.Select(r => new { r.Region, r.Date, r.Status }).ToList(),
             })
@@ -73,12 +78,21 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         // The platforms you have the game on: each with a copy in the library.
         var have = (await db.CopyLinks.AsNoTracking().Where(l => l.Edition!.GameId == edition.GameId).Select(l => new { l.Edition!.Platform!.Key, l.Sha1 }).ToListAsync(ct))
             .Where(l => files.ContainsKey(l.Sha1)).Select(l => l.Key).Distinct().Order(StringComparer.Ordinal).ToList();
-        var addOns = await AddOnsAsync(edition.GameId, edition.Key, list, files, ct);
-        return new CatalogueGamePage(edition.SourceId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,
+        var core = (await games.PluginAsync(ct))?.Scheme;
+        var addOns = await AddOnsAsync(edition.GameId, edition.Key, list, files, core, ct);
+        // An add-on's page names it by the core catalogue's ID, where it's another catalogue's, and links to its game.
+        var catalogueId = edition.Scheme == core || core is null ? edition.SourceId : edition.Ids.FirstOrDefault(i => i.Scheme == core)?.Value ?? edition.SourceId;
+        GameParent? parent = null;
+        if (edition.ParentGameId is { } parentId
+            && await db.Games.AsNoTracking().Where(g => g.Id == parentId)
+                .Select(g => new { g.Scheme, g.SourceId, g.Name, Core = g.ExternalIds.Where(x => x.Scheme == core).Select(x => x.Value).FirstOrDefault() })
+                .FirstOrDefaultAsync(ct) is { } of)
+            parent = new GameParent(of.Scheme == core ? of.SourceId : of.Core ?? of.SourceId, of.Name);
+        return new CatalogueGamePage(catalogueId, edition.Name, edition.Kind.ToString(), GameNames.OtherNames(edition.OtherNamesJson), edition.Key,
             edition.PlatformName, edition.Platforms.Distinct().Order(StringComparer.Ordinal).ToList(), Api.LibraryEndpoints.EditionCoverPath(edition.Id), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, copies, edition.GameId, edition.Id,
             Roms: GameRoms.Of(edition.Name, releases, list, copies, (await preferences.GetPlatformAsync(edition.Key, ct)).Preferences), Have: have,
-            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: addOns);
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: addOns, Parent: parent);
     }
 
     /// <summary>
@@ -134,14 +148,15 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
     // The game's updates and DLC on the platform, as the catalogues list them, each with your files of it, and the
     // verifiers' dump of it where a DAT lists one: by its hashes, else by its serial and, for an update, its version.
     private async Task<List<GameAddOn>> AddOnsAsync(Guid gameId, string platform, IReadOnlyList<DumpInfo> dumps,
-        Dictionary<string, List<LibraryIdentifier.FileFacts>> files, CancellationToken ct)
+        Dictionary<string, List<LibraryIdentifier.FileFacts>> files, string? core, CancellationToken ct)
     {
         var kinds = AddOnNames.Kinds;
         var rows = await db.Editions.AsNoTracking()
             .Where(e => e.Game!.ParentGameId == gameId && kinds.Contains(e.Game.Kind) && e.Platform!.Key == platform)
             .Select(e => new
             {
-                e.Id, e.Game!.Name, e.Game.Kind, e.Game.Version, e.Game.FilesJson, e.Game.Scheme,
+                e.Id, e.Game!.Name, e.Game.Kind, e.Game.Version, e.Game.FilesJson, e.Game.Scheme, e.Game.SourceId,
+                Core = e.Game.ExternalIds.Where(x => x.Scheme == core).Select(x => x.Value).FirstOrDefault(),
                 Serial = e.Serials.OrderBy(s => s.Scheme).Select(s => s.Serial).FirstOrDefault(),
                 Releases = e.Releases.Select(r => new { r.Region, r.Date }).ToList(),
             })
@@ -168,7 +183,9 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
                 .OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
             return new GameAddOn(r.Id, r.Name, r.Kind.ToString(), r.Version, r.Releases.Select(x => x.Region).OfType<string>().Distinct().ToList(),
                 r.Releases.Select(x => x.Date).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault(), r.Serial,
-                listed.Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), copies, dumpOf.GetValueOrDefault(r.Id), r.Scheme);
+                listed.Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), copies, dumpOf.GetValueOrDefault(r.Id), r.Scheme,
+                // One the core catalogue has an entry for has a page of its own; an update never does.
+                r.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update ? null : r.Scheme == core ? r.SourceId : r.Core);
         }).ToList();
     }
 

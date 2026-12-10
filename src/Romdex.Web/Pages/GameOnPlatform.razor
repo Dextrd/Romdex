@@ -41,6 +41,7 @@ else
     // The catalogues' updates and DLC; the verifiers' dumps of updates and DLC none of them is, as they were.
     var addOns = game.AddOns ?? [];
     var catalogueUpdates = addOns.Where(a => a.Kind == "Update").ToList();
+    var catalogueDlc = addOns.Where(a => a.Kind != "Update").ToList();
     var matchedDumps = addOns.Select(a => a.Dump?.Id).OfType<Guid>().ToHashSet();
     var updates = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
     var dlc = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Dlc) && !d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
@@ -95,6 +96,10 @@ else
                             @if (info.Genres.Count > 0) { <span class="muted">@Capitalised(info.Genres[0])</span> }
                         }
                         @if (game.Kind != "Game") { <span class="muted">@Kind(game.Kind)</span> }
+                        @if (game.Parent is { } parent)
+                        {
+                            <a class="muted" href="games/@Uri.EscapeDataString(parent.CatalogueId)/@Uri.EscapeDataString(game.Platform)">of @parent.Name</a>
+                        }
                         <span class="badge @Format.Badge(have ? TitleStatus.Owned : TitleStatus.Missing)">@(have ? "Owned" : "Missing")</span>
                         @Status((game.Roms ?? []).SelectMany(r => r.Copies), (game.Roms ?? []).Where(r => r.Copies.Count > 0).All(r => r.Dump?.Status == DumpStatus.Bad) ? DumpStatus.Bad : null)
                         @if (game.Ignored) { <span class="badge ignored" title="Get on everything you wish for leaves it out">Ignored</span> }
@@ -132,6 +137,10 @@ else
                         @* What a game you don't have is for; one you have gets the regions you want that you don't. *@
                         <IconButton Icon="get" Primary="!have" Large="true" Label="@(have ? null : "Get")" Disabled="_busy"
                                     Title="Get: find it through the retrievers, each region you want that you don't have, or the best there is" OnClick="GetAsync" />
+                    }
+                    @if (Everything(game) is { } everything)
+                    {
+                        <IconButton Icon="get-all" Large="true" Disabled="_busy" Title="@($"Get everything: {everything.Said}")" OnClick="() => GetEverythingAsync(everything)" />
                     }
                 }
                 @* Your star and rating, as Melodex's songs and albums have; and the wishlist. *@
@@ -336,7 +345,14 @@ else
         {
             @AddOns(game, "Updates", updates)
         }
-        @AddOns(game, "DLC", dlc)
+        @if (catalogueDlc.Count > 0)
+        {
+            @Dlc(game, catalogueDlc, dlc)
+        }
+        else
+        {
+            @AddOns(game, "DLC", dlc)
+        }
 
         @if (info is { InSeries.Count: > 0 })
         {
@@ -541,6 +557,18 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // A link to one of its DLC opens the DLC section at it, once.
+        if (_game is not null && _openAddOn is null && !_openedFromLink && Nav.Uri.Split('#') is [_, var fragment]
+            && fragment.StartsWith("dlc-", StringComparison.Ordinal) && Guid.TryParse(fragment[4..], out var asked)
+            && _game.AddOns?.Any(a => a.EditionId == asked) == true)
+        {
+            _openedFromLink = true;
+            _openAddOn = asked;
+            _sections["DLC"] = true;
+            StateHasChanged();
+            await Task.Yield();
+            await Js.InvokeVoidAsync("romdexGame.reveal", $"dlc-{asked}");
+        }
         if (firstRender && _language is null)
         {
             _language = await Js.InvokeAsync<string>("romdexGame.language");
@@ -761,6 +789,7 @@ else
     };
 
     private bool _showOlderUpdates;
+    private bool _openedFromLink;
 
     private static readonly Comparer<string?> VersionOrder = Comparer<string?>.Create(CompareVersions);
 
@@ -855,6 +884,180 @@ else
             </div>
         </div>
     };
+
+    // A game's DLC, expansions and the like, as its catalogues list them: each owned or not on its own, never counting
+    // towards the game's. Those you have first, then by when they came out. One the core catalogue has an entry for has
+    // a page of its own, linked by its name. A link to the page ending #dlc-{its ID} opens it here. A verifier's dumps of
+    // DLC that no catalogue lists follow.
+    private RenderFragment Dlc(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted) => __builder =>
+    {
+        const string heading = "DLC";
+        var sorted = listed.OrderBy(d => d.Copies.Count > 0 ? 0 : 1).ThenBy(d => d.Released ?? "9999", StringComparer.Ordinal)
+            .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        const int first = 20;
+        var shown = sorted.Take(first).Concat(sorted.Skip(first).Where(d => d.EditionId == _openAddOn)).ToList();
+        var more = sorted.Except(shown).ToList();
+        var owned = sorted.Count(d => d.Copies.Count > 0);
+        <h2 class="section">
+            <SectionToggle Open="IsOpen(heading)" OnToggle="() => ToggleAsync(heading)">
+                @heading <span class="muted">· @owned of @(sorted.Count + unlisted.Count)</span>
+            </SectionToggle>
+        </h2>
+        <Collapsible Open="IsOpen(heading)">
+            <div class="card dumps rom-table">
+                <div class="rom-head small" aria-hidden="true">
+                    <span></span><span>Name</span><span class="rom-wide">Region</span><span class="rom-wide">Size</span><span>Status</span>
+                </div>
+                @foreach (var item in shown) { @DlcRow(game, item) }
+                @if (more.Count > 0)
+                {
+                    <Collapsible Open="_showMoreDlc">
+                        @foreach (var item in more) { @DlcRow(game, item) }
+                    </Collapsible>
+                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showMoreDlc ? "true" : "false")"
+                            @onclick="() => _showMoreDlc = !_showMoreDlc" title="The rest of its DLC">
+                        @(_showMoreDlc ? "Show less" : $"Show more ({more.Count})") <span class="chevron down @(_showMoreDlc ? "open" : "")"></span>
+                    </button>
+                }
+                @foreach (var dump in unlisted.OrderBy(d => d.Status != DumpStatus.Good))
+                {
+                    @Rom(game, new GameRom(dump.Name, [], dump.Regions, null, dump, [], dump.Status == DumpStatus.Good, false, GameRomKind.Dump))
+                }
+            </div>
+        </Collapsible>
+    };
+
+    private bool _showMoreDlc;
+
+    // The DLC a link to the page opened, by its #dlc-{ID}.
+    private Guid? _openAddOn;
+
+    // A DLC's name without its game's in front: Kite Story - Champions Pack is Champions Pack.
+    private static string ShortName(string name, string game)
+    {
+        if (name.Length > game.Length && name.StartsWith(game, StringComparison.OrdinalIgnoreCase))
+        {
+            var rest = name[game.Length..].TrimStart(' ', ':', '-', '–', '—', '|').Trim();
+            if (rest.Length > 0)
+                return rest;
+        }
+        return name;
+    }
+
+    // One DLC, as a row: its name, linked to its own page where it has one; the regions it's for; its size; whether you
+    // have it, a grey Not owned where you don't, as DLC you don't have isn't missing; and getting it. Opened, its ID,
+    // its files' checksums, and your copies.
+    private RenderFragment DlcRow(CatalogueGamePage game, GameAddOn item) => __builder =>
+    {
+        var owned = item.Copies.Count > 0;
+        var size = item.Files.Any(f => f.Size is not null) ? Format.Size(item.Files.Sum(f => f.Size ?? 0)) : null;
+        var fetching = Tracker.Find(item.EditionId).FirstOrDefault();
+        var region = item.Regions.Count > 0 ? Regions.Long(item.Regions) : null;
+        var name = ShortName(item.Name, game.Name);
+        <div class="rom-row" id="dlc-@item.EditionId" @key="item.EditionId">
+            <details open="@(_openAddOn == item.EditionId)">
+                <summary class="rom-cells">
+                    <span class="rom-chevron" aria-hidden="true"></span>
+                    <span class="rom-region">
+                        @if (item.PageId is { } pageId)
+                        {
+                            <a class="rom-region-name" href="games/@Uri.EscapeDataString(pageId)/@Uri.EscapeDataString(game.Platform)" @onclick:stopPropagation="true"
+                               title="Its own page">@name</a>
+                        }
+                        else
+                        {
+                            <span class="rom-region-name">@name</span>
+                        }
+                        @if (item.Kind != "Dlc") { <span class="muted">@Kind(item.Kind)</span> }
+                        <span class="rom-narrow muted small">@string.Join(" · ", new[] { region, size }.OfType<string>())</span>
+                    </span>
+                    <span class="rom-wide @(region is null ? "muted" : "")">@(region ?? "–")</span>
+                    <span class="rom-wide muted">@(size ?? "–")</span>
+                    <span class="rom-status">
+                        @if (owned)
+                        {
+                            @RomStatus(new GameRom(item.Name, item.Regions, [], item.Released, item.Dump, item.Copies, true, false), true)
+                        }
+                        else
+                        {
+                            <span class="muted small" title="DLC you don't have doesn't count against the game">Not owned</span>
+                        }
+                    </span>
+                </summary>
+                <div class="rom-info">
+                    @if (item.Released is { } released)
+                    {
+                        <div class="rom-info-row"><span class="muted">Released</span><span>@Format.ReleaseDate(released)</span></div>
+                    }
+                    @if (item.TitleId is { } titleId) { @InfoRow("Title ID", titleId) }
+                    @foreach (var copy in item.Copies) { @InfoRow("File", copy.Path) }
+                    @if (item.Dump is { } dump) { @InfoRow("Dump", dump.Name) }
+                    @foreach (var file in item.Files)
+                    {
+                        @foreach (var (algorithm, hash) in file.Hashes ?? new Dictionary<string, string>())
+                        {
+                            @InfoRow(algorithm switch { "sha1" => "SHA-1", "sha256" => "SHA-256", "md5" => "MD5", "crc32" => "CRC32", _ => algorithm.ToUpperInvariant() }, hash)
+                        }
+                    }
+                    @if (item.Source is { } source)
+                    {
+                        <div class="rom-info-row"><span></span><span class="muted">Listed by @SourceName(source).</span></div>
+                    }
+                </div>
+            </details>
+            <div class="rom-actions">
+                @if (fetching is not null)
+                {
+                    <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
+                }
+                else if (!owned && CanGet)
+                {
+                    <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {name}: by its title ID")" OnClick="() => GetAddOnAsync(item)" />
+                }
+            </div>
+        </div>
+    };
+
+    /// <summary>What Get everything gets: the game where you haven't it, the latest update of each region, and every DLC you haven't, with what that says.</summary>
+    private sealed record EverythingPlan(bool Game, IReadOnlyList<GameAddOn> AddOns, string Said);
+
+    // What Get everything would get; null when there's nothing more than Get gets, or nothing at all.
+    private EverythingPlan? Everything(CatalogueGamePage game)
+    {
+        var addOns = game.AddOns ?? [];
+        if (addOns.Count == 0 || game.EditionId is null)
+            return null;
+        var updates = addOns.Where(a => a.Kind == "Update").ToList();
+        var top = updates.Where(u => u.Copies.Count > 0).OrderByDescending(u => u.Version, VersionOrder).FirstOrDefault();
+        var latest = updates.GroupBy(u => string.Join(",", u.Regions))
+            .Select(g => g.OrderByDescending(u => u.Version, VersionOrder).First())
+            .Where(u => u.Copies.Count == 0 && (top is null || CompareVersions(u.Version, top.Version) > 0) && Tracker.Find(u.EditionId).Count == 0)
+            .ToList();
+        var dlc = addOns.Where(a => a.Kind != "Update" && a.Copies.Count == 0 && Tracker.Find(a.EditionId).Count == 0).ToList();
+        var getGame = game.Copies.Count == 0 && Tracker.Find(game.EditionId.Value).Count == 0;
+        if (latest.Count + dlc.Count == 0)
+            return null;
+        var parts = new List<string>();
+        if (getGame)
+            parts.Add("the game");
+        if (latest.Count > 0)
+            parts.Add(latest.Count == 1 && latest[0].Version is { } v ? $"update {VersionName(v)}" : $"the latest update of {latest.Count} regions");
+        if (dlc.Count > 0)
+            parts.Add(dlc.Count == 1 ? ShortName(dlc[0].Name, game.Name) : $"{dlc.Count} DLC");
+        var said = parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+        return new EverythingPlan(getGame, [.. latest, .. dlc], said);
+    }
+
+    // Gets the game, its latest update and every DLC you don't have, each as Get on its row would.
+    private Task GetEverythingAsync(EverythingPlan plan) => ActAsync(async game =>
+    {
+        if (plan.Game)
+            await Tracker.GetGameAsync(game.CatalogueId, game.Platform, null, null, game.Name);
+        foreach (var addOn in plan.AddOns)
+            await Tracker.GetEditionAsync(addOn.EditionId, addOn.Kind == "Update" && addOn.Version is { } v ? $"{game.Name} {VersionName(v)}" : addOn.Name);
+        await Tracker.RefreshAsync();
+        return await ReloadAsync(game) ?? game;
+    });
 
     // The catalogue an update or DLC is from, as people know it.
     private static string SourceName(string scheme) => scheme switch

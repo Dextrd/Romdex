@@ -3,6 +3,9 @@
 window.romdexGame = {
     language: () => navigator.language,
 
+    // Brings a row a link points to into view, such as one DLC of a game.
+    reveal: id => document.getElementById(id)?.scrollIntoView({ block: 'center' }),
+
     // A description longer than its room scrolls down slowly on its own, holds at the end, fades out and back in at the
     // top, and goes round again. Pointing at it, scrolling it, or the keyboard in it stops that for a few seconds, and it
     // goes on from wherever it was left. Not at all where motion is to be kept down: it's an ordinary scrolling box.

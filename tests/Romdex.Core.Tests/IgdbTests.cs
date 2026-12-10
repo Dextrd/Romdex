@@ -89,6 +89,25 @@ public sealed class IgdbTests
     }
 
     [Fact]
+    public async Task A_game_s_add_ons_are_the_games_it_s_the_parent_of_but_not_a_remaster()
+    {
+        var igdb = new FakeIgdb
+        {
+            Games =
+            [
+                """{ "id": 1002, "name": "Kite Story: Windy Day", "game_type": 1, "parent_game": 1001 }""",
+                """{ "id": 1003, "name": "Kite Story Deluxe", "game_type": 9, "parent_game": 1001 }""",
+            ],
+        };
+
+        var addOns = await igdb.Plugin().ListAddOnsAsync("1001", default);
+
+        var dlc = Assert.Single(addOns);
+        Assert.Equal(("1002", "1001", CatalogueGameKind.Dlc), (dlc.Id, dlc.ParentId, dlc.Kind));
+        Assert.Contains("where parent_game = 1001;", igdb.Bodies["games"].Single());
+    }
+
+    [Fact]
     public async Task An_older_entry_with_only_IGDB_s_old_numbers_reads_the_same()
     {
         var igdb = new FakeIgdb

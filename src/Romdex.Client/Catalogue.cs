@@ -393,7 +393,11 @@ public sealed record CatalogueGamePage(string CatalogueId, string Name, string K
     IReadOnlyList<string> Platforms, string? Cover, IReadOnlyList<CatalogueGameRelease> Releases, IReadOnlyList<EditionRegion> Regions,
     IReadOnlyList<DumpInfo> Dumps, IReadOnlyDictionary<Guid, Guid> DumpTitles, IReadOnlyList<GameCopy> Copies, Guid? GameId = null, Guid? EditionId = null,
     bool Starred = false, int? Rating = null, bool Ignored = false, bool Wished = false, string? WishedRegion = null, IReadOnlyList<GameRom>? Roms = null,
-    IReadOnlyList<string>? Have = null, bool Verifiers = true, IReadOnlyList<GameAddOn>? AddOns = null);
+    IReadOnlyList<string>? Have = null, bool Verifiers = true, IReadOnlyList<GameAddOn>? AddOns = null, GameParent? Parent = null);
+
+/// <summary>The game an expansion or DLC with a page of its own is part of.</summary>
+/// <param name="CatalogueId">The catalogue's ID for it: its page is at that ID on the same platform.</param>
+public sealed record GameParent(string CatalogueId, string Name);
 
 /// <summary>An update or DLC of a game on a platform, as a catalogue lists it, with your copies of it.</summary>
 /// <param name="EditionId">Romdex's ID for it on the platform: what getting it asks for.</param>
@@ -406,8 +410,12 @@ public sealed record CatalogueGamePage(string CatalogueId, string Name, string K
 /// <param name="Copies">Your files of it.</param>
 /// <param name="Dump">A verifier's dump of it, when a DAT lists one.</param>
 /// <param name="Source">The catalogue it's from, such as <c>titledb</c>.</param>
+/// <param name="PageId">
+/// The core catalogue's ID for it, when it has an entry there, such as a big expansion: it has a page of its own, at that
+/// ID on the same platform. Null for one that's a row on its game's page alone.
+/// </param>
 public sealed record GameAddOn(Guid EditionId, string Name, string Kind, string? Version, IReadOnlyList<string> Regions, string? Released, string? TitleId,
-    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null);
+    IReadOnlyList<AddOnFile> Files, IReadOnlyList<GameCopy> Copies, DumpInfo? Dump = null, string? Source = null, string? PageId = null);
 
 /// <summary>A file of an update or DLC, as its catalogue lists it.</summary>
 /// <param name="Hashes">Its checksums by algorithm, such as <c>sha1</c>, lowercased hex.</param>

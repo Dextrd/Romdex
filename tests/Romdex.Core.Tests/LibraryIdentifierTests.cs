@@ -126,8 +126,15 @@ public sealed class LibraryIdentifierTests : IDisposable
         var dlc = Assert.Single(page.AddOns!, a => a.Kind == "Dlc");
         Assert.Equal(("Kite Story - Champions Pack", 4096L), (dlc.Name, dlc.Files.Single().Size!.Value));
         Assert.Single(dlc.Copies);
-        // They aren't games of their own in the library, and matching again leaves them as they are.
-        Assert.Equal(["Kite Story"], (await _api.ListLibraryEditionsAsync()).Items.Select(e => e.Name));
+        // An update isn't a game of its own in the library. The DLC, which the core catalogue has an entry for, is, with a
+        // page that says whose it is.
+        Assert.Null(updates[1].PageId);
+        Assert.Equal("0100AAAA00001001", dlc.PageId);
+        Assert.Equal(["Kite Story", "Kite Story - Champions Pack"], (await _api.ListLibraryEditionsAsync(sort: "name")).Items.Select(e => e.Name));
+        var dlcPage = await _api.GetCatalogueGamePageAsync("0100AAAA00001001", "Switch");
+        Assert.Equal(("1", "Kite Story"), (dlcPage!.Parent!.CatalogueId, dlcPage.Parent.Name));
+        Assert.Single(dlcPage.Copies);
+        // Matching again leaves them as they are.
         await IdentifyAsync(everything: true);
         page = await _api.GetCatalogueGamePageAsync("1", "Switch");
         Assert.Equal(2, page!.AddOns!.Count(a => a.Copies.Count > 0));

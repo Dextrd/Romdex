@@ -146,7 +146,14 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   an update by the title ID and version in its name, as in `Kite Story [0100AAAA00000800][v65536].nsp`, or by its
   checksums where the catalogue gives them, as Xbox Unity does: it's then the update's, not another copy of the game.
   **Get** on one looks for that title ID and version. Updates no catalogue lists show where a verifier lists them.
-- **DLC**, where a verifier lists some.
+- **DLC**, expansions and the like, from IGDB and the catalogues after it, each owned or not on its own: one you don't
+  have is a grey **Not owned**, and never makes the game Missing or Partial. Those you have come first, then by when
+  they came out. One IGDB has an entry for, such as a big expansion, has a page of its own, linked by its name, and is
+  in the Library beside its game; its page links back to the game. The rest are rows here alone, each with its ID,
+  checksums and your copy when opened, and **Get**. A link to the page ending `#dlc-` and the DLC's ID opens it there.
+  DLC no catalogue lists shows where a verifier lists some.
+- **Get everything**, beside **Get**, gets the game if you haven't it, the latest update you haven't, and every DLC you
+  haven't; pointing at it says what that is.
 - **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
   the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what

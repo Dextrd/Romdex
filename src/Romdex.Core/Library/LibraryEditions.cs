@@ -9,7 +9,7 @@ namespace Romdex.Core.Library;
 /// The library as the catalogue sees it: the games you have on each platform, each one an edition of a catalogue game,
 /// from the links between your files and the games. Only files Romdex reads count: not hidden ones, not BIOS.
 /// </summary>
-public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identifier, Preferences preferences, Marks.MarkService marks)
+public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identifier, Preferences preferences, Marks.MarkService marks, CatalogueGames catalogue)
 {
     // An edition you have, with what's known of your copies of it: each copy's regions, the DATs' where they said, else
     // the catalogue's.
@@ -19,10 +19,14 @@ public sealed class LibraryEditions(RomdexDbContext db, LibraryIdentifier identi
     private async Task<List<Held>> HeldAsync(CancellationToken ct)
     {
         var keys = (await identifier.FactsAsync(ct)).Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
-        // A game's updates and DLC are on its page, not games of their own.
+        // A game's updates and DLC are on its page, not games of their own; but one the core catalogue has an entry for,
+        // such as a big expansion, has a page of its own, so it's here too. An update never has.
         var addOns = AddOnNames.Kinds;
+        var core = (await catalogue.PluginAsync(ct))?.Scheme ?? "";
         var links = (await db.CopyLinks.AsNoTracking()
-                .Where(l => l.Edition!.Game!.ParentGameId == null || !addOns.Contains(l.Edition.Game.Kind))
+                .Where(l => l.Edition!.Game!.ParentGameId == null || !addOns.Contains(l.Edition.Game.Kind)
+                    || l.Edition.Game.Kind != Contracts.Plugins.Catalogue.CatalogueGameKind.Update
+                    && (l.Edition.Game.Scheme == core || l.Edition.Game.ExternalIds.Any(x => x.Scheme == core)))
                 .Select(l => new
                 {
                     l.Sha1, l.EditionId, l.Regions, l.DatRegions, l.Check, l.LinkedAt, l.Edition!.GameId, l.Edition.Game!.SourceId, l.Edition.Game.Name, l.Edition.Game.OtherNamesJson,

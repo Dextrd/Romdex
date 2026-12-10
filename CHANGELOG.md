@@ -213,6 +213,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   and version in their names or by their checksums, rather than counted as copies of the game; they aren't games of
   their own in the Library, nor listed as unverified in Review. **Get** on an update asks retrievers for it by its
   title ID and version (retrieval contract 1.2), and passes over an offer whose name doesn't say both.
+- Its **DLC** too, from IGDB (which now lists each game's DLC, expansions and packs) and the catalogues after it, each
+  owned or not on its own without counting towards the game. One IGDB has an entry for has a page of its own, and is
+  in the Library; its page links back to its game. **Get everything** gets the game, its latest update and every DLC
+  you don't have.
 
 ### Removed
 
