@@ -15,6 +15,10 @@ COPY src/Romdex.Plugins.Igdb/Romdex.Plugins.Igdb.csproj src/Romdex.Plugins.Igdb/
 COPY src/Romdex.Plugins.ScreenScraper/Romdex.Plugins.ScreenScraper.csproj src/Romdex.Plugins.ScreenScraper/
 COPY src/Romdex.Plugins.Romm/Romdex.Plugins.Romm.csproj src/Romdex.Plugins.Romm/
 COPY src/Romdex.Plugins.EmulatorJs/Romdex.Plugins.EmulatorJs.csproj src/Romdex.Plugins.EmulatorJs/
+COPY src/Romdex.Plugins.Titledb/Romdex.Plugins.Titledb.csproj src/Romdex.Plugins.Titledb/
+COPY src/Romdex.Plugins.PlayStation/Romdex.Plugins.PlayStation.csproj src/Romdex.Plugins.PlayStation/
+COPY src/Romdex.Plugins.Nintendo3ds/Romdex.Plugins.Nintendo3ds.csproj src/Romdex.Plugins.Nintendo3ds/
+COPY src/Romdex.Plugins.XboxUnity/Romdex.Plugins.XboxUnity.csproj src/Romdex.Plugins.XboxUnity/
 COPY src/Romdex.Core/Romdex.Core.csproj src/Romdex.Core/
 RUN dotnet restore src/Romdex.Core/Romdex.Core.csproj
 COPY src/ src/
