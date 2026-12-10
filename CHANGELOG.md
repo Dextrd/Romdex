@@ -232,7 +232,7 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   once for each region.
 - **Get** on a DLC listed for several regions asks which region's you want. Open, the Updates, DLC and Mods sections
   have a region switch at the top right, as the Library's grid and list one, showing only that region's and those for
-  every region.
+  every region. What you choose is kept, as which sections are open is, for every game that has that region.
 
 ### Removed
 
