@@ -218,7 +218,11 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   in the Library; its page links back to its game. **Get everything** gets the game, its latest update and every DLC
   you don't have.
 - A game kept before then, or before a catalogue was added, is filled in with its updates and DLC when its page is
-  opened. A DLC that names no platforms is on its game's. A game Romdex doesn't keep lists the core catalogue's DLC live.
+  opened, with the serials the verifiers' DATs give its discs, which find a PS3 disc's updates. A DLC that names no
+  platforms is on its game's. A game Romdex doesn't keep lists its updates and DLC from every catalogue live, without
+  keeping anything.
+- Mods are in a **Mods** section of their own, below DLC, shown only when **Show mods** is ticked under Settings →
+  Appearance. They aren't part of **Get everything**.
 
 ### Removed
 

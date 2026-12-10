@@ -99,6 +99,15 @@
                 <span><strong>Don't show them</strong></span>
             </label>
         </div>
+
+        <div class="field-label">Games' pages</div>
+        <label class="dialog-choice">
+            <input type="checkbox" checked="@_appearance.ShowMods" @onchange="e => SaveAsync(_appearance with { ShowMods = (bool)e.Value! })" />
+            <span>
+                <strong>Show mods</strong>
+                <span class="muted small">Fan-made mods the catalogues list for a game, in a Mods section of their own below its DLC</span>
+            </span>
+        </label>
         }
         @if (_error is not null) { <p class="error small">@_error</p> }
     </div>

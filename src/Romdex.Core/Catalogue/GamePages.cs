@@ -43,15 +43,22 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
             await PlatformNameAsync(key, ct), found.Platforms, SafeCoverPath(game.Id, game.Cover), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId,
             Roms: GameRoms.Of(game.Name, releases, list, [], (await preferences.GetPlatformAsync(key, ct)).Preferences), Have: [],
-            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: await LiveAddOnsAsync(found, key, ct));
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: await LiveAddOnsAsync(found, key, list.Select(d => d.Serial).OfType<string>(), ct));
     }
 
     /// <summary>A game Romdex keeps, on a platform, by Romdex's ID for it there. Null when there's no such edition.</summary>
     public async Task<CatalogueGamePage?> GetAsync(Guid editionId, CancellationToken ct)
     {
-        // Its updates and DLC, from each catalogue that hasn't given them yet, as for a game kept before there were any.
         if (await db.Editions.AsNoTracking().Where(e => e.Id == editionId).Select(e => (Guid?)e.GameId).FirstOrDefaultAsync(ct) is { } toFill)
+        {
+            // One kept without a file of it, such as one starred, is linked to the DAT titles that are it now, and has
+            // their serials, which find a disc's updates in another catalogue.
+            if (!await db.DatLinks.AnyAsync(l => l.EditionId == editionId, ct))
+                await dumps.LinkAsync(ct, [editionId]);
+            await games.FillFromDatsAsync(ct, [editionId]);
+            // Its updates and DLC, from each catalogue that hasn't given them yet, as for a game kept before there were any.
             await games.FillIfDueAsync(toFill, ct);
+        }
         var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
             .Select(e => new
             {
@@ -150,27 +157,48 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
 
     // A game Romdex doesn't keep: its add-ons on the platform as the core catalogue lists them, live, without keeping
     // anything. The catalogues after it are asked once it's kept. None when the catalogue can't say now.
-    private async Task<List<GameAddOn>> LiveAddOnsAsync(FoundGame found, string platform, CancellationToken ct)
+    // A game Romdex doesn't keep: its add-ons as the core catalogue lists them, then those the others list that it
+    // doesn't, by their kind, name and version, asked live.
+    private async Task<List<GameAddOn>> LiveAddOnsAsync(FoundGame found, string platform, IEnumerable<string> serials, CancellationToken ct)
     {
-        if (await games.PluginAsync(ct) is not Contracts.Plugins.Catalogue.ICatalogueAddOns core)
-            return [];
-        IReadOnlyList<Contracts.Plugins.Catalogue.CatalogueGame> listed;
-        try
+        var listed = new List<(string Scheme, Contracts.Plugins.Catalogue.CatalogueGame AddOn, HashSet<string> On)>();
+        var plugin = await games.PluginAsync(ct);
+        var coreScheme = plugin?.Scheme;
+        if (plugin is Contracts.Plugins.Catalogue.ICatalogueAddOns core)
         {
-            listed = await core.ListAddOnsAsync(found.Game.Id, ct);
+            var on = found.PlatformOf?.Where(p => p.Value == platform).Select(p => p.Key).ToHashSet(StringComparer.Ordinal) ?? [];
+            try
+            {
+                foreach (var addOn in await core.ListAddOnsAsync(found.Game.Id, ct))
+                    if (addOn.Releases.Count == 0 || addOn.Releases.Any(r => on.Contains(r.PlatformId)))
+                        listed.Add((coreScheme!, addOn, on));
+            }
+            catch (Contracts.Plugins.Catalogue.CatalogueUnavailableException)
+            {
+            }
         }
-        catch (Contracts.Plugins.Catalogue.CatalogueUnavailableException)
+        var gaps = await games.LiveAddOnsAsync(found.Game, platform, serials, ct);
+        var sources = gaps.Select(g => g.Scheme).Distinct().ToList();
+        var onBy = await db.PlatformSources.AsNoTracking().Where(s => sources.Contains(s.Scheme) && s.Platform!.Key == platform)
+            .Select(s => new { s.Scheme, s.SourceId }).ToListAsync(ct);
+        foreach (var (scheme, addOn) in gaps)
         {
-            return [];
+            var update = addOn.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update;
+            if (listed.Any(l => l.Scheme != scheme && (l.AddOn.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update) == update
+                                && Games.Key(l.AddOn.Name) == Games.Key(addOn.Name)
+                                && (l.AddOn.Version is null || addOn.Version is null || l.AddOn.Version == addOn.Version)))
+                continue;
+            listed.Add((scheme, addOn, onBy.Where(s => s.Scheme == scheme).Select(s => s.SourceId).ToHashSet(StringComparer.Ordinal)));
         }
-        var on = found.PlatformOf?.Where(p => p.Value == platform).Select(p => p.Key).ToHashSet(StringComparer.Ordinal) ?? [];
-        return listed.Where(a => a.Releases.Count == 0 || a.Releases.Any(r => on.Contains(r.PlatformId)))
-            .Select(a => new GameAddOn(Guid.Empty, a.Name, a.Kind.ToString(), a.Version,
-                a.Releases.Where(r => on.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList(),
-                a.Releases.Where(r => on.Contains(r.PlatformId)).Select(r => r.Date).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault(),
-                null, (a.Files ?? []).Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), [],
-                Source: ((Contracts.Plugins.Catalogue.ICataloguePlugin)core).Scheme,
-                PageId: a.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update ? null : a.Id))
+        return listed.DistinctBy(l => (l.Scheme, l.AddOn.Id))
+            .Select(l => new GameAddOn(Guid.Empty, l.AddOn.Name, l.AddOn.Kind.ToString(), l.AddOn.Version,
+                l.AddOn.Releases.Where(r => l.On.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList(),
+                l.AddOn.Releases.Where(r => l.On.Contains(r.PlatformId)).Select(r => r.Date).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault(),
+                l.AddOn.Releases.Select(r => r.Serial).OfType<string>().FirstOrDefault(),
+                (l.AddOn.Files ?? []).Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), [],
+                Source: l.Scheme,
+                // Only the core catalogue's have pages of their own; an update never does.
+                PageId: l.AddOn.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update || l.Scheme != coreScheme ? null : l.AddOn.Id))
             .ToList();
     }
 

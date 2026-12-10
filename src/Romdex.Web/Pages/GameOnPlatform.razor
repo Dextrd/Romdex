@@ -41,7 +41,9 @@ else
     // The catalogues' updates and DLC; the verifiers' dumps of updates and DLC none of them is, as they were.
     var addOns = game.AddOns ?? [];
     var catalogueUpdates = addOns.Where(a => a.Kind == "Update").ToList();
-    var catalogueDlc = addOns.Where(a => a.Kind != "Update").ToList();
+    var catalogueDlc = addOns.Where(a => a.Kind is not ("Update" or "Mod")).ToList();
+    // Mods, which fans made, apart and only when chosen under Settings → Appearance.
+    var mods = ShowMods ? addOns.Where(a => a.Kind == "Mod").ToList() : [];
     var matchedDumps = addOns.Select(a => a.Dump?.Id).OfType<Guid>().ToHashSet();
     var updates = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
     var dlc = game.Dumps.Where(d => d.Kinds.Contains(DumpKind.Dlc) && !d.Kinds.Contains(DumpKind.Update) && !matchedDumps.Contains(d.Id)).ToList();
@@ -353,6 +355,10 @@ else
         {
             @AddOns(game, "DLC", dlc)
         }
+        @if (mods.Count > 0)
+        {
+            @Dlc(game, mods, [], "Mods")
+        }
 
         @if (info is { InSeries.Count: > 0 })
         {
@@ -560,11 +566,11 @@ else
         // A link to one of its DLC opens the DLC section at it, once.
         if (_game is not null && _openAddOn is null && !_openedFromLink && Nav.Uri.Split('#') is [_, var fragment]
             && fragment.StartsWith("dlc-", StringComparison.Ordinal) && Guid.TryParse(fragment[4..], out var asked)
-            && _game.AddOns?.Any(a => a.EditionId == asked) == true)
+            && _game.AddOns?.FirstOrDefault(a => a.EditionId == asked) is { } linked && (linked.Kind != "Mod" || ShowMods))
         {
             _openedFromLink = true;
             _openAddOn = asked;
-            _sections["DLC"] = true;
+            _sections[linked.Kind == "Mod" ? "Mods" : "DLC"] = true;
             StateHasChanged();
             await Task.Yield();
             await Js.InvokeVoidAsync("romdexGame.reveal", $"dlc-{asked}");
@@ -889,9 +895,9 @@ else
     // towards the game's. Those you have first, then by when they came out. One the core catalogue has an entry for has
     // a page of its own, linked by its name. A link to the page ending #dlc-{its ID} opens it here. A verifier's dumps of
     // DLC that no catalogue lists follow.
-    private RenderFragment Dlc(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted) => __builder =>
+    private RenderFragment Dlc(CatalogueGamePage game, List<GameAddOn> listed, List<DumpInfo> unlisted, string heading = "DLC") => __builder =>
     {
-        const string heading = "DLC";
+        var showMore = _showMore.Contains(heading);
         var sorted = listed.OrderBy(d => d.Copies.Count > 0 ? 0 : 1).ThenBy(d => d.Released ?? "9999", StringComparer.Ordinal)
             .ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
         const int first = 20;
@@ -911,12 +917,12 @@ else
                 @foreach (var item in shown) { @DlcRow(game, item) }
                 @if (more.Count > 0)
                 {
-                    <Collapsible Open="_showMoreDlc">
+                    <Collapsible Open="showMore">
                         @foreach (var item in more) { @DlcRow(game, item) }
                     </Collapsible>
-                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(_showMoreDlc ? "true" : "false")"
-                            @onclick="() => _showMoreDlc = !_showMoreDlc" title="The rest of its DLC">
-                        @(_showMoreDlc ? "Show less" : $"Show more ({more.Count})") <span class="chevron down @(_showMoreDlc ? "open" : "")"></span>
+                    <button type="button" class="summary-toggle dumps-more small" aria-expanded="@(showMore ? "true" : "false")"
+                            @onclick="() => { if (!_showMore.Remove(heading)) _showMore.Add(heading); }" title="The rest of its @(heading == "DLC" ? "DLC" : "mods")">
+                        @(showMore ? "Show less" : $"Show more ({more.Count})") <span class="chevron down @(showMore ? "open" : "")"></span>
                     </button>
                 }
                 @foreach (var dump in unlisted.OrderBy(d => d.Status != DumpStatus.Good))
@@ -927,7 +933,11 @@ else
         </Collapsible>
     };
 
-    private bool _showMoreDlc;
+    // The sections, DLC or Mods, showing all their rows.
+    private readonly HashSet<string> _showMore = [];
+
+    // Whether mods show, in a section of their own: chosen under Settings → Appearance.
+    private bool ShowMods => Auth.Status?.Appearance?.ShowMods == true;
 
     // The DLC a link to the page opened, by its #dlc-{ID}.
     private Guid? _openAddOn;
@@ -1033,7 +1043,8 @@ else
             .Select(g => g.OrderByDescending(u => u.Version, VersionOrder).First())
             .Where(u => u.Copies.Count == 0 && (top is null || CompareVersions(u.Version, top.Version) > 0) && Tracker.Find(u.EditionId).Count == 0)
             .ToList();
-        var dlc = addOns.Where(a => a.Kind != "Update" && a.Copies.Count == 0 && Tracker.Find(a.EditionId).Count == 0).ToList();
+        // Not mods, which fans made: those are got one by one.
+        var dlc = addOns.Where(a => a.Kind is not ("Update" or "Mod") && a.Copies.Count == 0 && Tracker.Find(a.EditionId).Count == 0).ToList();
         var getGame = game.Copies.Count == 0 && Tracker.Find(game.EditionId.Value).Count == 0;
         if (latest.Count + dlc.Count == 0)
             return null;

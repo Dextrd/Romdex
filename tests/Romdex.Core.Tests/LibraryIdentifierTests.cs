@@ -27,6 +27,9 @@ public sealed class LibraryIdentifierTests : IDisposable
     private readonly MadeUpDats _dats = new();
     private readonly WebApplicationFactory<Program> _factory;
     private readonly FakeCatalogue _catalogue = new();
+
+    // A second catalogue, filling in what the first lacks, such as updates, when a test sets it.
+    private FakeCatalogue? _gaps;
     private readonly RomdexClient _api;
 
     public LibraryIdentifierTests()
@@ -38,7 +41,7 @@ public sealed class LibraryIdentifierTests : IDisposable
             .UseSetting("Romdex:ScheduledTasks", "false")
             // The made-up catalogue stands in for the plugin that's on.
             .ConfigureServices(services => services.AddScoped(sp => new CatalogueGames(sp.GetRequiredService<RomdexDbContext>(),
-                _ => Task.FromResult<ICataloguePlugin?>(_catalogue), NullLogger<CatalogueGames>.Instance))));
+                _ => Task.FromResult<IReadOnlyList<ICataloguePlugin>>(_gaps is null ? [_catalogue] : [_catalogue, _gaps]), NullLogger<CatalogueGames>.Instance))));
         _api = new RomdexClient(_factory.CreateSignedInClient());
     }
 
@@ -165,6 +168,42 @@ public sealed class LibraryIdentifierTests : IDisposable
         // Not kept, it's asked live: nothing to get it by until it's kept.
         var live = Assert.Single((await _api.GetCatalogueGamePageAsync("2", "GB"))!.AddOns!);
         Assert.Equal(("Paper Plane: Night Flight", "Expansion", Guid.Empty, "1992"), (live.Name, live.Kind, live.EditionId, live.Released));
+    }
+
+    [Fact]
+    public async Task A_game_not_kept_lists_the_updates_another_catalogue_has_for_it_live_and_mods_apart()
+    {
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica, "1990"))];
+        _catalogue.AddOns["1"] =
+        [
+            new("11", "Kite Story: Windy Day", CatalogueGameKind.Dlc, [], ParentId: "1"),
+            new("12", "Kite Story: Fan Colours", CatalogueGameKind.Mod, [], ParentId: "1"),
+        ];
+        // Another catalogue, as Xbox Unity, with the game under its own name and ID, and an update of it.
+        _gaps = new FakeCatalogue { Scheme = "unity" };
+        _gaps.Platforms.Clear();
+        _gaps.Platforms.Add(new("gb", "Game Boy", "GB"));
+        _gaps.Games = [Game("K1", "KITE STORY", R("gb", CatalogueRegions.NorthAmerica))];
+        _gaps.AddOns["K1"] =
+        [
+            new("K1:v2", "KITE STORY", CatalogueGameKind.Update, [R("gb", CatalogueRegions.NorthAmerica, "1991")], ParentId: "K1", Version: "2",
+                Files: [new CatalogueFile("TU 2", 4096, new Dictionary<string, string> { ["sha1"] = "ab12" })]),
+            // One the first lists too, by its name: once.
+            new("K1:dlc", "Kite Story: Windy Day", CatalogueGameKind.Dlc, [R("gb")], ParentId: "K1"),
+        ];
+
+        var page = await _api.GetCatalogueGamePageAsync("1", "GB");
+
+        Assert.Null(page!.EditionId);
+        var addOns = page.AddOns!.OrderBy(a => a.Name).ThenBy(a => a.Kind).ToList();
+        Assert.Equal([("KITE STORY", "Update", "2", "unity", (string?)null), ("Kite Story: Fan Colours", "Mod", null, "igdb", "12"),
+                ("Kite Story: Windy Day", "Dlc", null, "igdb", "11")],
+            addOns.Select(a => (a.Name, a.Kind, a.Version, a.Source, a.PageId)));
+        var update = addOns[0];
+        Assert.Equal((Guid.Empty, "1991", 4096L), (update.EditionId, update.Released, update.Files.Single().Size));
+        // Nothing of it is kept.
+        await using var scope = Scope(out var db);
+        Assert.False(await db.Games.AnyAsync());
     }
 
     [Theory]
@@ -1117,7 +1156,7 @@ public sealed class LibraryIdentifierTests : IDisposable
         /// <summary>Whether a search's words must be whole words of the name, as IGDB's are: club doesn't find Clubhouse.</summary>
         public bool WholeWords { get; set; }
 
-        public string Scheme => "igdb";
+        public string Scheme { get; init; } = "igdb";
 
         public Task<HealthReport> CheckHealthAsync(CancellationToken cancellationToken) => Task.FromResult(HealthReport.Healthy());
 

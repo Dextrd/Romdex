@@ -152,8 +152,11 @@ platform; pointing at a score shows them all. What the page looks up comes in as
   in the Library beside its game; its page links back to the game. The rest are rows here alone, each with its ID,
   checksums and your copy when opened, and **Get**. A link to the page ending `#dlc-` and the DLC's ID opens it there.
   DLC no catalogue lists shows where a verifier lists some.
+- **Mods**, fan-made ones IGDB lists for the game, as rows like DLC's, only when **Show mods** is ticked under
+  Settings → Appearance.
 - **Get everything**, beside **Get**, gets the game if you haven't it, the latest update you haven't, and every DLC you
-  haven't; pointing at it says what that is.
+  haven't, but no mods; pointing at it says what that is. A game Romdex doesn't keep yet lists its updates and DLC, but
+  has nothing to get them by until it's kept.
 - **More of** its series: the other games of it, from Wikipedia, found in the catalogue by their names the first time
   the page is opened. Only what their tiles show is kept.
 - A star and a rating of 1 to 5; each person has their own. The star beside the search in **Games** shows only what

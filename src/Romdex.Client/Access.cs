@@ -35,8 +35,9 @@ public enum RatingBoard { Auto, Esrb, Pegi, Usk, Cero, Acb, None }
 /// <param name="TaskNotices">Notifications when long tasks, such as scans, finish or fail.</param>
 /// <param name="DownloadNotices">Notifications when you ask for something, and when it's in the library or failed.</param>
 /// <param name="ActionNotices">Notifications for what you do from a menu, as Melodex has them.</param>
+/// <param name="ShowMods">Games' pages show the mods catalogues list for them, in a section of their own.</param>
 public sealed record Appearance(ThemeColor Color = ThemeColor.Blue, ThemeMode Mode = ThemeMode.Auto, bool HighContrast = false,
-    RatingBoard Ratings = RatingBoard.Auto, bool TaskNotices = true, bool DownloadNotices = true, bool ActionNotices = true);
+    RatingBoard Ratings = RatingBoard.Auto, bool TaskNotices = true, bool DownloadNotices = true, bool ActionNotices = true, bool ShowMods = false);
 
 /// <summary>Body of <c>POST /auth/setup</c>: the admin account, made the first time Romdex runs.</summary>
 public sealed record SetUpLogin(string Username, string Password);

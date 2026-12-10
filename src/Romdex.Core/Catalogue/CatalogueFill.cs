@@ -70,7 +70,7 @@ public sealed partial class CatalogueGames
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                logger.LogInformation(e, "Couldn't fill games in from {Scheme}: left until they're next looked up", plugin.Scheme);
+                logger.LogWarning(e, "Couldn't fill games in from {Scheme}: left until they're next looked up", plugin.Scheme);
                 db.ChangeTracker.Clear();
             }
         }
@@ -104,6 +104,50 @@ public sealed partial class CatalogueGames
         return true;
     }
 
+    /// <summary>
+    /// A game's add-ons on one of Romdex's platforms as the catalogues after the core one list them, asked live for a game
+    /// Romdex doesn't keep: found in each as a kept game is, by its serials or its names on the platform. Nothing is kept.
+    /// A catalogue that can't answer is passed over.
+    /// </summary>
+    /// <param name="platform">The platform's short name, such as <c>PS3</c>.</param>
+    /// <param name="serials">Serials known for it there, such as those the verifiers' DATs give its discs.</param>
+    /// <returns>Each add-on with the scheme of the catalogue that listed it.</returns>
+    public async Task<IReadOnlyList<(string Scheme, CatalogueGame AddOn)>> LiveAddOnsAsync(CatalogueGame game, string platform, IEnumerable<string> serials,
+        CancellationToken ct)
+    {
+        var plugins = await all(ct);
+        var found = new List<(string, CatalogueGame)>();
+        if (plugins.Count < 2)
+            return found;
+        var platformId = await db.Platforms.AsNoTracking().Where(p => p.Key == platform).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
+        if (platformId is not { } id)
+            return found;
+        var edition = new Edition { PlatformId = id };
+        foreach (var serial in serials.SelectMany(SplitSerials).Select(NormalSerial).Where(s => s.Length > 0).Distinct(StringComparer.Ordinal))
+            edition.Serials.Add(new EditionSerial { Serial = serial, Scheme = DatScheme });
+        var row = new Game { Scheme = "", SourceId = game.Id, Name = game.Name, OtherNamesJson = JsonSerializer.Serialize(game.OtherNames ?? [], Json), Editions = [edition] };
+        foreach (var plugin in plugins.Skip(1).Where(p => p.Scheme != plugins[0].Scheme))
+        {
+            if (plugin is not ICatalogueAddOns addOns)
+                continue;
+            try
+            {
+                await PairPlatformsAsync(plugin, ct);
+                var sources = await db.PlatformSources.AsNoTracking().Where(s => s.Scheme == plugin.Scheme && s.PlatformId == id)
+                    .Select(s => s.SourceId).ToListAsync(ct);
+                foreach (var their in await FindInAsync(plugin, row, ct))
+                    foreach (var addOn in await addOns.ListAddOnsAsync(their.Id, ct))
+                        if (addOn.Releases.Count == 0 || addOn.Releases.Any(r => sources.Contains(r.PlatformId)))
+                            found.Add((plugin.Scheme, addOn));
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                logger.LogWarning(e, "Couldn't list {Name}'s add-ons in {Scheme}", game.Name, plugin.Scheme);
+            }
+        }
+        return found;
+    }
+
     // A catalogue's add-ons with the platforms their game is on where one says none, as a DLC IGDB lists without them:
     // each is on all of them.
     private async Task<IReadOnlyList<CatalogueGame>> OnPlatformsAsync(string scheme, Guid parentId, IReadOnlyList<CatalogueGame> addOns, CancellationToken ct)
@@ -123,18 +167,19 @@ public sealed partial class CatalogueGames
     /// Keeps the serials the verifiers' DATs give the dumps of each kept edition, such as a PS3 disc's title ID, and fills
     /// in again the games whose serials changed: a serial is what finds a disc's updates and DLC in another catalogue.
     /// </summary>
+    /// <param name="only">The editions to, such as the one whose page is opened; null for every one.</param>
     /// <returns>How many games were filled in again.</returns>
-    public async Task<int> FillFromDatsAsync(CancellationToken ct)
+    public async Task<int> FillFromDatsAsync(CancellationToken ct, List<Guid>? only = null)
     {
         if (await PluginAsync(ct) is not { } core)
             return 0;
-        var dumps = await db.DatLinks.AsNoTracking()
+        var dumps = await db.DatLinks.AsNoTracking().Where(l => only == null || only.Contains(l.EditionId))
             .Join(db.Dumps.Where(d => d.Serial != null), l => l.TitleId, d => d.TitleId, (l, d) => new { l.EditionId, d.Serial })
             .ToListAsync(ct);
         var now = dumps.GroupBy(d => d.EditionId)
-            .ToDictionary(g => g.Key, g => g.SelectMany(d => d.Serial!.Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries)).Select(NormalSerial)
+            .ToDictionary(g => g.Key, g => g.SelectMany(d => SplitSerials(d.Serial!)).Select(NormalSerial)
                 .Where(s => s.Length > 0).ToHashSet(StringComparer.Ordinal));
-        var kept = (await db.EditionSerials.AsNoTracking().Where(s => s.Scheme == DatScheme).ToListAsync(ct))
+        var kept = (await db.EditionSerials.AsNoTracking().Where(s => s.Scheme == DatScheme && (only == null || only.Contains(s.EditionId))).ToListAsync(ct))
             .GroupBy(s => s.EditionId).ToDictionary(g => g.Key, g => g.Select(s => s.Serial).ToHashSet(StringComparer.Ordinal));
         var changed = now.Keys.Concat(kept.Keys).Distinct()
             .Where(e => !(now.GetValueOrDefault(e) ?? []).SetEquals(kept.GetValueOrDefault(e) ?? [])).ToList();
@@ -157,6 +202,9 @@ public sealed partial class CatalogueGames
         }
         return ids.Count;
     }
+
+    // A DAT's serial field can hold several, as a disc released under more than one.
+    private static string[] SplitSerials(string serial) => serial.Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries);
 
     private Task<Game?> RowAsync(Guid id, CancellationToken ct) => Rows().FirstOrDefaultAsync(g => g.Id == id, ct);
 
