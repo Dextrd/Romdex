@@ -43,12 +43,15 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
             await PlatformNameAsync(key, ct), found.Platforms, SafeCoverPath(game.Id, game.Cover), releases,
             EditionDumps.Regions(releases.Select(r => r.Region).OfType<string>(), datRegions), list, titles, [], found.KeptId,
             Roms: GameRoms.Of(game.Name, releases, list, [], (await preferences.GetPlatformAsync(key, ct)).Preferences), Have: [],
-            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct));
+            Verifiers: await Plugins.IndexPlugins.AnyOnAsync(db, ct), AddOns: await LiveAddOnsAsync(found, key, ct));
     }
 
     /// <summary>A game Romdex keeps, on a platform, by Romdex's ID for it there. Null when there's no such edition.</summary>
     public async Task<CatalogueGamePage?> GetAsync(Guid editionId, CancellationToken ct)
     {
+        // Its updates and DLC, from each catalogue that hasn't given them yet, as for a game kept before there were any.
+        if (await db.Editions.AsNoTracking().Where(e => e.Id == editionId).Select(e => (Guid?)e.GameId).FirstOrDefaultAsync(ct) is { } toFill)
+            await games.FillIfDueAsync(toFill, ct);
         var edition = await db.Editions.AsNoTracking().Where(e => e.Id == editionId)
             .Select(e => new
             {
@@ -143,6 +146,32 @@ public sealed class GamePages(RomdexDbContext db, CatalogueGames games, EditionD
         var (starred, rating) = await marks.OfEditionAsync(id, editionId, gameId, ct);
         var wish = await db.WishlistEntries.AsNoTracking().Where(w => w.UserId == id && w.EditionId == editionId).Select(w => new { w.Region }).FirstOrDefaultAsync(ct);
         return page with { Starred = starred, Rating = rating, Ignored = ignored, Wished = wish is not null, WishedRegion = wish?.Region };
+    }
+
+    // A game Romdex doesn't keep: its add-ons on the platform as the core catalogue lists them, live, without keeping
+    // anything. The catalogues after it are asked once it's kept. None when the catalogue can't say now.
+    private async Task<List<GameAddOn>> LiveAddOnsAsync(FoundGame found, string platform, CancellationToken ct)
+    {
+        if (await games.PluginAsync(ct) is not Contracts.Plugins.Catalogue.ICatalogueAddOns core)
+            return [];
+        IReadOnlyList<Contracts.Plugins.Catalogue.CatalogueGame> listed;
+        try
+        {
+            listed = await core.ListAddOnsAsync(found.Game.Id, ct);
+        }
+        catch (Contracts.Plugins.Catalogue.CatalogueUnavailableException)
+        {
+            return [];
+        }
+        var on = found.PlatformOf?.Where(p => p.Value == platform).Select(p => p.Key).ToHashSet(StringComparer.Ordinal) ?? [];
+        return listed.Where(a => a.Releases.Count == 0 || a.Releases.Any(r => on.Contains(r.PlatformId)))
+            .Select(a => new GameAddOn(Guid.Empty, a.Name, a.Kind.ToString(), a.Version,
+                a.Releases.Where(r => on.Contains(r.PlatformId)).Select(r => r.Region).OfType<string>().Distinct().ToList(),
+                a.Releases.Where(r => on.Contains(r.PlatformId)).Select(r => r.Date).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault(),
+                null, (a.Files ?? []).Select(f => new AddOnFile(f.Name, f.Size, f.Hashes)).ToList(), [],
+                Source: ((Contracts.Plugins.Catalogue.ICataloguePlugin)core).Scheme,
+                PageId: a.Kind == Contracts.Plugins.Catalogue.CatalogueGameKind.Update ? null : a.Id))
+            .ToList();
     }
 
     // The game's updates and DLC on the platform, as the catalogues list them, each with your files of it, and the

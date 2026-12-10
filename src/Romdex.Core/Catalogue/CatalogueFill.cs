@@ -36,6 +36,7 @@ public sealed partial class CatalogueGames
         rows = rows.Where(r => !IsAddOn(r.Kind)).ToList();
         if (rows.Count == 0)
             return;
+        var filled = new List<string>();
         foreach (var (plugin, i) in plugins.Select((p, i) => (p, i)))
         {
             var isCore = i == 0 || plugin.Scheme == core.Scheme;
@@ -62,9 +63,10 @@ public sealed partial class CatalogueGames
                         var listed = new List<CatalogueGame>();
                         foreach (var gameId in gameIds)
                             listed.AddRange(await addOns.ListAddOnsAsync(gameId, ct));
-                        await AddOnsAsync(plugin.Scheme, kept.Id, listed, ct);
+                        await AddOnsAsync(plugin.Scheme, kept.Id, await OnPlatformsAsync(plugin.Scheme, kept.Id, listed, ct), ct);
                     }
                 }
+                filled.Add(plugin.Scheme);
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {
@@ -72,6 +74,46 @@ public sealed partial class CatalogueGames
                 db.ChangeTracker.Clear();
             }
         }
+        var rowIds = rows.Select(r => r.Id).ToList();
+        var with = string.Join(',', filled);
+        await db.Games.Where(g => rowIds.Contains(g.Id)).ExecuteUpdateAsync(u => u.SetProperty(g => g.FilledWith, with), ct);
+    }
+
+    /// <summary>
+    /// Fills a kept game in from each catalogue that's on and hasn't yet, as when it was kept before Romdex listed
+    /// add-ons, or a catalogue was added since: what its page calls before it's shown. A catalogue that can't answer is
+    /// left until next time.
+    /// </summary>
+    /// <returns>Whether it was filled in now.</returns>
+    public async Task<bool> FillIfDueAsync(Guid gameId, CancellationToken ct)
+    {
+        var plugins = await all(ct);
+        if (plugins.Count == 0)
+            return false;
+        var core = plugins[0];
+        var game = await db.Games.AsNoTracking().Where(g => g.Id == gameId && g.Scheme == core.Scheme && !g.Local)
+            .Select(g => new { g.SourceId, g.Kind, g.FilledWith }).FirstOrDefaultAsync(ct);
+        if (game is null || IsAddOn(game.Kind))
+            return false;
+        var done = (game.FilledWith ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+        var wanted = plugins.Select((p, i) => (p, i)).Where(x => x.i > 0 || x.p is ICatalogueAddOns).Select(x => x.p.Scheme).ToList();
+        if (wanted.All(done.Contains))
+            return false;
+        await FillAsync(core, [game.SourceId], ct);
+        await LinkParentsAsync(ct);
+        return true;
+    }
+
+    // A catalogue's add-ons with the platforms their game is on where one says none, as a DLC IGDB lists without them:
+    // each is on all of them.
+    private async Task<IReadOnlyList<CatalogueGame>> OnPlatformsAsync(string scheme, Guid parentId, IReadOnlyList<CatalogueGame> addOns, CancellationToken ct)
+    {
+        if (addOns.All(a => a.Releases.Count > 0))
+            return addOns;
+        var platforms = await db.Editions.AsNoTracking().Where(e => e.GameId == parentId)
+            .Join(db.PlatformSources.AsNoTracking().Where(s => s.Scheme == scheme), e => e.PlatformId, s => s.PlatformId, (e, s) => s.SourceId)
+            .Distinct().ToListAsync(ct);
+        return addOns.Select(a => a.Releases.Count > 0 ? a : a with { Releases = platforms.Select(p => new CatalogueRelease(p)).ToList() }).ToList();
     }
 
     /// <summary>The scheme the serials the verifiers' DATs give an edition's dumps are kept under.</summary>

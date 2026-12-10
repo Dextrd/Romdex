@@ -819,7 +819,7 @@ else
         var fetching = Tracker.Find(update.EditionId).FirstOrDefault();
         var superseded = !owned && top is not null && CompareVersions(update.Version, top.Version) < 0;
         var region = update.Regions.Count > 0 ? Regions.Long(update.Regions) : null;
-        <div class="rom-row" @key="update.EditionId">
+        <div class="rom-row" @key="@(update.EditionId == Guid.Empty ? $"{update.Name}:{update.Version}" : update.EditionId.ToString())">
             <details>
                 <summary class="rom-cells">
                     <span class="rom-chevron" aria-hidden="true"></span>
@@ -876,7 +876,7 @@ else
                 {
                     <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
                 }
-                else if (!owned && !superseded && CanGet)
+                else if (!owned && !superseded && CanGet && update.EditionId != Guid.Empty)
                 {
                     <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {VersionName(update.Version ?? "")}: by its title ID and version")"
                                 OnClick="() => GetAddOnAsync(update)" />
@@ -954,7 +954,7 @@ else
         var fetching = Tracker.Find(item.EditionId).FirstOrDefault();
         var region = item.Regions.Count > 0 ? Regions.Long(item.Regions) : null;
         var name = ShortName(item.Name, game.Name);
-        <div class="rom-row" id="dlc-@item.EditionId" @key="item.EditionId">
+        <div class="rom-row" id="dlc-@item.EditionId" @key="@(item.EditionId == Guid.Empty ? $"{item.PageId}:{item.Name}" : item.EditionId.ToString())">
             <details open="@(_openAddOn == item.EditionId)">
                 <summary class="rom-cells">
                     <span class="rom-chevron" aria-hidden="true"></span>
@@ -1010,7 +1010,7 @@ else
                 {
                     <a class="badge @Format.RequestBadge(fetching)" href="activity/fetches?open=@fetching.Id" title="@(fetching.Message ?? "Follow it in Activity")">@Format.RequestLabel(fetching)</a>
                 }
-                else if (!owned && CanGet)
+                else if (!owned && CanGet && item.EditionId != Guid.Empty)
                 {
                     <IconButton Icon="get" Label="Get" Disabled="_busy" Title="@($"Get {name}: by its title ID")" OnClick="() => GetAddOnAsync(item)" />
                 }

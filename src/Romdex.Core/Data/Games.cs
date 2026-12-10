@@ -73,6 +73,12 @@ public class Game
     /// Null when no catalogue says.
     /// </summary>
     public string? FilesJson { get; set; }
+    /// <summary>
+    /// The catalogues that have filled the game in, comma-separated, such as <c>igdb,titledb</c>: those it was looked for
+    /// in, with its add-ons, without the catalogue failing. One that's on and not here fills it in when its page is
+    /// opened. Null for none yet, as for a game kept before there were add-ons.
+    /// </summary>
+    public string? FilledWith { get; set; }
     public List<Edition> Editions { get; set; } = [];
     public List<GameExternalId> ExternalIds { get; set; } = [];
 }

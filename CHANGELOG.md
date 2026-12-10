@@ -217,6 +217,8 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
   owned or not on its own without counting towards the game. One IGDB has an entry for has a page of its own, and is
   in the Library; its page links back to its game. **Get everything** gets the game, its latest update and every DLC
   you don't have.
+- A game kept before then, or before a catalogue was added, is filled in with its updates and DLC when its page is
+  opened. A DLC that names no platforms is on its game's. A game Romdex doesn't keep lists the core catalogue's DLC live.
 
 ### Removed
 

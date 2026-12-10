@@ -570,6 +570,9 @@ namespace Romdex.Core.Data.Migrations
                     b.Property<string>("FilesJson")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("FilledWith")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("TEXT");

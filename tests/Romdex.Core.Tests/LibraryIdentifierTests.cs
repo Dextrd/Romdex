@@ -141,6 +141,32 @@ public sealed class LibraryIdentifierTests : IDisposable
         Assert.Single(page.Copies);
     }
 
+    [Fact]
+    public async Task A_game_kept_before_add_ons_gets_them_when_its_page_is_opened_and_one_not_kept_lists_them_live()
+    {
+        var kite = _dats.Dump(GameBoy, "Kite Story (USA)", [".gb"]);
+        _dats.WriteDats();
+        _dats.Put("Game Boy/Kite Story (USA).gb", kite[0].Data);
+        _catalogue.Games = [Game("1", "Kite Story", R("33", CatalogueRegions.NorthAmerica, "1990")), Game("2", "Paper Plane", R("33", CatalogueRegions.Japan))];
+        await ScanAsync();
+        await IdentifyAsync();
+        // As kept before Romdex listed add-ons: none, and no catalogue has filled it in.
+        await using (var scope = Scope(out var db))
+            await db.Games.Where(g => g.SourceId == "1").ExecuteUpdateAsync(u => u.SetProperty(g => g.FilledWith, (string?)null));
+        // A DLC IGDB lists without its platforms.
+        _catalogue.AddOns["1"] = [new("11", "Kite Story: Windy Day", CatalogueGameKind.Dlc, [], ParentId: "1")];
+        _catalogue.AddOns["2"] = [new("21", "Paper Plane: Night Flight", CatalogueGameKind.Expansion, [R("33", CatalogueRegions.Japan, "1992")], ParentId: "2")];
+
+        var page = await _api.GetCatalogueGamePageAsync("1", "GB");
+
+        var dlc = Assert.Single(page!.AddOns!);
+        Assert.Equal(("Kite Story: Windy Day", "11"), (dlc.Name, dlc.PageId));
+        Assert.NotEqual(Guid.Empty, dlc.EditionId);
+        // Not kept, it's asked live: nothing to get it by until it's kept.
+        var live = Assert.Single((await _api.GetCatalogueGamePageAsync("2", "GB"))!.AddOns!);
+        Assert.Equal(("Paper Plane: Night Flight", "Expansion", Guid.Empty, "1992"), (live.Name, live.Kind, live.EditionId, live.Released));
+    }
+
     [Theory]
     [InlineData("Kite Racer DS (USA) (Wii U Virtual Console)", "DS", "Wii U")]
     [InlineData("Pixel Pond (USA, Europe) (3DS Virtual Console)", "GB", "3DS")]
