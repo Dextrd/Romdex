@@ -432,10 +432,11 @@ public sealed class DownloadTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, again.Status);
 
         // Pausing the one fetching stops that fetch and lets the next start; cancelling the next lets the last start.
+        // The next's fetch is held from before it starts, so it's still fetching when it's cancelled.
+        _plugin.Held.Add("p");
         await _api.PauseRequestAsync(first.Id);
         Assert.Equal(RequestState.Active, (await _api.GetRequestAsync(third.Id))!.State);
         Assert.Empty((await _api.GetRequestAsync(first.Id))!.Attempts);
-        _plugin.Held.Add("p");
         Assert.Equal(RequestState.Dismissed, (await _api.CancelRequestAsync(third.Id)).State);
         Assert.Equal(RequestState.Done, (await SettleAsync(second.Id)).State);
 
