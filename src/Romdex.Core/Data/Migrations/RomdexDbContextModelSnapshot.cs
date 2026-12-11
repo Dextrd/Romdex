@@ -15,7 +15,7 @@ namespace Romdex.Core.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.14");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Romdex.Core.Data.ApiKey", b =>
                 {
@@ -232,6 +232,9 @@ namespace Romdex.Core.Data.Migrations
 
                     b.Property<Guid?>("EditionId")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("FetchFailed")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("FiledPaths")
                         .HasColumnType("TEXT");
@@ -1067,6 +1070,9 @@ namespace Romdex.Core.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("EditionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LookingSince")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Message")

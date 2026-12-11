@@ -233,6 +233,10 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - **Get** on a DLC listed for several regions asks which region's you want. Open, the Updates, DLC and Mods sections
   have a region switch at the top right, as the Library's grid and list one, showing only that region's and those for
   every region. What you choose is kept, as which sections are open is, for every game that has that region.
+- A fetch that failed before anything arrived, as when a retriever's qBittorrent was down or a torrent was removed from
+  it, no longer turns the offer away for good: the request that tried it goes on to the next, and **Look again** (or
+  the scheduled retry) tries it again. Before, its game said "Everything offered was turned away before." until
+  another retriever offered something.
 - A Minerva Archive retriever, in a repository of its own (`dextrd/romdex-retriever-minerva`): it finds a game's
   dumps in Minerva's No-Intro and Redump collections by the DAT's names, and downloads just the dump's file from the
   collection's torrent with your qBittorrent. It's among the templates under **Add**.

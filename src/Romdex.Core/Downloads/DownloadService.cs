@@ -230,6 +230,7 @@ public sealed class DownloadService(
         var target = item.EditionId is { } editionId ? await targets.ForEditionAsync(editionId, item.WantedDumpId, ct) : null;
         MakeStaging(item);
         item.State = DownloadState.Fetching;
+        item.FetchFailed = false;
         item.Message = null;
         item.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -286,9 +287,11 @@ public sealed class DownloadService(
         await queue.EnqueueAsync(DownloadTask.TaskKind, DownloadTask.Payload(item, accept), ct);
     }
 
+    /// <summary>Fails a fetch: every caller is the plugin's fetching going wrong, before anything arrived.</summary>
     private async Task FailAsync(Download item, string message, CancellationToken ct)
     {
         item.State = DownloadState.Failed;
+        item.FetchFailed = true;
         item.Message = message;
         item.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);

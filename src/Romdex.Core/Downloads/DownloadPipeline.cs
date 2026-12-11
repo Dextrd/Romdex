@@ -54,6 +54,8 @@ public sealed class DownloadPipeline(
         var directory = StagingDirectory(item);
         if (!Directory.Exists(directory) || !Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any())
         {
+            // The plugin's fetching went wrong, not the offer: tried again when it's looked for again.
+            item.FetchFailed = true;
             await SetAsync(item, DownloadState.Failed, "The plugin staged nothing.", ct);
             return;
         }

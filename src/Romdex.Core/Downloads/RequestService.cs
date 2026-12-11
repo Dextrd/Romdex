@@ -375,8 +375,10 @@ public sealed class RequestService(RomdexDbContext db, RetrievalSearch search, D
     {
         if (await db.Requests.FirstOrDefaultAsync(r => r.Id == id, ct) is not { State: RequestState.Failed } request)
             return false;
-        // At the back of the queue, starting now if there's room.
+        // At the back of the queue, starting now if there's room. Offers whose fetch failed are tried again: what
+        // stopped them, such as a plugin's qBittorrent being down, may be fixed.
         request.State = RequestState.Queued;
+        request.LookingSince = DateTime.UtcNow;
         request.Paused = false;
         request.Message = "Waiting its turn";
         request.QueueOrder = QueueOrders.Now();

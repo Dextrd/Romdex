@@ -36,7 +36,8 @@ rest. The old Downloads page's links go there.
    does, in the order of the platform's region tiers; then one whose checksums its source vouches for; then one in the
    format the platform prefers; then the one the plugin is surest of, in your plugins' order. If what arrives is
    another game, isn't in a format the platform takes, or fails, the next offer is tried, as Melodex does; anything
-   turned away before is passed over. A request for a region that runs out of offers goes on to the game's other
+   turned away before is passed over. A fetch that failed before anything arrived, as when a retriever's qBittorrent
+   was down, says nothing of the offer: only that request passes over it, until it's looked for again. A request for a region that runs out of offers goes on to the game's other
    regions in the order you'd want them, unless it was for that region alone, from one of the Roms, wanted then fallback, but only those better than a copy you have. One that runs out altogether says what was
    offered of your never regions, without fetching it: **Get** in that region fetches it all the same. **Get** asks
    straight away, with a notification in the corner, and another when it's done.
@@ -94,7 +95,8 @@ An arrival waits for you, under [Review](review.md), when:
 - **none of its files could be read**;
 - **a request ran out of offers.** Every offer was tried and turned away, each attempt saying why. **Accept** files
   another game that came instead as what it is, or a copy no verifier knows, where the platform takes verified dumps
-  only, as the game asked for; **Look again** searches again, passing over what was turned away.
+  only, as the game asked for; **Look again** searches again, passing over what was turned away, but trying again
+  offers whose fetch failed, as what stopped them may be fixed.
 
 **Reject** throws an arrival's files away. **Retry** identifies it again, or fetches it again if its files are gone.
 Open an arrival to see its files' hashes, what each matched, and the plugin's notes, such as a ripper's log.

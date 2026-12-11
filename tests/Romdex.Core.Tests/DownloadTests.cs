@@ -370,6 +370,32 @@ public sealed class DownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task An_offer_whose_fetch_failed_is_tried_again_when_the_request_is_looked_for_again()
+    {
+        var lantern = _dats.Dump(Handheld, "Lantern Run (World)", [".gb"]);
+        _dats.WriteDats();
+        await SetUpAsync();
+        var wanted = await KeepAsync("Lantern Run");
+
+        // The plugin's own source is down: the fetch fails, and the request, out of offers, doesn't try it again.
+        _plugin.Drop("it", ("l.gb", lantern[0].Data));
+        _plugin.Failing["it"] = "The torrent was removed from qBittorrent.";
+        var request = await SettleAsync(Assert.Single((await _api.GetEditionAsync(wanted)).Requests!).Id);
+        Assert.Equal(RequestState.Failed, request.State);
+        Assert.Contains("The torrent was removed from qBittorrent.", request.Message);
+        Assert.Equal(["it"], request.Attempts.Select(a => a.Name));
+
+        // That says nothing of the offer: searching doesn't mark it turned away, and once the source is back, looking
+        // again fetches it.
+        Assert.Null(Assert.Single((await _api.SearchEditionOffersAsync(wanted)).Offers).TurnedAway);
+        _plugin.Failing.Clear();
+        await _api.TryRequestAgainAsync(request.Id);
+        request = await SettleAsync(request.Id);
+        Assert.Equal(RequestState.Done, request.State);
+        Assert.Equal([DownloadState.Failed, DownloadState.Filed], request.Attempts.Select(a => a.State));
+    }
+
+    [Fact]
     public async Task Requests_wait_their_turn_and_can_be_moved_paused_resumed_and_cancelled()
     {
         var lantern = _dats.Dump(Handheld, "Lantern Run (World)", [".gb"]);

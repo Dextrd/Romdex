@@ -226,6 +226,9 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
     /// <summary>Dropped items, by name, whose fetch keeps running until they're taken out of this.</summary>
     public HashSet<string> Held { get; } = [];
 
+    /// <summary>Dropped items, by name, whose fetch fails with this error, staging nothing; they stay to be fetched again.</summary>
+    public Dictionary<string, string> Failing { get; } = [];
+
     // The item each fetch is of, by its job.
     private readonly Dictionary<string, string> _jobs = [];
 
@@ -268,6 +271,11 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
 
     private HttpResponseMessage Fetch(FetchRequest fetch)
     {
+        if (Failing.TryGetValue(fetch.Candidate.CandidateId, out var error))
+        {
+            _failed[fetch.JobId] = error;
+            return Status(fetch.JobId);
+        }
         var (_, files) = _items[fetch.Candidate.CandidateId];
         _items.Remove(fetch.Candidate.CandidateId);
         foreach (var (name, data) in files)
@@ -280,8 +288,11 @@ public sealed class FakeRetriever(string staging) : HttpMessageHandler
         return Status(fetch.JobId);
     }
 
-    private HttpResponseMessage Status(string job) =>
-        Json(new FetchStatus(job, _jobs.TryGetValue(job, out var name) && Held.Contains(name) ? FetchState.Running : FetchState.Completed));
+    private readonly Dictionary<string, string> _failed = [];
+
+    private HttpResponseMessage Status(string job) => _failed.TryGetValue(job, out var error)
+        ? Json(new FetchStatus(job, FetchState.Failed, Error: error))
+        : Json(new FetchStatus(job, _jobs.TryGetValue(job, out var name) && Held.Contains(name) ? FetchState.Running : FetchState.Completed));
 
     private static async Task<T> Read<T>(HttpRequestMessage request, CancellationToken ct) =>
         (await request.Content!.ReadFromJsonAsync<T>(RetrievalJson.Options, ct))!;

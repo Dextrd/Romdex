@@ -113,7 +113,8 @@ when every one has been turned away does it wait here, with each attempt and why
 asked for, and what arrives, are still matched by the verifiers' DATs.
 
 - **Accept** files another game that came instead, as what it is, when it's one a verifier knows.
-- **Look again** searches every retriever again, passing over what was turned away.
+- **Look again** searches every retriever again, passing over what was turned away. An offer whose fetch failed
+  before anything arrived, as when a retriever's qBittorrent was down, is tried again.
 - **Dismiss** takes it off this list, throwing away what it kept.
 
 Arrivals no one asked for that failed are here too, with **Try again**, **Accept** and **Dismiss** of their own.

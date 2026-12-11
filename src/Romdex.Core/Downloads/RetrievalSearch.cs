@@ -26,13 +26,14 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
         bool includeNever = false) =>
         (await SearchEditionCoreAsync(editionId, dumpId, ct, regions, includeNever))?.Found;
 
+    /// <param name="requestId">The request looking, whose own failed fetches are passed over too.</param>
     internal async Task<(RetrievalTarget Target, SystemPreferences Prefs, DownloadSearchResult Found)?> SearchEditionCoreAsync(Guid editionId, Guid? dumpId,
-        CancellationToken ct, IReadOnlyList<string>? regions, bool includeNever)
+        CancellationToken ct, IReadOnlyList<string>? regions, bool includeNever, Guid? requestId = null)
     {
         if (await targets.ForEditionAsync(editionId, dumpId, ct, regions, includeNever) is not { } target)
             return null;
         var prefs = (await preferences.GetPlatformAsync(target.Platform!.Short, ct)).Preferences;
-        return (target, prefs, await SearchForAsync(target, prefs, await TurnedAwayAsync(d => d.EditionId == editionId, ct), ct));
+        return (target, prefs, await SearchForAsync(target, prefs, await TurnedAwayAsync(editionId, requestId, ct), ct));
     }
 
     private async Task<DownloadSearchResult> SearchForAsync(RetrievalTarget target, SystemPreferences? prefs, Dictionary<(Guid, string), string> turnedAway,
@@ -67,7 +68,7 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
     public async Task<FetchResult?> FetchBestEditionAsync(Guid editionId, Guid? dumpId, CancellationToken ct, IReadOnlyList<Guid>? replaces = null,
         IReadOnlyList<string>? regions = null, Guid? requestId = null)
     {
-        if (await SearchEditionCoreAsync(editionId, dumpId, ct, regions, false) is not var (target, prefs, found))
+        if (await SearchEditionCoreAsync(editionId, dumpId, ct, regions, false, requestId) is not var (target, prefs, found))
             return null;
         var problems = found.Problems.ToList();
         var allowed = found.Offers.Where(o => Allowed(o.Candidate, target, prefs, regions)).ToList();
@@ -136,13 +137,24 @@ public sealed class RetrievalSearch(RomdexDbContext db, RetrievalPlugins plugins
         return Catalogue.DumpNames.Parse(candidate.Name).Regions;
     }
 
-    /// <summary>What's been fetched and turned away, by plugin and candidate, with why.</summary>
-    private async Task<Dictionary<(Guid, string), string>> TurnedAwayAsync(System.Linq.Expressions.Expression<Func<Download, bool>> of, CancellationToken ct) =>
-        (await db.Downloads.AsNoTracking().Where(of)
-            .Where(d => d.PluginInstanceId != null && (d.State == DownloadState.Failed || d.State == DownloadState.Rejected
+    /// <summary>
+    /// What's been fetched for the game and turned away, by plugin and candidate, with why. A fetch that failed before
+    /// anything arrived says nothing of the offer, as when the plugin's qBittorrent was down: it's passed over only by
+    /// the request that tried it, since it last started looking, so looking again tries it again.
+    /// </summary>
+    private async Task<Dictionary<(Guid, string), string>> TurnedAwayAsync(Guid editionId, Guid? requestId, CancellationToken ct)
+    {
+        var since = requestId is { } id
+            ? await db.Requests.AsNoTracking().Where(r => r.Id == id).Select(r => (DateTime?)r.LookingSince).FirstOrDefaultAsync(ct)
+            : null;
+        return (await db.Downloads.AsNoTracking().Where(d => d.EditionId == editionId)
+            .Where(d => d.PluginInstanceId != null && (d.State == DownloadState.Failed
+                    && (!d.FetchFailed || since != null && d.RequestId == requestId && d.CreatedAt >= since)
+                || d.State == DownloadState.Rejected
                 || d.State == DownloadState.NeedsReview && (d.HeldFor == HoldReason.NotAskedFor || d.HeldFor == HoldReason.Unverified)))
             .OrderBy(d => d.UpdatedAt).Select(d => new { d.PluginInstanceId, d.CandidateId, d.Message }).ToListAsync(ct))
         .GroupBy(d => (d.PluginInstanceId!.Value, d.CandidateId)).ToDictionary(g => g.Key, g => g.Last().Message ?? "It was turned away before.");
+    }
 
     /// <summary>
     /// Offers in the order to try them: the dump asked for first; then, for a game asked for by its name, by the region

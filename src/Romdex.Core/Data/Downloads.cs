@@ -75,6 +75,13 @@ public class Download
 
     public DownloadState State { get; set; }
 
+    /// <summary>
+    /// Failed while the plugin was fetching it, so before anything arrived: the plugin couldn't start, lost track of it,
+    /// or said it failed, as when its own source, such as a qBittorrent, was down. That says nothing of the offer, so
+    /// it's passed over only by the request that tried it, until that's looked for again.
+    /// </summary>
+    public bool FetchFailed { get; set; }
+
     /// <summary>Why it's held, while it's <see cref="DownloadState.NeedsReview"/>; meaningless in any other state.</summary>
     public HoldReason? HeldFor { get; set; }
 
@@ -148,6 +155,12 @@ public class Request
 
     /// <summary>Held back by the user. One paused mid-fetch fetches that offer again from the start when resumed.</summary>
     public bool Paused { get; set; }
+
+    /// <summary>
+    /// When it last started looking: when it was made, or looked for again. Offers whose fetch failed since are passed
+    /// over; those that failed before are tried again, as what stopped them may be fixed.
+    /// </summary>
+    public DateTime LookingSince { get; set; } = DateTime.UtcNow;
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
