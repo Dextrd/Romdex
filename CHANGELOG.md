@@ -233,6 +233,15 @@ What changed in each release of Romdex. Versions follow [semantic versioning](ht
 - **Get** on a DLC listed for several regions asks which region's you want. Open, the Updates, DLC and Mods sections
   have a region switch at the top right, as the Library's grid and list one, showing only that region's and those for
   every region. What you choose is kept, as which sections are open is, for every game that has that region.
+- A Minerva Archive retriever, in a repository of its own (`dextrd/romdex-retriever-minerva`): it finds a game's
+  dumps in Minerva's No-Intro and Redump collections by the DAT's names, and downloads just the dump's file from the
+  collection's torrent with your qBittorrent. It's among the templates under **Add**.
+- The Internet Archive retriever can look inside the torrents uploaded to your items too, and download what's only in
+  them with your qBittorrent; or download everything through archive.org's own torrent of each item. Both are off
+  until you turn them on in its settings.
+- The retrievers are built on two Python libraries of their own, `romdex-retriever-kit` for the contract and
+  `romdex-retriever-qbit-kit` for qBittorrent, which [Writing a retriever](docs/guide/writing-a-retriever-plugin.md)
+  points to for anyone writing one.
 
 ### Removed
 
